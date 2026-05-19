@@ -93,7 +93,7 @@ export class HrService {
     employees: Array<{ id: string; name: string; role: string; status: string; checkIn?: string }>;
   }> {
     const today = new Date().toISOString().split('T')[0];
-    const users = await this.usersRepo.find({ where: { isActive: true } });
+    const users = await this.usersRepo.createQueryBuilder('u').where('u.isActive = true').getMany();
     const attendance = await this.attendanceRepo.find({ where: { date: today } });
     const leaves = await this.leaveRepo.find({
       where: { status: 'approved' },
@@ -251,9 +251,10 @@ export class HrService {
     collections: number;
     correlation: 'positive' | 'neutral' | 'negative';
   }>> {
-    const officers = await this.usersRepo.find({
-      where: { role: Role.OFFICER, isActive: true },
-    });
+    const officers = await this.usersRepo.createQueryBuilder('u')
+      .where('u.role = :role', { role: Role.OFFICER })
+      .andWhere('u.isActive = true')
+      .getMany();
 
     const results = [];
     for (const officer of officers) {
@@ -277,7 +278,7 @@ export class HrService {
    */
   async markAbsentForToday(): Promise<{ marked: number }> {
     const today = new Date().toISOString().split('T')[0];
-    const allUsers = await this.usersRepo.find({ where: { isActive: true } });
+    const allUsers = await this.usersRepo.createQueryBuilder('u').where('u.isActive = true').getMany();
     const todayAttendance = await this.attendanceRepo.find({ where: { date: today } });
     const loggedInIds = new Set(todayAttendance.map(a => a.userId));
 
@@ -322,7 +323,7 @@ export class HrService {
     exceptions: Array<{ name: string; issue: string; severity: 'warning' | 'critical' }>;
     weeklyTrend: Array<{ week: string; presentPct: number; latePct: number }>;
   }> {
-    const users = await this.usersRepo.find({ where: { isActive: true } });
+    const users = await this.usersRepo.createQueryBuilder('u').where('u.isActive = true').getMany();
     const employees = [];
     const exceptions: Array<{ name: string; issue: string; severity: 'warning' | 'critical' }> = [];
 

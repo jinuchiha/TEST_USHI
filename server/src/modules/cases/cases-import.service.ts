@@ -76,9 +76,9 @@ export class CasesImportService {
 
   /** Build officer lookup map: code → user.id, name → user.id (case-insensitive) */
   private async buildOfficerMap(): Promise<Map<string, string>> {
-    const officers = await this.usersRepo.find({
-      where: [{ role: 'Officer' as any }, { role: 'Manager' as any }],
-    });
+    const officers = await this.usersRepo.createQueryBuilder('u')
+      .where('u.role IN (:...roles)', { roles: ['Officer', 'Manager'] })
+      .getMany();
     const map = new Map<string, string>();
     for (const o of officers) {
       if (o.agentCode) map.set(o.agentCode.toLowerCase().trim(), o.id);
@@ -305,7 +305,7 @@ export class CasesImportService {
     if (perOfficerCounts.size > 0) {
       const officerIds = Array.from(perOfficerCounts.keys()).filter(id => id !== 'unassigned');
       const officers = officerIds.length > 0
-        ? await this.usersRepo.find({ where: officerIds.map(id => ({ id })) })
+        ? await this.usersRepo.createQueryBuilder('u').where('u.id IN (:...ids)', { ids: officerIds }).getMany()
         : [];
       const officerNameMap = new Map(officers.map(o => [o.id, o.name]));
       result.byOfficer = Array.from(perOfficerCounts.entries()).map(([id, count]) => ({

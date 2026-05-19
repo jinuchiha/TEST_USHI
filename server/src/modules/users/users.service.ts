@@ -15,24 +15,25 @@ export class UsersService {
   ) {}
 
   async findAll(role?: Role): Promise<User[]> {
-    const where: any = { isActive: true };
-    if (role) where.role = role;
-    return this.usersRepo.find({ where, order: { name: 'ASC' } });
+    const qb = this.usersRepo.createQueryBuilder('u').where('u.isActive = true');
+    if (role) qb.andWhere('u.role = :role', { role });
+    return qb.orderBy('u.name', 'ASC').getMany();
   }
 
   async findById(id: string): Promise<User | null> {
-    return this.usersRepo.findOne({ where: { id } });
+    return this.usersRepo.createQueryBuilder('u').where('u.id = :id', { id }).getOne();
   }
 
   async findByEmail(email: string): Promise<User | null> {
-    return this.usersRepo.findOne({ where: { email } });
+    return this.usersRepo.createQueryBuilder('u').where('u.email = :email', { email }).getOne();
   }
 
   async findOfficers(): Promise<User[]> {
-    return this.usersRepo.find({
-      where: { role: Role.OFFICER, isActive: true },
-      order: { name: 'ASC' },
-    });
+    return this.usersRepo.createQueryBuilder('u')
+      .where('u.role = :role', { role: Role.OFFICER })
+      .andWhere('u.isActive = true')
+      .orderBy('u.name', 'ASC')
+      .getMany();
   }
 
   async create(dto: CreateUserDto): Promise<User> {

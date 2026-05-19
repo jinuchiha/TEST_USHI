@@ -59,14 +59,22 @@ export class AutomationService implements OnModuleInit {
 
   async runAllRules(): Promise<AutomationResult[]> {
     const results: AutomationResult[] = [];
+    const ruleFns = [
+      () => this.ruleNoContactReminder(),
+      () => this.ruleHighValueFlag(),
+      () => this.ruleBrokenPtpEscalation(),
+      () => this.ruleStaleCbAutoNcc(),
+      () => this.ruleOverloadedOfficer(),
+    ];
 
-    results.push(await this.ruleNoContactReminder());
-    results.push(await this.ruleHighValueFlag());
-    results.push(await this.ruleBrokenPtpEscalation());
-    results.push(await this.ruleStaleCbAutoNcc());
-    results.push(await this.ruleOverloadedOfficer());
+    for (const fn of ruleFns) {
+      try {
+        results.push(await fn());
+      } catch (err) {
+        this.logger.error('Automation rule failed', err);
+      }
+    }
 
-    // Emit real-time event for each rule that affected cases
     for (const result of results) {
       if (result.casesAffected > 0 && this.eventsService) {
         this.eventsService.emitWorkflowTriggered(result.ruleName, result.casesAffected);
@@ -194,7 +202,10 @@ export class AutomationService implements OnModuleInit {
 
     // Notify managers
     if (cases.length > 0) {
-      const managers = await this.usersRepo.find({ where: { role: Role.MANAGER, isActive: true } });
+      const managers = await this.usersRepo.createQueryBuilder('u')
+        .where('u.role = :role', { role: Role.MANAGER })
+        .andWhere('u.isActive = true')
+        .getMany();
       for (const m of managers) {
         await this.notify(m.id, `${cases.length} high-value cases (>100K AED) flagged for attention.`, 'Urgent');
       }
@@ -220,7 +231,10 @@ export class AutomationService implements OnModuleInit {
       const overduePtps = ptpActions.filter(a => new Date(a.promisedDate!) < new Date());
 
       if (overduePtps.length >= 2) {
-        const managers = await this.usersRepo.find({ where: { role: Role.MANAGER, isActive: true } });
+        const managers = await this.usersRepo.createQueryBuilder('u')
+          .where('u.role = :role', { role: Role.MANAGER })
+          .andWhere('u.isActive = true')
+          .getMany();
         for (const m of managers) {
           await this.notify(m.id, `Case ${c.id.slice(0, 8)} has ${overduePtps.length} broken PTPs. Consider escalation or legal action.`, 'Urgent');
         }
@@ -254,7 +268,10 @@ export class AutomationService implements OnModuleInit {
    * Rule 5: Overloaded officer (100+ cases)
    */
   private async ruleOverloadedOfficer(): Promise<AutomationResult> {
-    const officers = await this.usersRepo.find({ where: { role: Role.OFFICER, isActive: true } });
+    const officers = await this.usersRepo.createQueryBuilder('u')
+      .where('u.role = :role', { role: Role.OFFICER })
+      .andWhere('u.isActive = true')
+      .getMany();
     const details: string[] = [];
 
     for (const officer of officers) {
@@ -263,7 +280,10 @@ export class AutomationService implements OnModuleInit {
       });
 
       if (count > 100) {
-        const managers = await this.usersRepo.find({ where: { role: Role.MANAGER, isActive: true } });
+        const managers = await this.usersRepo.createQueryBuilder('u')
+          .where('u.role = :role', { role: Role.MANAGER })
+          .andWhere('u.isActive = true')
+          .getMany();
         for (const m of managers) {
           await this.notify(m.id, `Officer ${officer.name} has ${count} active cases. Consider rebalancing workload.`, 'Normal');
         }

@@ -118,9 +118,10 @@ export class ProductivityService {
     badges: number;
     score: number;
   }>> {
-    const officers = await this.usersRepo.find({
-      where: { role: Role.OFFICER, isActive: true },
-    });
+    const officers = await this.usersRepo.createQueryBuilder('u')
+      .where('u.role = :role', { role: Role.OFFICER })
+      .andWhere('u.isActive = true')
+      .getMany();
 
     let dateFilter = '';
     const now = new Date();

@@ -56,9 +56,10 @@ export class ReportsService {
   }
 
   async getOfficerPerformance() {
-    const officers = await this.usersRepo.find({
-      where: { role: Role.OFFICER, isActive: true },
-    });
+    const officers = await this.usersRepo.createQueryBuilder('u')
+      .where('u.role = :role', { role: Role.OFFICER })
+      .andWhere('u.isActive = true')
+      .getMany();
 
     const results = [];
     for (const officer of officers) {
@@ -153,8 +154,11 @@ export class ReportsService {
 
     // Per-officer breakdown
     const officers = officerId
-      ? [await this.usersRepo.findOne({ where: { id: officerId } })]
-      : await this.usersRepo.find({ where: { role: Role.OFFICER, isActive: true } });
+      ? [await this.usersRepo.createQueryBuilder('u').where('u.id = :id', { id: officerId }).getOne()]
+      : await this.usersRepo.createQueryBuilder('u')
+          .where('u.role = :role', { role: Role.OFFICER })
+          .andWhere('u.isActive = true')
+          .getMany();
 
     const officerReports = [];
     let totalCollections = 0;

@@ -195,11 +195,11 @@ export class SchedulerService implements OnModuleInit {
     // Top performers today
     const topPerformers = await this.actionsRepo
       .createQueryBuilder('action')
-      .innerJoin(User, 'user', 'user.id = action.officerId')
+      .innerJoin('users', 'user', 'user.id = action."officerId"')
       .where('action.type = :type', { type: 'Payment Received' })
-      .andWhere('DATE(action.createdAt) = :today', { today })
+      .andWhere('DATE(action."createdAt") = :today', { today })
       .select('user.name', 'name')
-      .addSelect('COALESCE(SUM(action.amountPaid), 0)', 'collections')
+      .addSelect('COALESCE(SUM(action."amountPaid"), 0)', 'collections')
       .groupBy('user.name')
       .orderBy('collections', 'DESC')
       .limit(5)

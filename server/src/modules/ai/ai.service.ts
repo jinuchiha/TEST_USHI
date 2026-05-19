@@ -112,9 +112,10 @@ export class AiService {
     });
     if (!caseEntity) throw new NotFoundException('Case not found');
 
-    const officers = await this.usersRepo.find({
-      where: { role: Role.OFFICER, isActive: true },
-    });
+    const officers = await this.usersRepo.createQueryBuilder('u')
+      .where('u.role = :role', { role: Role.OFFICER })
+      .andWhere('u.isActive = true')
+      .getMany();
 
     const profiles: OfficerProfile[] = [];
     for (const officer of officers) {
