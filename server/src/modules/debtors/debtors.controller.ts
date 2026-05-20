@@ -58,4 +58,16 @@ export class DebtorsController {
     const log = await this.debtorsService.addTracingLog(id, officerId, note);
     return { data: log };
   }
+
+  @Patch(':id/dnc')
+  @Roles(Role.ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Set or clear Do Not Call flag on a debtor' })
+  async setDnc(
+    @Param('id') id: string,
+    @Body('isDnc') isDnc: boolean,
+    @Body('reason') reason: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.debtorsService.setDnc(id, isDnc, reason, userId);
+  }
 }

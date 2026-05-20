@@ -29,10 +29,10 @@ export class Case {
   @Column({ type: 'uuid' })
   assignedOfficerId: string;
 
-  @Column({ type: 'varchar', length: 30 })
+  @Column({ type: 'varchar', length: 255 })
   crmStatus: string;
 
-  @Column({ type: 'varchar', length: 60, default: '' })
+  @Column({ type: 'varchar', length: 255, default: '' })
   subStatus: string;
 
   @Column({ type: 'varchar', length: 15, default: 'Non Contact' })
@@ -41,10 +41,10 @@ export class Case {
   @Column({ type: 'varchar', length: 15, default: 'Non Work' })
   workStatus: 'Work' | 'Non Work';
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   tracingStatus: string | null;
 
-  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   statusCode: string | null;
 
   @Column({ type: 'varchar', length: 3, default: 'No' })

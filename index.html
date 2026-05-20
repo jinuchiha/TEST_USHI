@@ -556,6 +556,12 @@
       @media (max-width: 768px) {
         button, a { min-height: 40px; }
       }
+
+      /* RTL support */
+      [dir="rtl"] .rtl-flip { transform: scaleX(-1); }
+      [dir="rtl"] .panel, [dir="rtl"] input, [dir="rtl"] textarea, [dir="rtl"] select {
+        text-align: right;
+      }
     </style>
   </head>
   <body>

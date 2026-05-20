@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback, memo } from 'react';
-import { EnrichedCase, Action, ActionType, User, CRMStatus, SubStatus, AuditLogEntry, CaseDetailViewProps, Debtor, Loan, TracingLogEntry } from '../../types';
+import { EnrichedCase, Action, ActionType, User, Role, CRMStatus, SubStatus, AuditLogEntry, CaseDetailViewProps, Debtor, Loan, TracingLogEntry } from '../../types';
 import { formatDate, formatCurrency } from '../../utils';
 import { ICONS, STATUS_MAP } from '../../constants';
 import { generateAutoRemark } from '../../src/ai/engines';
@@ -59,22 +59,35 @@ const TimelineItem: React.FC<{ item: Action; users: User[]; currency: string; }>
     return (
         <div className="flex gap-4">
             <div className="flex flex-col items-center">
-                <div className="w-8 h-8 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center flex-shrink-0">
+                <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center flex-shrink-0">
                     {actionTypeIcons[item.type] || ICONS.general('w-5 h-5')}
                 </div>
-                <div className="w-px h-full bg-borderborder"></div>
+                <div className="w-px h-full bg-border"></div>
             </div>
             <div className="pb-6 w-full">
-                <div className="flex justify-between items-center">
-                    <p className="font-semibold text-sm text-text-primary">{item.type} by {officer?.name || 'Unknown'}</p>
-                    <p className="text-xs text-text-secondary">{new Date(item.timestamp).toLocaleString()}</p>
+                <div className="flex flex-wrap justify-between items-start gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
+                            {item.type}
+                        </span>
+                        <span className="text-sm font-semibold text-text-primary">{officer?.name || 'Unknown'}</span>
+                    </div>
+                    <p className="text-xs text-text-secondary shrink-0">{new Date(item.timestamp).toLocaleString()}</p>
                 </div>
-                <p className="text-sm mt-1">{item.notes}</p>
-                {item.type === ActionType.STATUS_UPDATE && item.promisedAmount && item.promisedDate && (
-                     <div className="mt-2 p-2 bg-background rounded-md border border-border text-xs">
-                        <p className="font-semibold">Promise to Pay Details:</p>
-                        <p><strong>Amount:</strong> {formatCurrency(item.promisedAmount, currency)}</p>
-                        <p><strong>Date:</strong> {formatDate(item.promisedDate)}</p>
+                {item.notes && (
+                    <p className="text-sm mt-1.5 text-text-primary leading-relaxed">{item.notes}</p>
+                )}
+                {item.amountPaid != null && item.amountPaid > 0 && (
+                    <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                        {ICONS.money('w-3.5 h-3.5')} Paid: {formatCurrency(item.amountPaid, currency)}
+                        {item.paymentType && <span className="ml-1 font-normal opacity-70">({item.paymentType})</span>}
+                    </div>
+                )}
+                {item.promisedAmount != null && item.promisedAmount > 0 && item.promisedDate && (
+                    <div className="mt-2 p-2 bg-[var(--color-bg-tertiary)] rounded-md border border-[var(--color-border)] text-xs">
+                        <p className="font-semibold text-text-primary">Promise to Pay:</p>
+                        <p className="text-text-secondary"><strong>Amount:</strong> {formatCurrency(item.promisedAmount, currency)}</p>
+                        <p className="text-text-secondary"><strong>By:</strong> {formatDate(item.promisedDate)}</p>
                     </div>
                 )}
             </div>
@@ -146,7 +159,7 @@ const copyToClipboard = (text: string) => {
     });
 };
 
-const CaseDetailView: React.FC<CaseDetailViewProps> = ({ caseData, allCases, onStatusChange, currentUser, users, onInitiateNip, onInitiatePaid, onUpdateCaseDetails, onAutoAdvance }) => {
+const CaseDetailView: React.FC<CaseDetailViewProps> = ({ caseData, allCases, onStatusChange, currentUser, users, onInitiateNip, onInitiatePaid, onUpdateCaseDetails, onAutoAdvance, onDeleteCase }) => {
     const { history, auditLog } = caseData;
 
     // State for the new action form
@@ -165,6 +178,8 @@ const CaseDetailView: React.FC<CaseDetailViewProps> = ({ caseData, allCases, onS
     const [newTracingNote, setNewTracingNote] = useState('');
     const [showTracingModal, setShowTracingModal] = useState(false);
     const [showRemarkForm, setShowRemarkForm] = useState(false);
+    const [showDeletePanel, setShowDeletePanel] = useState(false);
+    const [deleteReason, setDeleteReason] = useState('');
 
     const [activeTab, setActiveTab] = useState<'caseDetails' | 'actionHistory' | 'auditLog' | 'relatedCases' | 'documents' | 'messages' | 'settlement' | 'hardship' | 'skipTrace' | 'aiCoach'>('caseDetails');
     const [isEditing, setIsEditing] = useState(false);
@@ -416,16 +431,78 @@ const CaseDetailView: React.FC<CaseDetailViewProps> = ({ caseData, allCases, onS
                 </div>
             </div>
 
+            {/* DNC Warning Banner */}
+            {caseData.debtor.isDnc && (
+                <div className="px-4 py-2 bg-red-50 dark:bg-red-900/20 border-b border-red-200 dark:border-red-800 flex items-center gap-2">
+                    <svg className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                    </svg>
+                    <p className="text-xs font-bold text-red-700 dark:text-red-300">
+                        DO NOT CONTACT — Debtor is on DNC list
+                        {caseData.debtor.dncReason && <span className="font-normal ml-1">({caseData.debtor.dncReason})</span>}
+                    </p>
+                </div>
+            )}
+
             {/* === REMARKS & ACTION FORM SECTION — Primary work area === */}
             <div className="px-4 py-3 border-b border-[var(--color-border)] bg-[var(--color-bg-muted)] space-y-3">
                 {/* Add Remark — inline form */}
                 <div className="flex items-center justify-between">
                     <h4 className="text-xs font-bold text-[var(--color-text-primary)] uppercase tracking-wide">Remarks</h4>
-                    <button type="button" onClick={() => setShowRemarkForm(f => !f)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--color-border)] text-[var(--color-text-accent)] hover:bg-[var(--color-bg-tertiary)] transition">
-                        {ICONS.plus('w-3.5 h-3.5')}
-                        Add Remark
-                    </button>
+                    <div className="flex items-center gap-2">
+                        {onDeleteCase && (currentUser.role === Role.ADMIN || currentUser.role === Role.MANAGER) && (
+                            <button
+                                type="button"
+                                onClick={() => setShowDeletePanel(f => !f)}
+                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-red-300 text-red-600 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/20 transition"
+                            >
+                                {ICONS.trash('w-3.5 h-3.5')}
+                                Delete Case
+                            </button>
+                        )}
+                        <button type="button" onClick={() => setShowRemarkForm(f => !f)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--color-border)] text-[var(--color-text-accent)] hover:bg-[var(--color-bg-tertiary)] transition">
+                            {ICONS.plus('w-3.5 h-3.5')}
+                            Add Remark
+                        </button>
+                    </div>
                 </div>
+
+                {/* Delete confirmation panel */}
+                {showDeletePanel && (
+                    <div className="p-3 rounded-lg border border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-900/10 space-y-2">
+                        <p className="text-xs font-bold text-red-600 dark:text-red-400">
+                            This will permanently delete this case and all its history.
+                        </p>
+                        <textarea
+                            value={deleteReason}
+                            onChange={e => setDeleteReason(e.target.value)}
+                            placeholder="Reason for deletion (required)"
+                            rows={2}
+                            className="w-full text-xs px-3 py-2 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-[var(--color-bg-secondary)]"
+                        />
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => { setShowDeletePanel(false); setDeleteReason(''); }}
+                                className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--color-border)] hover:bg-[var(--color-bg-tertiary)] transition"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={!deleteReason.trim()}
+                                onClick={() => {
+                                    if (deleteReason.trim()) {
+                                        onDeleteCase!(caseData.id, deleteReason.trim());
+                                    }
+                                }}
+                                className="px-3 py-1.5 text-xs font-bold text-white rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-40 transition"
+                            >
+                                Confirm Delete
+                            </button>
+                        </div>
+                    </div>
+                )}
 
                 {/* Remark form — toggleable */}
                 {showRemarkForm && (
@@ -475,32 +552,42 @@ const CaseDetailView: React.FC<CaseDetailViewProps> = ({ caseData, allCases, onS
                     </form>
                 )}
 
-                {/* Remarks history */}
-                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                    {history.filter(h => h.notes).length > 0 ? history.filter(h => h.notes).slice(0, 8).map((h, i) => {
+                {/* Remarks history — show all actions */}
+                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {history.length > 0 ? history.slice(0, 10).map((h, i) => {
                         const officer = users.find(u => u.id === h.officerId);
                         return (
-                            <div key={h.id || i} className="flex gap-2.5 p-2 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)]">
+                            <div key={h.id || i} className="flex gap-2.5 p-2.5 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)]">
                                 <div className="w-5 h-5 rounded-full flex items-center justify-center text-[8px] font-bold text-white shrink-0 mt-0.5" style={{ background: 'var(--color-primary)' }}>
                                     {(officer?.name || 'U').charAt(0)}
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-1.5">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
                                         <span className="text-[10px] font-semibold text-[var(--color-text-primary)]">{officer?.name || 'Unknown'}</span>
-                                        <span className="text-[9px] px-1 py-0.5 rounded font-medium bg-[var(--color-bg-tertiary)] text-[var(--color-text-tertiary)]">{h.type}</span>
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold bg-[var(--color-bg-tertiary)] text-[var(--color-text-tertiary)] border border-[var(--color-border)]">{h.type}</span>
                                         <span className="text-[9px] text-[var(--color-text-tertiary)] ml-auto shrink-0">{new Date(h.timestamp).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} {new Date(h.timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
                                     </div>
-                                    <p className="text-[11px] text-[var(--color-text-secondary)] mt-0.5">{h.notes}</p>
-                                    {h.promisedAmount && <p className="text-[10px] mt-0.5 font-semibold" style={{ color: 'var(--color-accent)' }}>PTP: {formatCurrency(h.promisedAmount, caseData.loan.currency)} due {h.promisedDate ? formatDate(h.promisedDate) : 'N/A'}</p>}
+                                    {h.notes && <p className="text-[12px] text-[var(--color-text-primary)] mt-1 leading-relaxed">{h.notes}</p>}
+                                    {h.amountPaid != null && h.amountPaid > 0 && (
+                                        <p className="text-[10px] mt-1 font-bold text-emerald-600 dark:text-emerald-400">
+                                            Paid: {formatCurrency(h.amountPaid, caseData.loan.currency)}
+                                            {h.paymentType && <span className="font-normal ml-1">({h.paymentType})</span>}
+                                        </p>
+                                    )}
+                                    {h.promisedAmount != null && h.promisedAmount > 0 && (
+                                        <p className="text-[10px] mt-0.5 font-semibold" style={{ color: 'var(--color-accent)' }}>
+                                            PTP: {formatCurrency(h.promisedAmount, caseData.loan.currency)} due {h.promisedDate ? formatDate(h.promisedDate) : 'N/A'}
+                                        </p>
+                                    )}
                                 </div>
                             </div>
                         );
                     }) : (
                         <p className="text-center text-[var(--color-text-tertiary)] text-[11px] py-3">No remarks yet. Click "Add Remark" or use Quick Dispositions.</p>
                     )}
-                    {history.filter(h => h.notes).length > 8 && (
-                        <button onClick={() => setActiveTab('actionHistory')} className="text-[10px] text-[var(--color-text-accent)] font-medium hover:underline">
-                            View all {history.filter(h => h.notes).length} remarks...
+                    {history.length > 10 && (
+                        <button onClick={() => setActiveTab('actionHistory')} className="text-[10px] text-[var(--color-text-accent)] font-medium hover:underline w-full text-center py-1">
+                            View all {history.length} history entries in History tab...
                         </button>
                     )}
                 </div>

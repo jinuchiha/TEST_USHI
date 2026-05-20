@@ -133,6 +133,10 @@ export class CasesService {
     }
 
     const oldStatus = caseEntity.crmStatus;
+    const oldSubStatus = caseEntity.subStatus;
+    const oldContactStatus = caseEntity.contactStatus;
+    const oldWorkStatus = caseEntity.workStatus;
+
     caseEntity.crmStatus = dto.crmStatus;
     caseEntity.subStatus = dto.subStatus;
     caseEntity.contactStatus = dto.contactStatus;
@@ -152,12 +156,21 @@ export class CasesService {
     });
     await this.actionsRepo.save(action);
 
-    // Audit log
+    const changes: string[] = [];
+    if (oldStatus !== dto.crmStatus) changes.push(`CRM Status: ${oldStatus} → ${dto.crmStatus}`);
+    if (oldSubStatus !== dto.subStatus) changes.push(`Sub-Status: ${oldSubStatus} → ${dto.subStatus}`);
+    if (oldContactStatus !== dto.contactStatus) changes.push(`Contact: ${oldContactStatus} → ${dto.contactStatus}`);
+    if (oldWorkStatus !== dto.workStatus) changes.push(`Work: ${oldWorkStatus} → ${dto.workStatus}`);
+
+    const auditDetail = changes.length
+      ? `Fields changed — ${changes.join(' | ')} | By: ${userId}`
+      : `Status update submitted (no field changes) | By: ${userId}`;
+
     await this.auditRepo.save(
       this.auditRepo.create({
         userId,
         caseId: id,
-        details: `Status updated: ${oldStatus} → ${dto.crmStatus} / ${dto.subStatus}`,
+        details: auditDetail,
       }),
     );
 
@@ -206,5 +219,29 @@ export class CasesService {
       relations: ['debtor', 'loan', 'officer'],
       order: { createdAt: 'DESC' },
     });
+  }
+
+  async deleteCase(id: string, reason: string, userId: string): Promise<void> {
+    const c = await this.casesRepo.findOne({ where: { id } });
+    if (!c) throw new NotFoundException('Case not found');
+    await this.auditRepo.save(
+      this.auditRepo.create({
+        userId,
+        caseId: id,
+        details: `Case DELETED. Reason: ${reason}. Status was: ${c.crmStatus}`,
+      }),
+    );
+    await this.casesRepo.remove(c);
+  }
+
+  async getContactCountToday(caseId: string): Promise<number> {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    return this.actionsRepo
+      .createQueryBuilder('a')
+      .where('a.caseId = :caseId', { caseId })
+      .andWhere('a.createdAt >= :todayStart', { todayStart })
+      .andWhere("a.type IN ('Soft Call', 'Hard Call', 'Field Visit')")
+      .getCount();
   }
 }

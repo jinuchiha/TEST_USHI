@@ -37,7 +37,7 @@ import NipWorkflowModal from './components/cases/NipWorkflowModal';
 import LogPaymentModal from './components/cases/LogPaymentModal';
 import { getStatusPillClasses, getSubStatusPillClasses, formatCurrency } from './utils';
 import { useAuth } from './src/contexts/AuthContext';
-import { apiClient, casesApi, usersApi, notificationsApi, helpRequestsApi, allocationsApi, actionsApi, debtorsApi, loansApi } from './src/api';
+import { apiClient, casesApi, usersApi, notificationsApi, helpRequestsApi, allocationsApi, actionsApi, debtorsApi, loansApi, importApi } from './src/api';
 import AiInsightsPanel from './components/ai/AiInsightsPanel';
 import AiPortfolioDashboard from './components/ai/AiPortfolioDashboard';
 import ForecastChart from './components/ai/ForecastChart';
@@ -99,6 +99,7 @@ const App: React.FC = () => {
 
   const [activeView, setActiveView] = useState('dashboard');
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [totalCasesCount, setTotalCasesCount] = useState<number>(0);
   const [navFilters, setNavFilters] = useState<any>({});
   const [dailyReportDate, setDailyReportDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
   
@@ -133,6 +134,7 @@ const App: React.FC = () => {
     setTimeout(() => setToast(null), 2500);
   }, []);
 
+  const [dataRefreshKey, setDataRefreshKey] = useState(0);
   const [isAddCaseModalOpen, setIsAddCaseModalOpen] = useState(false);
   const [isImportCasesModalOpen, setIsImportCasesModalOpen] = useState(false);
   const [isSendNotificationModalOpen, setIsSendNotificationModalOpen] = useState(false);
@@ -337,7 +339,7 @@ const App: React.FC = () => {
       usersApi.getAll().then(res => setUsers(res.data)).catch(console.error);
 
       // Load cases with enriched data (the API returns joined data)
-      casesApi.getAll({ limit: 100 }).then(res => {
+      casesApi.getAll({ limit: 5000 }).then(res => {
         if (res.data) {
           // Map API cases to local format
           const apiCases: Case[] = res.data.map((c: any) => ({
@@ -364,6 +366,7 @@ const App: React.FC = () => {
             })),
           }));
           setCases(apiCases);
+          setTotalCasesCount(res.meta?.total || apiCases.length);
 
           // Extract unique debtors and loans from enriched cases
           const debtorMap = new Map<string, Debtor>();
@@ -379,10 +382,39 @@ const App: React.FC = () => {
               loanMap.set(c.loan.id, c.loan);
             }
           });
-          setDebtors(Array.from(debtorMap.values()));
-          setLoans(Array.from(loanMap.values()));
+          const debtorArr = Array.from(debtorMap.values());
+          const loanArr = Array.from(loanMap.values());
+          setDebtors(debtorArr);
+          setLoans(loanArr);
+
+          // Cache for offline fallback
+          try {
+            localStorage.setItem('rv_api_cases', JSON.stringify(apiCases));
+            localStorage.setItem('rv_api_debtors', JSON.stringify(debtorArr));
+            localStorage.setItem('rv_api_loans', JSON.stringify(loanArr));
+            localStorage.setItem('rv_api_cache_ts', Date.now().toString());
+          } catch {}
         }
-      }).catch(console.error);
+      }).catch(() => {
+        // Offline fallback — use cached data if < 24 hours old
+        try {
+          const cached = localStorage.getItem('rv_api_cases');
+          const cachedTs = localStorage.getItem('rv_api_cache_ts');
+          if (cached && cachedTs) {
+            const ageHours = (Date.now() - Number(cachedTs)) / 3600000;
+            if (ageHours < 24) {
+              const parsedCases: Case[] = JSON.parse(cached);
+              setCases(parsedCases);
+              setTotalCasesCount(parsedCases.length);
+              const rawDebtors = localStorage.getItem('rv_api_debtors');
+              const rawLoans = localStorage.getItem('rv_api_loans');
+              if (rawDebtors) setDebtors(JSON.parse(rawDebtors));
+              if (rawLoans) setLoans(JSON.parse(rawLoans));
+              showToast('Showing cached data (offline mode)', 'info');
+            }
+          }
+        } catch {}
+      });
 
       // Load notifications
       notificationsApi.getAll().then(res => {
@@ -399,7 +431,7 @@ const App: React.FC = () => {
       }
       setActiveView(initialView);
     }
-  }, [isAuthenticated, useApi, currentUser?.id]);
+  }, [isAuthenticated, useApi, currentUser?.id, dataRefreshKey]);
 
   const handleLogin = (userName: string, password?: string): boolean => {
     const success = loginLocal(userName, password || '', users);
@@ -855,6 +887,14 @@ const App: React.FC = () => {
     } : c));
   }
   
+  const handleImportCases = async (file: File, officerId?: string) => {
+    const res = await importApi.importCases(file, officerId);
+    const { imported, skipped } = res.data;
+    showToast(`Import complete — ${imported} cases imported, ${skipped} skipped.`, 'success');
+    setDataRefreshKey(k => k + 1);
+    setIsImportCasesModalOpen(false);
+  };
+
   const handleAddCase = (data: { debtor: Omit<Debtor, 'id'>, loan: Omit<Loan, 'id' | 'debtorId'>, caseInfo: { assignedOfficerId: string } }): boolean => {
     const newDebtorId = `debtor-${Date.now()}`;
     const newLoanId = `loan-${Date.now()}`;
@@ -919,6 +959,41 @@ const App: React.FC = () => {
     setActiveView('cases');
     setNavFilters({ globalSearch: term });
   };
+
+  const handleExportBackup = useCallback(() => {
+    const backup = {
+      exportedAt: new Date().toISOString(),
+      totalCases: enrichedCases.length,
+      cases: enrichedCases.map(c => ({
+        id: c.id,
+        debtor: c.debtor,
+        loan: c.loan,
+        officer: c.officer?.name,
+        crmStatus: c.crmStatus,
+        subStatus: c.subStatus,
+        currentBalance: c.loan?.currentBalance,
+        history: c.history,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `recovantage-backup-${new Date().toISOString().split('T')[0]}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Backup downloaded successfully', 'success');
+  }, [enrichedCases, showToast]);
+
+  const handleDeleteCase = useCallback((caseId: string, reason: string) => {
+    if (useApi) {
+      casesApi.delete(caseId, reason).catch(console.error);
+    }
+    setCases(prev => prev.filter(c => c.id !== caseId));
+    setIsCaseDetailModalOpen(false);
+    setSelectedCaseId(null);
+    showToast('Case deleted', 'success');
+  }, [useApi, showToast]);
 
   const handleRequestHelp = (query: string) => {
     if (!currentUser) return;
@@ -1209,6 +1284,8 @@ const App: React.FC = () => {
         onReplyToNotification={handleReplyToNotification}
         isLive={isLive}
         onCheckOut={handleCheckOut}
+        totalCasesCount={totalCasesCount}
+        onExportBackup={handleExportBackup}
       >
         <Suspense fallback={
           <div className="flex items-center justify-center h-64">
@@ -1222,7 +1299,7 @@ const App: React.FC = () => {
         </Suspense>
       </Layout>
       {isAddCaseModalOpen && <AddCaseModal isOpen={isAddCaseModalOpen} onClose={() => setIsAddCaseModalOpen(false)} onSubmit={handleAddCase} coordinators={coordinators} allCases={enrichedCases} currentUser={currentUser} />}
-      {isImportCasesModalOpen && <ImportCasesModal isOpen={isImportCasesModalOpen} onClose={() => setIsImportCasesModalOpen(false)} onImport={() => alert('Import logic not implemented yet.')} instructions="Please ensure your file has the following columns: Sr no, Account No, Case Name, Product, Sub-Product, Bank, Remaining OS, Case Status Code, BucketRecovery, Type" fileType=".csv, .txt" />}
+      {isImportCasesModalOpen && <ImportCasesModal isOpen={isImportCasesModalOpen} onClose={() => setIsImportCasesModalOpen(false)} onImport={handleImportCases} instructions="Please ensure your file has the following columns: Sr no, Account No, Case Name, Product, Sub-Product, Bank, Remaining OS, Case Status Code, BucketRecovery, Type" fileType=".csv, .txt" />}
       {isSendNotificationModalOpen && <SendNotificationModal isOpen={isSendNotificationModalOpen} onClose={() => setIsSendNotificationModalOpen(false)} onSend={handleSendNotification} coordinators={coordinators} />}
       
       {isCaseDetailModalOpen && selectedCaseData && selectedCaseData.debtor && selectedCaseData.loan && (
@@ -1287,6 +1364,7 @@ const App: React.FC = () => {
                         onInitiateNip={handleInitiateNip}
                         onInitiatePaid={handleInitiatePaid}
                         onAutoAdvance={() => navigateCase('next')}
+                        onDeleteCase={handleDeleteCase}
                     />
                     {/* Tracing + AI — below remarks in same scroll */}
                     <div className="border-t border-[var(--color-border)] bg-[var(--color-bg-primary)]">

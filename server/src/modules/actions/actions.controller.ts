@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Patch, Body, Param, UseGuards,
-  UseInterceptors, UploadedFiles,
+  UseInterceptors, UploadedFiles, BadRequestException,
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
@@ -15,6 +15,15 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/enums';
+
+const CALL_TYPES = ['Soft Call', 'Hard Call'] as const;
+
+function isWithinCallHours(): boolean {
+  const uaeHour = new Date(
+    new Date().toLocaleString('en-US', { timeZone: 'Asia/Dubai' }),
+  ).getHours();
+  return uaeHour >= 8 && uaeHour < 21;
+}
 
 const storage = diskStorage({
   destination: './uploads',
@@ -46,6 +55,9 @@ export class ActionsController {
     @Body() dto: CreateActionDto,
     @CurrentUser('id') officerId: string,
   ) {
+    if (CALL_TYPES.includes(dto.type as typeof CALL_TYPES[number]) && !isWithinCallHours()) {
+      throw new BadRequestException('Calls are restricted to 8AM-9PM UAE time');
+    }
     const data = await this.actionsService.createAction(caseId, dto, officerId);
     return { data };
   }

@@ -64,10 +64,25 @@ class ApiClient {
       headers['Content-Type'] = 'application/json';
     }
 
-    const response = await fetch(url, {
-      ...fetchOptions,
-      headers,
-    });
+    const timeoutMs = fetchOptions.body instanceof FormData ? 120_000 : 30_000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        ...fetchOptions,
+        headers,
+        signal: controller.signal,
+      });
+    } catch (err: any) {
+      clearTimeout(timer);
+      if (err.name === 'AbortError') {
+        throw new Error('Request timed out — backend may be unreachable. Check that the server and Cloudflare tunnel are running.');
+      }
+      throw new Error(`Network error — cannot reach server. Check tunnel is running.\n${err.message}`);
+    }
+    clearTimeout(timer);
 
     if (response.status === 401 && this.refreshToken) {
       const refreshed = await this.tryRefresh();
@@ -136,6 +151,13 @@ class ApiClient {
 
   delete<T>(path: string): Promise<T> {
     return this.request<T>(path, { method: 'DELETE' });
+  }
+
+  deleteWithBody<T>(path: string, body?: unknown): Promise<T> {
+    return this.request<T>(path, {
+      method: 'DELETE',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
   }
 }
 

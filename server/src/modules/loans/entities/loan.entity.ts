@@ -18,7 +18,7 @@ export class Loan {
   @Column({ type: 'uuid' })
   debtorId: string;
 
-  @Column({ length: 100 })
+  @Column({ length: 255 })
   accountNumber: string;
 
   @Column({ type: 'decimal', precision: 14, scale: 2 })
@@ -27,16 +27,16 @@ export class Loan {
   @Column({ type: 'decimal', precision: 14, scale: 2 })
   currentBalance: number;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   product: string | null;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   bank: string | null;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   subProduct: string | null;
 
-  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   bucket: string | null;
 
   @Column({ type: 'varchar', length: 3 })
@@ -48,13 +48,13 @@ export class Loan {
   @Column({ type: 'date', nullable: true })
   wod: string | null;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   cif: string | null;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   ica: string | null;
 
-  @Column({ type: 'varchar', length: 200, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   bankCoordinator: string | null;
 
   @Column({ type: 'jsonb', nullable: true })

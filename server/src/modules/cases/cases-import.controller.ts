@@ -18,7 +18,7 @@ export class CasesImportController {
   constructor(private importService: CasesImportService) {}
 
   @Post('import')
-  @Roles(Role.ADMIN, Role.MANAGER)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CEO)
   @ApiOperation({ summary: 'Bulk import cases from CSV' })
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file'))
@@ -46,7 +46,7 @@ export class CasesImportController {
   }
 
   @Post('import/preview')
-  @Roles(Role.ADMIN, Role.MANAGER)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CEO)
   @ApiOperation({ summary: 'Preview CSV field mapping before import' })
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file'))
@@ -62,9 +62,9 @@ export class CasesImportController {
     return {
       data: {
         headers,
-        detectedMapping: mapping,
+        mapping,
         sampleRows: rows.slice(0, 3),
-        totalRows: rows.length,
+        rowCount: rows.length,
         unmappedFields: headers.filter(h => !Object.values(mapping).includes(h)),
       },
     };

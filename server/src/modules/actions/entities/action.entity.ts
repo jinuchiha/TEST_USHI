@@ -16,7 +16,7 @@ export class Action {
   @Column({ type: 'uuid' })
   caseId: string;
 
-  @Column({ type: 'varchar', length: 50 })
+  @Column({ type: 'varchar', length: 255 })
   type: string;
 
   @Column({ type: 'uuid' })

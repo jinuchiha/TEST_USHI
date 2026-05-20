@@ -19,7 +19,7 @@ import { Role } from '../../common/enums';
 @Injectable()
 export class SchedulerService implements OnModuleInit {
   private readonly logger = new Logger(SchedulerService.name);
-  private intervals: NodeJS.Timeout[] = [];
+  private intervals: ReturnType<typeof setInterval>[] = [];
 
   constructor(
     @InjectRepository(Case) private casesRepo: Repository<Case>,

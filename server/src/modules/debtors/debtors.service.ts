@@ -63,4 +63,18 @@ export class DebtorsService {
     const log = this.tracingRepo.create({ debtorId, officerId, note });
     return this.tracingRepo.save(log);
   }
+
+  async setDnc(
+    id: string,
+    isDnc: boolean,
+    reason: string,
+    _userId: string,
+  ): Promise<{ success: boolean; isDnc: boolean; reason: string | null }> {
+    const debtor = await this.findById(id);
+    debtor.isDnc = isDnc;
+    debtor.dncReason = isDnc ? reason : null;
+    debtor.dncSetAt = isDnc ? new Date() : null;
+    await this.debtorsRepo.save(debtor);
+    return { success: true, isDnc, reason: debtor.dncReason };
+  }
 }

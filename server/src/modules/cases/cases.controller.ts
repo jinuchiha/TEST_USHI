@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Patch, Body, Param, Query, UseGuards,
+  Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { CasesService } from './cases.service';
@@ -95,5 +95,24 @@ export class CasesController {
   ) {
     await this.casesService.bulkReassign(dto.caseIds, dto.newOfficerId, userId);
     return { message: `${dto.caseIds.length} cases reassigned` };
+  }
+
+  @Get(':id/contact-count-today')
+  @ApiOperation({ summary: 'Count contact actions logged today for a case' })
+  async getContactCountToday(@Param('id') id: string) {
+    const count = await this.casesService.getContactCountToday(id);
+    return { count };
+  }
+
+  @Delete(':id')
+  @Roles(Role.ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Delete a case with mandatory reason (Admin/Manager only)' })
+  async deleteCase(
+    @Param('id') id: string,
+    @Body('reason') reason: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    await this.casesService.deleteCase(id, reason, userId);
+    return { message: 'Case deleted' };
   }
 }

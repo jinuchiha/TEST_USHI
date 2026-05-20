@@ -24,13 +24,16 @@ interface LayoutProps {
   onReplyToNotification: (notificationId: string, replyMessage: string) => void;
   isLive?: boolean;
   onCheckOut?: () => void;
+  totalCasesCount?: number;
+  onExportBackup?: () => void;
 }
 
 const NavItem: React.FC<{
-    item: NavItemType, 
-    activeView: string, 
-    setActiveView: (view: string) => void
-}> = ({ item, activeView, setActiveView }) => {
+    item: NavItemType,
+    activeView: string,
+    setActiveView: (view: string) => void,
+    totalCasesCount?: number,
+}> = ({ item, activeView, setActiveView, totalCasesCount }) => {
     if (item.isHeading) {
         return <h3 className="px-4 pt-4 pb-2 text-xs font-bold uppercase text-text-secondary/60 tracking-wider">{item.label}</h3>
     }
@@ -71,6 +74,11 @@ const NavItem: React.FC<{
                {isActive && <div className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-r-full bg-[var(--color-sidebar-active)]"></div>}
                 {item.icon && item.icon(iconClasses)}
                 <span className="flex-grow">{item.label}</span>
+                {item.view === 'cases' && totalCasesCount && totalCasesCount > 0 ? (
+                    <span className="ml-auto text-[10px] font-bold bg-primary/10 text-primary rounded-full px-2 py-0.5 mr-1">
+                        {totalCasesCount.toLocaleString()}
+                    </span>
+                ) : null}
                 {hasChildren && ICONS.chevronDown(`w-4 h-4 transition-transform shrink-0 ${isOpen ? 'rotate-180' : ''}`)}
             </button>
             {hasChildren && isOpen && (
@@ -99,13 +107,14 @@ const NavItem: React.FC<{
 }
 
 const Sidebar: React.FC<{
-    navItems: NavItemType[], 
-    activeView: string, 
+    navItems: NavItemType[],
+    activeView: string,
     setActiveView: (view: string) => void,
     onHomeClick: () => void,
     currentUser: User,
     onRequestHelp: () => void,
-}> = ({ navItems, activeView, setActiveView, onHomeClick, currentUser, onRequestHelp}) => {
+    totalCasesCount?: number,
+}> = ({ navItems, activeView, setActiveView, onHomeClick, currentUser, onRequestHelp, totalCasesCount }) => {
     
     const filteredNavItems = useMemo(() => {
         const filterItems = (items: NavItemType[]): NavItemType[] => {
@@ -140,7 +149,7 @@ const Sidebar: React.FC<{
             <nav className="flex-1 py-2 overflow-y-auto">
                 <ul>
                     {filteredNavItems.map((item, index) => (
-                        <NavItem key={index} item={item} activeView={activeView} setActiveView={setActiveView} />
+                        <NavItem key={index} item={item} activeView={activeView} setActiveView={setActiveView} totalCasesCount={totalCasesCount} />
                     ))}
                 </ul>
             </nav>
@@ -169,7 +178,10 @@ const Header: React.FC<{
     onReplyToNotification: (notificationId: string, replyMessage: string) => void;
     isLive?: boolean;
     onCheckOut?: () => void;
-}> = ({ currentUser, onLogout, onGlobalSearch, theme, setTheme, onToggleSidebar, notifications, helpRequests, onResolveHelpRequest, onMarkNotificationAsRead, onUpdateTaskStatus, onReplyToNotification, isLive, onCheckOut }) => {
+    onExportBackup?: () => void;
+    lang: 'en' | 'ar';
+    onToggleLang: () => void;
+}> = ({ currentUser, onLogout, onGlobalSearch, theme, setTheme, onToggleSidebar, notifications, helpRequests, onResolveHelpRequest, onMarkNotificationAsRead, onUpdateTaskStatus, onReplyToNotification, isLive, onCheckOut, onExportBackup, lang, onToggleLang }) => {
     const [showHelpRequests, setShowHelpRequests] = useState(false);
     const [showOfficerNotifications, setShowOfficerNotifications] = useState(false);
     const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -282,6 +294,26 @@ const Header: React.FC<{
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
                   </svg>
                   Check Out
+                </button>
+              )}
+              {/* Language / RTL toggle */}
+              <button
+                onClick={onToggleLang}
+                title={lang === 'en' ? 'Switch to Arabic (RTL)' : 'Switch to English (LTR)'}
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-input)] text-text-secondary hover:text-text-primary transition-colors"
+              >
+                {lang === 'en' ? 'AR' : 'EN'}
+              </button>
+              {/* Export backup button */}
+              {onExportBackup && (
+                <button
+                  onClick={onExportBackup}
+                  title="Export Backup"
+                  className="p-2.5 rounded-full text-text-secondary hover:text-text-primary bg-[var(--color-bg-input)] border border-[var(--color-border)]"
+                >
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  </svg>
                 </button>
               )}
               <ToggleSwitch isOn={theme === 'dark'} handleToggle={() => setTheme(theme === 'light' ? 'dark' : 'light')} />
@@ -401,10 +433,29 @@ const Header: React.FC<{
 }
 
 
-const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navItems, activeView, setActiveView, onHomeClick, helpRequests, onRequestHelp, onResolveHelpRequest, onGlobalSearch, theme, setTheme, notifications, onMarkNotificationAsRead, onUpdateTaskStatus, onReplyToNotification, isLive, onCheckOut }) => {
+const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navItems, activeView, setActiveView, onHomeClick, helpRequests, onRequestHelp, onResolveHelpRequest, onGlobalSearch, theme, setTheme, notifications, onMarkNotificationAsRead, onUpdateTaskStatus, onReplyToNotification, isLive, onCheckOut, totalCasesCount, onExportBackup }) => {
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
   const [helpQuery, setHelpQuery] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [lang, setLang] = useState<'en' | 'ar'>(() => {
+    return (localStorage.getItem('rv_lang') as 'en' | 'ar') || 'en';
+  });
+
+  useEffect(() => {
+    const dir = lang === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.dir = dir;
+    document.documentElement.lang = lang;
+    if (lang === 'ar') {
+      document.documentElement.classList.add('rtl');
+    } else {
+      document.documentElement.classList.remove('rtl');
+    }
+    localStorage.setItem('rv_lang', lang);
+  }, [lang]);
+
+  const handleToggleLang = () => {
+    setLang(prev => prev === 'en' ? 'ar' : 'en');
+  };
 
   const handleHelpSubmit = () => {
     if (helpQuery.trim()) {
@@ -424,12 +475,13 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
         />
       <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[var(--color-sidebar-bg)] flex-shrink-0 flex flex-col transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} transition-transform duration-200 ease-out lg:relative lg:translate-x-0 shadow-lg`}>
         <Sidebar
-          navItems={navItems} 
+          navItems={navItems}
           activeView={activeView}
           setActiveView={setActiveView}
           onHomeClick={onHomeClick}
           currentUser={currentUser}
           onRequestHelp={() => setIsHelpModalOpen(true)}
+          totalCasesCount={totalCasesCount}
         />
       </aside>
        <div className="flex-1 flex flex-col overflow-hidden min-w-0">
@@ -448,6 +500,9 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
                 onReplyToNotification={onReplyToNotification}
                 isLive={isLive}
                 onCheckOut={onCheckOut}
+                onExportBackup={onExportBackup}
+                lang={lang}
+                onToggleLang={handleToggleLang}
             />
             <main className="flex-1 overflow-y-auto px-4 pb-4">
                 {children}

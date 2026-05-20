@@ -58,4 +58,8 @@ export const casesApi = {
   search(filters: CaseFilters): Promise<any> {
     return apiClient.get('/api/cases/search', filters as any);
   },
+
+  delete(id: string, reason: string): Promise<{ message: string }> {
+    return apiClient.deleteWithBody(`/api/cases/${id}`, { reason });
+  },
 };

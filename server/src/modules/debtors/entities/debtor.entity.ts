@@ -25,17 +25,26 @@ export class Debtor {
   @Column({ type: 'text', nullable: true })
   address: string | null;
 
-  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   passport: string | null;
 
-  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   cnic: string | null;
 
-  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
   eid: string | null;
 
   @Column({ type: 'date', nullable: true })
   dob: string | null;
+
+  @Column({ default: false })
+  isDnc: boolean;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  dncReason: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  dncSetAt: Date | null;
 
   @OneToMany(() => TracingLog, (log) => log.debtor, { cascade: true })
   tracingHistory: TracingLog[];

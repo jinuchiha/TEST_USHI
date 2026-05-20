@@ -41,6 +41,14 @@ const AiInsightsPanel: React.FC<AiInsightsPanelProps> = ({ caseData, currentUser
     }
   }, [caseData.id, useApi]);
 
+  // Compute AI intelligence from brain.ts — must be before any early return (hooks rules)
+  const briefing = useMemo(() => { try { return generateCaseBriefing(caseData, [caseData]); } catch { return null; } }, [caseData]);
+  const coach = useMemo(() => { try { return getNegotiationCoach(caseData, [caseData]); } catch { return null; } }, [caseData]);
+  const profile = useMemo(() => { try { return profileDebtor(caseData); } catch { return null; } }, [caseData]);
+  const writeOffRisk = useMemo(() => { try { return predictWriteOffRisk(caseData); } catch { return null; } }, [caseData]);
+  const callTime = useMemo(() => { try { return suggestBestCallTime(caseData); } catch { return null; } }, [caseData]);
+  const channel = useMemo(() => { try { return suggestBestChannel(caseData); } catch { return null; } }, [caseData]);
+
   if (loading) {
     return (
       <div className="p-4 text-center text-text-secondary text-sm">
@@ -48,14 +56,6 @@ const AiInsightsPanel: React.FC<AiInsightsPanelProps> = ({ caseData, currentUser
       </div>
     );
   }
-
-  // Compute AI intelligence from brain.ts
-  const briefing = useMemo(() => generateCaseBriefing(caseData, [caseData]), [caseData]);
-  const coach = useMemo(() => getNegotiationCoach(caseData, [caseData]), [caseData]);
-  const profile = useMemo(() => profileDebtor(caseData), [caseData]);
-  const writeOffRisk = useMemo(() => predictWriteOffRisk(caseData), [caseData]);
-  const callTime = useMemo(() => suggestBestCallTime(caseData), [caseData]);
-  const channel = useMemo(() => suggestBestChannel(caseData), [caseData]);
 
   const tabs = [
     { id: 'briefing' as const, label: 'AI Brief' },
@@ -105,7 +105,7 @@ const AiInsightsPanel: React.FC<AiInsightsPanelProps> = ({ caseData, currentUser
       {/* Content */}
       <div className="p-4">
         {/* AI BRIEFING TAB */}
-        {activeTab === 'briefing' && (
+        {activeTab === 'briefing' && briefing && profile && callTime && channel && writeOffRisk && (
           <div className="space-y-3 text-xs">
             {/* Key Metrics */}
             <div className="grid grid-cols-3 gap-2">
@@ -144,7 +144,7 @@ const AiInsightsPanel: React.FC<AiInsightsPanelProps> = ({ caseData, currentUser
         )}
 
         {/* NEGOTIATION COACH TAB */}
-        {activeTab === 'coach' && (
+        {activeTab === 'coach' && coach && (
           <div className="space-y-3 text-xs">
             <div className="p-2.5 rounded-lg" style={{ background: '#1B2A4A' }}>
               <p className="text-[10px] font-bold text-orange-300 uppercase mb-1">Opening Script ({coach.debtorType})</p>
@@ -320,7 +320,7 @@ function generateDemoScore(caseData: EnrichedCase): RecoveryScore {
 
   // ── Derive real metrics from caseData ──
   const payments = caseData.history.filter(h => h.type === ActionType.PAYMENT_RECEIVED);
-  const totalPaid = payments.reduce((sum, p) => sum + (p.amountPaid || 0), 0);
+  const totalPaid = payments.reduce((sum, p) => sum + Number(p.amountPaid || 0), 0);
   const contactActions = caseData.history.filter(h =>
     h.type === ActionType.SOFT_CALL || h.type === ActionType.STATUS_UPDATE
   );
@@ -332,8 +332,8 @@ function generateDemoScore(caseData: EnrichedCase): RecoveryScore {
   const lpd = caseData.loan?.lpd ? new Date(caseData.loan.lpd) : null;
   const dpd = lpd ? Math.max(0, Math.floor((now.getTime() - lpd.getTime()) / 86400000)) : 0;
 
-  const balance = caseData.loan?.currentBalance || 0;
-  const originalAmount = caseData.loan?.originalAmount || balance || 1;
+  const balance = Number(caseData.loan?.currentBalance) || 0;
+  const originalAmount = Number(caseData.loan?.originalAmount) || balance || 1;
   const paidRatio = originalAmount > 0 ? (originalAmount - balance) / originalAmount : 0;
 
   // ── Priority score based on actual DPD, balance, contact, payment history ──

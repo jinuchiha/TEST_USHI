@@ -166,7 +166,7 @@ const ImportCenter: React.FC<ImportCenterProps> = ({ users, currentUser }) => {
               </div>
               <div>
                 <p className="text-[10px] text-text-secondary uppercase">Mapped</p>
-                <p className="text-sm font-bold text-emerald-600">{Object.keys(preview.mapping).length}</p>
+                <p className="text-sm font-bold text-emerald-600">{Object.keys(preview.mapping ?? {}).length}</p>
               </div>
             </div>
           </div>
@@ -175,14 +175,14 @@ const ImportCenter: React.FC<ImportCenterProps> = ({ users, currentUser }) => {
           <div className="panel p-4">
             <h3 className="text-sm font-bold mb-3">Auto-detected Field Mapping</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {Object.entries(preview.mapping).map(([field, csvCol]) => (
+              {Object.entries(preview.mapping ?? {}).map(([field, csvCol]) => (
                 <div key={field} className="text-xs flex items-center justify-between p-2 rounded bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800">
                   <span className="font-bold text-emerald-700 dark:text-emerald-400">{field}</span>
                   <span className="text-text-secondary">←</span>
                   <span className="text-text-primary truncate ml-1">{csvCol}</span>
                 </div>
               ))}
-              {preview.headers.filter(h => !Object.values(preview.mapping).includes(h)).map(h => (
+              {preview.headers.filter(h => !Object.values(preview.mapping ?? {}).includes(h)).map(h => (
                 <div key={h} className="text-xs flex items-center justify-between p-2 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 opacity-60">
                   <span className="text-text-tertiary line-through">unmapped</span>
                   <span className="text-text-tertiary">←</span>

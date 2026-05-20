@@ -181,6 +181,9 @@ export interface Debtor {
   eid: string;
   dob: string;
   tracingHistory: TracingLogEntry[];
+  isDnc?: boolean;
+  dncReason?: string | null;
+  dncSetAt?: string | null;
 }
 
 // Bank Draft / PDC (Post-Dated Cheque) Tracking
@@ -328,6 +331,7 @@ export interface CaseDetailViewProps {
   onInitiateNip: (caseData: EnrichedCase, notes: string) => void;
   onInitiatePaid: (caseData: EnrichedCase, statuses: any, notes: string) => void;
   onAutoAdvance?: () => void;
+  onDeleteCase?: (caseId: string, reason: string) => void;
 }
 
 // Settlement Approval Matrix
