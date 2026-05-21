@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle, SkipThrottle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -21,6 +22,7 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @UseGuards(AuthGuard('local'))
   @ApiOperation({ summary: 'Login with email and password' })
   async login(@Request() req: any, @Body() _loginDto: LoginDto) {
@@ -34,6 +36,7 @@ export class AuthController {
     return this.authService.refresh(refreshToken);
   }
 
+  @SkipThrottle()
   @Post('logout')
   @HttpCode(200)
   @UseGuards(JwtAuthGuard)
@@ -44,6 +47,7 @@ export class AuthController {
     return { message: 'Logged out successfully' };
   }
 
+  @SkipThrottle()
   @Get('me')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()

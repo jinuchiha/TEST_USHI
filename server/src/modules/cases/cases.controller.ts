@@ -6,6 +6,7 @@ import { CasesService } from './cases.service';
 import { CreateCaseDto } from './dto/create-case.dto';
 import { UpdateCaseStatusDto } from './dto/update-case-status.dto';
 import { ReassignCaseDto, BulkReassignDto } from './dto/reassign-case.dto';
+import { DeleteCaseDto } from './dto/delete-case.dto';
 import { CaseFilterDto } from './dto/case-filter.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -22,8 +23,8 @@ export class CasesController {
 
   @Get()
   @ApiOperation({ summary: 'List cases with filters and pagination' })
-  async findAll(@Query() filters: CaseFilterDto) {
-    return this.casesService.findAll(filters);
+  async findAll(@Query() filters: CaseFilterDto, @CurrentUser() user: any) {
+    return this.casesService.findAll(filters, user?.id, user?.role);
   }
 
   @Get('withdrawn')
@@ -48,10 +49,17 @@ export class CasesController {
     return this.casesService.findAll(filters);
   }
 
+  @Get('flagged-duplicates')
+  @Roles(Role.ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Get all cases flagged as duplicates (Admin/Manager only)' })
+  async getFlaggedDuplicates() {
+    return this.casesService.getFlaggedDuplicates();
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get enriched case by ID' })
-  async findOne(@Param('id') id: string) {
-    const data = await this.casesService.findById(id);
+  async findOne(@Param('id') id: string, @CurrentUser() user: any) {
+    const data = await this.casesService.findById(id, user?.id, user?.role);
     return { data };
   }
 
@@ -70,8 +78,9 @@ export class CasesController {
     @Param('id') id: string,
     @Body() dto: UpdateCaseStatusDto,
     @CurrentUser('id') userId: string,
+    @CurrentUser('role') userRole: Role,
   ) {
-    return this.casesService.updateStatus(id, dto, userId);
+    return this.casesService.updateStatus(id, dto, userId, userRole);
   }
 
   @Patch(':id/reassign')
@@ -109,10 +118,32 @@ export class CasesController {
   @ApiOperation({ summary: 'Delete a case with mandatory reason (Admin/Manager only)' })
   async deleteCase(
     @Param('id') id: string,
-    @Body('reason') reason: string,
+    @Body() dto: DeleteCaseDto,
     @CurrentUser('id') userId: string,
   ) {
-    await this.casesService.deleteCase(id, reason, userId);
+    await this.casesService.deleteCase(id, dto.reason, userId);
     return { message: 'Case deleted' };
+  }
+
+  @Patch(':id/flag-duplicate')
+  @Roles(Role.OFFICER, Role.MANAGER, Role.ADMIN)
+  @ApiOperation({ summary: 'Flag a case as potential duplicate' })
+  async flagDuplicate(
+    @Param('id') id: string,
+    @Body('duplicateOfCaseId') duplicateOfCaseId: string,
+    @Body('note') note: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.casesService.flagDuplicate(id, duplicateOfCaseId, note, userId);
+  }
+
+  @Patch(':id/unflag-duplicate')
+  @Roles(Role.OFFICER, Role.MANAGER, Role.ADMIN)
+  @ApiOperation({ summary: 'Remove duplicate flag (Admin/Manager only)' })
+  async unflagDuplicate(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.casesService.unflagDuplicate(id, userId);
   }
 }

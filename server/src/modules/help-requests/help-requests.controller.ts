@@ -2,6 +2,7 @@ import {
   Controller, Get, Post, Patch, Body, Param, UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { HelpRequestsService } from './help-requests.service';
 import { CreateHelpRequestDto } from './dto/create-help-request.dto';
 import { ReplyHelpRequestDto } from './dto/reply-help-request.dto';
@@ -11,6 +12,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/enums';
 
+@SkipThrottle()
 @ApiTags('Help Requests')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)

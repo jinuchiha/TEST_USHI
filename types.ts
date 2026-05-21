@@ -224,6 +224,11 @@ export interface Case {
   history: Action[];
   auditLog: AuditLogEntry[];
   bankDrafts?: BankDraft[];
+  isDuplicateFlagged?: boolean;
+  duplicateOfCaseId?: string | null;
+  duplicateFlaggedBy?: string | null;
+  duplicateFlaggedAt?: string | null;
+  duplicateFlagNote?: string | null;
 }
 
 export interface EnrichedCase extends Case {

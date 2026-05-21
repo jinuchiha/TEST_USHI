@@ -1,7 +1,8 @@
-import { Module } from '@nestjs/common';
+import { Module, ClassSerializerInterceptor } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { APP_GUARD, APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 
 import databaseConfig from './config/database.config';
 import redisConfig from './config/redis.config';
@@ -40,6 +41,7 @@ import { AppController } from './app.controller';
       isGlobal: true,
       load: [databaseConfig, redisConfig, jwtConfig],
     }),
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 5 }]),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -57,9 +59,9 @@ import { AppController } from './app.controller';
           // Set DB_SYNC=true in .env for first run, then disable for production migrations
           synchronize: configService.get<string>('DB_SYNC') === 'true',
           logging: configService.get<string>('NODE_ENV') === 'development',
-          ssl: useSsl ? { rejectUnauthorized: false } : false,
+          ssl: useSsl ? { rejectUnauthorized: true } : false,
           extra: useSsl ? {
-            ssl: { rejectUnauthorized: false },
+            ssl: { rejectUnauthorized: true },
           } : {},
         };
       },
@@ -90,12 +92,20 @@ import { AppController } from './app.controller';
   controllers: [AppController],
   providers: [
     {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+    {
       provide: APP_FILTER,
       useClass: GlobalExceptionFilter,
     },
     {
       provide: APP_INTERCEPTOR,
       useClass: AuditLogInterceptor,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: ClassSerializerInterceptor,
     },
   ],
 })

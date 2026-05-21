@@ -4,19 +4,12 @@ import {
   OnGatewayConnection,
   OnGatewayDisconnect,
   SubscribeMessage,
-  MessageBody,
   ConnectedSocket,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { Logger } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 
-/**
- * WebSocket Gateway for real-time features:
- * - Notification push
- * - Case status change broadcasts
- * - PTP reminders
- * - Officer online status
- */
 const wsOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173,http://localhost:3000')
   .split(',')
   .map(o => o.trim())
@@ -36,8 +29,31 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(EventsGateway.name);
   private connectedUsers = new Map<string, string>(); // socketId -> userId
 
+  constructor(private readonly jwtService: JwtService) {}
+
   handleConnection(client: Socket) {
-    this.logger.log(`Client connected: ${client.id}`);
+    const token =
+      (client.handshake.auth?.token as string | undefined) ||
+      (client.handshake.headers?.authorization as string | undefined)?.replace('Bearer ', '');
+
+    if (!token) {
+      this.logger.warn(`Socket ${client.id} rejected — no token`);
+      client.disconnect(true);
+      return;
+    }
+
+    try {
+      const payload = this.jwtService.verify<{ sub: string }>(token);
+      const userId = payload.sub;
+      this.connectedUsers.set(client.id, userId);
+      client.join(`user:${userId}`);
+      client.join('all');
+      this.logger.log(`User ${userId} connected on socket ${client.id}`);
+      this.server.emit('user:online', { userId });
+    } catch {
+      this.logger.warn(`Socket ${client.id} rejected — invalid token`);
+      client.disconnect(true);
+    }
   }
 
   handleDisconnect(client: Socket) {
@@ -50,23 +66,18 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage('auth')
-  handleAuth(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() data: { userId: string },
-  ) {
-    this.connectedUsers.set(client.id, data.userId);
-    client.join(`user:${data.userId}`);
-    client.join('all');
-    this.logger.log(`User ${data.userId} authenticated on socket ${client.id}`);
-    this.server.emit('user:online', { userId: data.userId });
+  handleAuth(@ConnectedSocket() client: Socket) {
+    // Authentication is done in handleConnection — nothing to do here.
+    // The userId is already stored from the verified JWT.
+    const userId = this.connectedUsers.get(client.id);
+    if (userId) {
+      this.logger.log(`Re-auth ping from user ${userId} on socket ${client.id}`);
+    }
   }
 
   // --- Emission methods (called by services) ---
 
-  /**
-   * Send notification to specific user or broadcast
-   */
-  emitNotification(recipientId: string, notification: any) {
+  emitNotification(recipientId: string, notification: unknown) {
     if (recipientId === 'all') {
       this.server.to('all').emit('notification:new', notification);
     } else {
@@ -74,9 +85,6 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
-  /**
-   * Broadcast case status change (for live dashboard updates)
-   */
   emitCaseUpdate(caseId: string, data: {
     crmStatus: string;
     subStatus: string;
@@ -86,9 +94,6 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to('all').emit('case:updated', { caseId, ...data });
   }
 
-  /**
-   * Broadcast new payment logged
-   */
   emitPaymentLogged(data: {
     caseId: string;
     amount: number;
@@ -98,9 +103,6 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to('all').emit('payment:logged', data);
   }
 
-  /**
-   * Send PTP reminder to specific officer
-   */
   emitPtpReminder(officerId: string, data: {
     caseId: string;
     debtorName: string;
@@ -110,9 +112,6 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to(`user:${officerId}`).emit('ptp:reminder', data);
   }
 
-  /**
-   * Get count of online users
-   */
   getOnlineUserIds(): string[] {
     return Array.from(new Set(this.connectedUsers.values()));
   }

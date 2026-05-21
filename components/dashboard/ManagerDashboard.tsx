@@ -45,12 +45,13 @@ const expSmooth = (data: number[], alpha = 0.3, periods = 3): { forecast: number
   const lastActual = data[data.length - 1];
   const lastPredicted = smoothed[smoothed.length - 2]; // one-step-ahead
   const accuracy = lastActual === 0 ? 0 : Math.max(0, Math.round((1 - Math.abs(lastActual - lastPredicted) / lastActual) * 100));
+  // Fix 7: replace the no-op loop (alpha*val + (1-alpha)*val === val) with a linear trend projection
+  const recentValues = smoothed.slice(-3);
+  const avg = recentValues.reduce((a, b) => a + b, 0) / recentValues.length;
+  const trend = recentValues.length >= 2 ? recentValues[recentValues.length - 1] - recentValues[0] : 0;
   const forecast: number[] = [];
-  let val = s;
   for (let i = 0; i < periods; i++) {
-    forecast.push(Math.round(val));
-    // slight decay towards mean
-    val = alpha * val + (1 - alpha) * val;
+    forecast.push(Math.max(0, Math.round(avg + trend * (i + 1) * 0.3)));
   }
   return { forecast, accuracy };
 };
@@ -84,13 +85,33 @@ interface KpiMiniProps {
   color?: string;
 }
 
-const KpiMini: React.FC<KpiMiniProps> = ({ label, value, sub, color }) => (
-  <div className="panel p-3 flex flex-col justify-between min-w-0">
-    <p className="text-xs text-text-secondary truncate">{label}</p>
-    <p className={`text-lg xl:text-xl font-bold mt-1 truncate ${color || 'text-text-primary'}`}>{value}</p>
-    {sub && <p className="text-[10px] text-text-secondary mt-0.5 truncate">{sub}</p>}
-  </div>
-);
+const KpiMini: React.FC<KpiMiniProps> = ({ label, value, sub, color }) => {
+  const hexColor = color === 'text-danger' ? '#EF4444'
+    : color === 'text-accent' ? '#F28C28'
+    : color === 'text-success' ? '#34D399'
+    : color === 'text-warning' ? '#FBBF24'
+    : color === 'text-primary' ? '#60A5FA'
+    : color === 'text-sky-400' ? '#38BDF8'
+    : color === 'text-teal-400' ? '#2DD4BF'
+    : color === 'text-green-400' ? '#4ADE80'
+    : color === 'text-orange-400' ? '#FB923C'
+    : color === 'text-emerald-400' ? '#34D399'
+    : color === 'text-violet-400' ? '#A78BFA'
+    : color === 'text-emerald-500' ? '#10B981'
+    : color === 'text-amber-500' ? '#F59E0B'
+    : color === 'text-red-500' ? '#EF4444'
+    : color === 'text-blue-500' ? '#3B82F6'
+    : 'var(--color-text-primary)';
+  return (
+    <div className="rounded-xl p-3.5 flex flex-col justify-between min-w-0"
+      style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)' }}>
+      {/* Fix 9: use CSS variable for label color so it's legible in light mode */}
+      <p className="text-[9px] font-black tracking-widest uppercase truncate" style={{ color: 'var(--color-text-tertiary)' }}>{label}</p>
+      <p className="text-xl font-black mt-1.5 truncate" style={{ color: hexColor }}>{value}</p>
+      {sub && <p className="text-[9px] mt-0.5 truncate" style={{ color: 'var(--color-text-tertiary)' }}>{sub}</p>}
+    </div>
+  );
+};
 
 // ---------------------------------------------------------------------------
 // Section: Officer Performance Matrix
@@ -128,6 +149,17 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
   // -----------------------------------------------------------------------
   // Core computed data
   // -----------------------------------------------------------------------
+
+  // Fix 6: pre-compute cases grouped by officer to avoid O(officers × cases) in the main memo
+  const casesByOfficer = useMemo(() => {
+    const m = new Map<string, EnrichedCase[]>();
+    for (const c of allCases) {
+      const arr = m.get(c.assignedOfficerId) ?? [];
+      arr.push(c);
+      m.set(c.assignedOfficerId, arr);
+    }
+    return m;
+  }, [allCases]);
 
   const computed = useMemo(() => {
     const [year, month] = selectedMonth.split('-').map(Number);
@@ -293,7 +325,8 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
 
     // --- Officer performance ---
     const officerPerf: OfficerRow[] = coordinators.map(officer => {
-      const officerCases = allCases.filter(c => c.assignedOfficerId === officer.id);
+      // Fix 6: use Map lookup instead of O(n) filter per officer
+      const officerCases = casesByOfficer.get(officer.id) ?? [];
       const officerActive = officerCases.filter(c => c.crmStatus !== CRMStatus.CLOSED && c.crmStatus !== CRMStatus.WITHDRAWN);
       const officerHistory = officerCases.flatMap(c => c.history.filter(h => inRange(h.timestamp, firstDay, lastDay)));
       const calls = officerHistory.filter(h => h.type === ActionType.SOFT_CALL).length;
@@ -316,7 +349,8 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
 
     // --- Team snapshot ---
     const teamSnapshot = coordinators.map(officer => {
-      const officerCases = allCases.filter(c => c.assignedOfficerId === officer.id);
+      // Fix 6: use Map lookup instead of O(n) filter per officer
+      const officerCases = casesByOfficer.get(officer.id) ?? [];
       const officerActive = officerCases.filter(c => c.crmStatus !== CRMStatus.CLOSED && c.crmStatus !== CRMStatus.WITHDRAWN);
       const todayCollection = allHistory
         .filter(h => h.type === ActionType.PAYMENT_RECEIVED && h.amountPaid && h.officerId === officer.id && h.timestamp.startsWith(todayStr))
@@ -417,7 +451,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
       lastDay,
       prevMonthCollectionAED,
     };
-  }, [allCases, coordinators, selectedMonth]);
+  }, [allCases, coordinators, selectedMonth, casesByOfficer]);
 
   // -----------------------------------------------------------------------
   // CSV Download
@@ -476,70 +510,81 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
   // -----------------------------------------------------------------------
 
   return (
-    <div className="p-0 md:p-2 min-h-full">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 p-4 md:p-2 animate-fade-in-up gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-text-primary">Manager Command Center</h1>
-          <p className="text-text-secondary text-sm">Enterprise collection intelligence and team operations.</p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button onClick={handleDownloadReport} className="btn-secondary px-3 py-2 text-sm flex items-center gap-2 border border-border rounded-lg hover:bg-surface-hover transition-colors">
-            {ICONS.download('w-4 h-4')} Monthly Report
-          </button>
-          <button onClick={onOpenSendNotificationModal} className="btn-primary px-4 py-2 text-sm flex items-center gap-2">
-            {ICONS.bell('w-4 h-4')} Send Notification
-          </button>
-          <div>
-            <label htmlFor="mgr-month" className="text-sm font-medium text-text-secondary mr-2">Period:</label>
-            <input
-              type="month" id="mgr-month" value={selectedMonth}
-              onChange={e => setSelectedMonth(e.target.value)}
-              className="border border-border rounded-md shadow-sm pl-3 pr-2 py-1.5 text-sm bg-surface text-text-primary"
-            />
+    <div className="min-h-full flex flex-col">
+
+      {/* ── DARK NAVY HEADER ── */}
+      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
+        <div className="px-6 pt-5 pb-0">
+
+          {/* Title + actions */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-3">
+            <div>
+              <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>Operations</p>
+              <h1 className="text-4xl font-black text-white leading-none tracking-tight">Command Center</h1>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button onClick={handleDownloadReport}
+                className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl transition-all hover:bg-white/10"
+                style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: 'rgba(255,255,255,0.8)' }}>
+                {ICONS.download('w-4 h-4')} Report
+              </button>
+              <button onClick={onOpenSendNotificationModal}
+                className="flex items-center gap-1.5 px-4 py-2 text-sm font-bold rounded-xl transition-all hover:brightness-110"
+                style={{ background: 'linear-gradient(135deg, #F28C28, #E07820)', color: '#fff' }}>
+                {ICONS.bell('w-4 h-4')} Notify Team
+              </button>
+              <input
+                type="month" id="mgr-month" value={selectedMonth}
+                onChange={e => setSelectedMonth(e.target.value)}
+                className="rounded-xl px-3 py-2 text-sm font-semibold"
+                style={{ background: 'rgba(255,255,255,0.10)', border: '1px solid rgba(255,255,255,0.18)', color: '#fff' }}
+              />
+            </div>
+          </div>
+
+          {/* ── KPI STRIP ROW 1 ── */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-2">
+            <KpiMini label="Total Cases" value={computed.totalCases.toLocaleString()} color="text-text-primary" />
+            <KpiMini label="Active Cases" value={computed.activeCases.toLocaleString()} color="text-primary" />
+            <KpiMini label="Total Outstanding" value={formatCurrency(computed.totalOutstandingAED, 'AED')} color="text-danger" />
+            <KpiMini label="Monthly Collection" value={formatCurrency(computed.monthlyCollectionAED, 'AED')} color="text-accent" />
+            <KpiMini label="Collection Rate" value={`${computed.collectionRate}%`} color="text-success" />
+            <KpiMini label="Recovery Rate" value={`${computed.recoveryRate}%`} color="text-warning" />
+          </div>
+          {/* ── KPI STRIP ROW 2 ── */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-4">
+            <KpiMini label="Contact Rate" value={`${computed.contactRate}%`} color="text-sky-400" />
+            <KpiMini label="PTP Conversion" value={`${computed.ptpConversion}%`} color="text-teal-400" />
+            <KpiMini label="Closed This Month" value={computed.closedThisMonth.toLocaleString()} color="text-green-400" />
+            <KpiMini label="Avg DPD" value={`${computed.avgDpd}d`} color="text-orange-400" />
+            <KpiMini label="Officers Online" value={computed.officersOnline} sub={`of ${coordinators.length}`} color="text-emerald-400" />
+            <KpiMini label="Pending PTPs" value={computed.pendingPtps} color="text-violet-400" />
+          </div>
+
+          {/* ── TABS (flush-bottom, same style as cases view) ── */}
+          <div className="flex items-end gap-0.5 overflow-x-auto">
+            {tabs.map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className="flex items-center gap-1.5 px-5 py-2.5 text-sm font-bold whitespace-nowrap rounded-t-xl transition-all"
+                style={activeTab === tab.id
+                  ? { background: 'var(--color-bg-secondary)', color: '#F28C28', borderTop: '2px solid #F28C28', borderLeft: '1px solid rgba(255,255,255,0.08)', borderRight: '1px solid rgba(255,255,255,0.08)', marginBottom: '-1px' }
+                  : { background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.40)', border: '1px solid transparent' }
+                }
+              >
+                {tab.label}
+                {tab.id === 'alerts' && alertCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-black rounded-full text-white" style={{ background: '#EF4444' }}>{alertCount}</span>
+                )}
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Executive KPI Strip — 2 rows of 6 */}
-      <div className="animate-fade-in-up" style={{ animationDelay: '50ms' }}>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-3">
-          <KpiMini label="Total Cases" value={computed.totalCases.toLocaleString()} color="text-text-primary" />
-          <KpiMini label="Active Cases" value={computed.activeCases.toLocaleString()} color="text-primary" />
-          <KpiMini label="Total Outstanding" value={formatCurrency(computed.totalOutstandingAED, 'AED')} color="text-danger" />
-          <KpiMini label="Monthly Collection" value={formatCurrency(computed.monthlyCollectionAED, 'AED')} color="text-accent" />
-          <KpiMini label="Collection Rate" value={`${computed.collectionRate}%`} color="text-success" />
-          <KpiMini label="Recovery Rate" value={`${computed.recoveryRate}%`} color="text-warning" />
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
-          <KpiMini label="Contact Rate" value={`${computed.contactRate}%`} color="text-sky-400" />
-          <KpiMini label="PTP Conversion" value={`${computed.ptpConversion}%`} color="text-teal-400" />
-          <KpiMini label="Closed This Month" value={computed.closedThisMonth.toLocaleString()} color="text-green-400" />
-          <KpiMini label="Avg DPD" value={`${computed.avgDpd} days`} color="text-orange-400" />
-          <KpiMini label="Officers Online" value={computed.officersOnline} sub={`of ${coordinators.length}`} color="text-emerald-400" />
-          <KpiMini label="Pending PTPs" value={computed.pendingPtps} color="text-violet-400" />
-        </div>
-      </div>
-
-      {/* Tab Navigation */}
-      <div className="flex items-center gap-1 mb-6 border-b border-border overflow-x-auto animate-fade-in-up" style={{ animationDelay: '100ms' }}>
-        {tabs.map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2.5 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
-              activeTab === tab.id
-                ? 'border-primary text-primary'
-                : 'border-transparent text-text-secondary hover:text-text-primary'
-            }`}
-          >
-            {tab.label}
-            {tab.id === 'alerts' && alertCount > 0 && (
-              <span className="ml-1.5 bg-danger text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">{alertCount}</span>
-            )}
-          </button>
-        ))}
-      </div>
+      {/* ── CONTENT ── */}
+      <div className="flex-1 p-4 md:p-6" style={{ background: 'var(--color-bg-primary)' }}>
 
       {/* ================================================================ */}
       {/* TAB: Overview */}
@@ -563,18 +608,20 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
                     <ComposedChart data={computed.recoveryChartData} margin={{ top: 5, right: 20, left: -10, bottom: 5 }}>
                       <defs>
                         <linearGradient id="mgrRecGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="var(--color-primary)" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="var(--color-primary)" stopOpacity={0} />
+                          {/* Fix 8: hardcoded hex — SVG attributes don't inherit CSS vars in Safari/Firefox */}
+                          <stop offset="5%" stopColor="#F28C28" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="#F28C28" stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
-                      <XAxis dataKey="name" className="text-xs" stroke="var(--color-text-secondary)" tickLine={false} axisLine={false} />
-                      <YAxis className="text-xs" stroke="var(--color-text-secondary)" tickFormatter={v => `${(v / 1000).toFixed(0)}k`} tickLine={false} axisLine={false} />
+                      {/* Fix 8: SVG attribute strings use hardcoded hex, not CSS vars */}
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1E3A5F" vertical={false} />
+                      <XAxis dataKey="name" className="text-xs" stroke="#94A3B8" tickLine={false} axisLine={false} />
+                      <YAxis className="text-xs" stroke="#94A3B8" tickFormatter={v => `${(v / 1000).toFixed(0)}k`} tickLine={false} axisLine={false} />
                       <Tooltip content={<ChartTooltip />} />
-                      <ReferenceLine y={computed.dailyTarget} stroke="var(--color-warning)" strokeDasharray="6 3" label={{ value: 'Target', position: 'right', fill: 'var(--color-warning)', fontSize: 10 }} />
-                      <Area type="monotone" dataKey="Recovery" stroke="var(--color-primary)" strokeWidth={2} fillOpacity={1} fill="url(#mgrRecGrad)" name="Daily Recovery" />
-                      <Line type="monotone" dataKey="Last Month" stroke="var(--color-text-secondary)" strokeWidth={1} strokeDasharray="4 4" dot={false} name="Last Month Daily" opacity={0.5} />
-                      <Line type="monotone" dataKey="Cumulative" stroke="var(--color-accent)" strokeWidth={2} dot={false} name="Cumulative" />
+                      <ReferenceLine y={computed.dailyTarget} stroke="#FBBF24" strokeDasharray="6 3" label={{ value: 'Target', position: 'right', fill: '#FBBF24', fontSize: 10 }} />
+                      <Area type="monotone" dataKey="Recovery" stroke="#F28C28" strokeWidth={2} fillOpacity={1} fill="url(#mgrRecGrad)" name="Daily Recovery" />
+                      <Line type="monotone" dataKey="Last Month" stroke="#94A3B8" strokeWidth={1} strokeDasharray="4 4" dot={false} name="Last Month Daily" opacity={0.5} />
+                      <Line type="monotone" dataKey="Cumulative" stroke="#F28C28" strokeWidth={2} dot={false} name="Cumulative" />
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
@@ -858,15 +905,16 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
             <div style={{ width: '100%', height: 360 }}>
               <ResponsiveContainer>
                 <ComposedChart data={computed.forecastChartData} margin={{ top: 10, right: 30, left: -10, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
-                  <XAxis dataKey="name" className="text-xs" stroke="var(--color-text-secondary)" tickLine={false} axisLine={false} />
-                  <YAxis className="text-xs" stroke="var(--color-text-secondary)" tickFormatter={v => `${(v / 1000).toFixed(0)}k`} tickLine={false} axisLine={false} />
+                  {/* Fix 8: SVG attribute strings use hardcoded hex, not CSS vars */}
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1E3A5F" vertical={false} />
+                  <XAxis dataKey="name" className="text-xs" stroke="#94A3B8" tickLine={false} axisLine={false} />
+                  <YAxis className="text-xs" stroke="#94A3B8" tickFormatter={v => `${(v / 1000).toFixed(0)}k`} tickLine={false} axisLine={false} />
                   <Tooltip content={<ChartTooltip />} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Area type="monotone" dataKey="Upper" stroke="none" fill="var(--color-primary)" fillOpacity={0.08} name="Upper Band" />
-                  <Area type="monotone" dataKey="Lower" stroke="none" fill="var(--color-background)" fillOpacity={1} name="Lower Band" />
-                  <Line type="monotone" dataKey="Actual" stroke="var(--color-accent)" strokeWidth={2.5} dot={{ r: 4, fill: 'var(--color-accent)' }} name="Actual" connectNulls={false} />
-                  <Line type="monotone" dataKey="Forecast" stroke="var(--color-primary)" strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 4, fill: 'var(--color-primary)' }} name="Forecast" connectNulls={false} />
+                  <Area type="monotone" dataKey="Upper" stroke="none" fill="#F28C28" fillOpacity={0.08} name="Upper Band" />
+                  <Area type="monotone" dataKey="Lower" stroke="none" fill="#0D1F3C" fillOpacity={1} name="Lower Band" />
+                  <Line type="monotone" dataKey="Actual" stroke="#F28C28" strokeWidth={2.5} dot={{ r: 4, fill: '#F28C28' }} name="Actual" connectNulls={false} />
+                  <Line type="monotone" dataKey="Forecast" stroke="#60A5FA" strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 4, fill: '#60A5FA' }} name="Forecast" connectNulls={false} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -1003,6 +1051,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
           <LiveAttendanceSection coordinators={coordinators} />
         </div>
       )}
+      </div>
     </div>
   );
 };

@@ -6,52 +6,67 @@ import { CASES, COORDINATORS, DEBTORS, LOANS, SIDEBAR_NAV_ITEMS, UNASSIGNED_USER
 import { User, EnrichedCase, Debtor, Loan, Case, Role, HelpRequest, Notification, Action, ActionType, CRMStatus, SubStatus, UpdateCaseResult, NotificationReply, LoginRecord, LogPaymentSubmitData, AllocationLogEntry } from './types';
 import Login from './components/auth/Login';
 import Layout from './components/shared/Layout';
-import { OfficerDashboard } from './components/dashboard/OfficerDashboard';
-import CaseDetailView from './components/cases/CaseDetailView';
-import TeamAllocationView from './components/cases/TeamAllocationView';
 import PlaceholderView from './components/placeholder/PlaceholderView';
-import AgentDashboard from './components/dashboard/AgentDashboard';
-import ManagerDashboard from './components/dashboard/ManagerDashboard';
-import CEODashboard from './components/dashboard/CEODashboard';
-import FinanceDashboard from './components/dashboard/FinanceDashboard';
-import UserManagementView from './components/users/UserManagementView';
-import DailySummaryReport from './components/reports/DailySummaryReport';
-import InteractionsView from './components/interactions/InteractionsView';
-import PaymentsView from './components/payments/PaymentsView';
+import CaseDetailView from './components/cases/CaseDetailView';
 import AddCaseModal from './components/cases/AddCaseModal';
 import ImportCasesModal from './components/cases/ImportCasesModal';
-import NewAllocationsView from './components/cases/NewAllocationsView';
-import WithdrawnCasesView from './components/cases/WithdrawnCasesView';
-import PendingWithdrawalsView from './components/cases/PendingWithdrawalsView';
-import CaseSearchView from './components/cases/CaseSearchView';
-import HelpRequestsView from './components/admin/HelpRequestsView';
-import AdminAuditView from './components/admin/AdminAuditView';
-import OfficerSummaryDashboard from './components/dashboard/OfficerSummaryDashboard';
-import AnnualForecastReport from './components/reports/AnnualForecastReport';
-import RecoveryFunnelReport from './components/reports/RecoveryFunnelReport';
-import StatusMatrixReport from './components/reports/StatusMatrixReport';
-import SendNotificationModal from './components/shared/SendNotificationModal';
-import NotificationCenterView from './components/admin/NotificationCenterView';
-import AllocationReportView from './components/reports/AllocationReportView';
 import NipWorkflowModal from './components/cases/NipWorkflowModal';
 import LogPaymentModal from './components/cases/LogPaymentModal';
+import SendNotificationModal from './components/shared/SendNotificationModal';
+import AiInsightsPanel from './components/ai/AiInsightsPanel';
+import TracingPanel from './components/cases/tracing/TracingPanel';
+import AiCopilot from './components/ai/AiCopilot';
+import AttendancePopup from './components/hr/AttendancePopup';
 import { getStatusPillClasses, getSubStatusPillClasses, formatCurrency } from './utils';
 import { useAuth } from './src/contexts/AuthContext';
 import { apiClient, casesApi, usersApi, notificationsApi, helpRequestsApi, allocationsApi, actionsApi, debtorsApi, loansApi, importApi } from './src/api';
-import AiInsightsPanel from './components/ai/AiInsightsPanel';
-import AiPortfolioDashboard from './components/ai/AiPortfolioDashboard';
-import ForecastChart from './components/ai/ForecastChart';
-import CEOAdvancedDashboard from './components/dashboard/advanced/CEOAdvancedDashboard';
-import HRDashboard from './components/hr/HRDashboard';
-import ProductivityDashboard from './components/productivity/ProductivityDashboard';
-import PortfolioIntelligence from './components/dashboard/advanced/PortfolioIntelligence';
-import PortfolioAgingDashboard from './components/dashboard/advanced/PortfolioAgingDashboard';
-import AttendancePortal from './components/hr/AttendancePortal';
-import TracingPanel from './components/cases/tracing/TracingPanel';
-import LegalModule from './components/legal/LegalModule';
-import ChequeTracker from './components/gulf/ChequeTracker';
-import CallDispositionLogger from './components/interactions/CallDispositionLogger';
-// Lazy-loaded — these are heavy and only needed when navigated to
+import { useRealtimeSync } from './hooks/useRealtimeSync';
+// Lazy-loaded view components — only loaded when navigated to
+const OfficerDashboard = lazy(() => import('./components/dashboard/OfficerDashboard').then(m => ({ default: m.OfficerDashboard })));
+const AgentDashboard = lazy(() => import('./components/dashboard/AgentDashboard'));
+const ManagerDashboard = lazy(() => import('./components/dashboard/ManagerDashboard'));
+const CEODashboard = lazy(() => import('./components/dashboard/CEODashboard'));
+const FinanceDashboard = lazy(() => import('./components/dashboard/FinanceDashboard'));
+const OfficerSummaryDashboard = lazy(() => import('./components/dashboard/OfficerSummaryDashboard'));
+const CEOAdvancedDashboard = lazy(() => import('./components/dashboard/advanced/CEOAdvancedDashboard'));
+const PortfolioIntelligence = lazy(() => import('./components/dashboard/advanced/PortfolioIntelligence'));
+const PortfolioAgingDashboard = lazy(() => import('./components/dashboard/advanced/PortfolioAgingDashboard'));
+const TeamAllocationView = lazy(() => import('./components/cases/TeamAllocationView'));
+const NewAllocationsView = lazy(() => import('./components/cases/NewAllocationsView'));
+const WithdrawnCasesView = lazy(() => import('./components/cases/WithdrawnCasesView'));
+const PendingWithdrawalsView = lazy(() => import('./components/cases/PendingWithdrawalsView'));
+const CaseSearchView = lazy(() => import('./components/cases/CaseSearchView'));
+const KanbanBoard = lazy(() => import('./components/cases/KanbanBoard'));
+const WorkQueue = lazy(() => import('./components/cases/WorkQueue'));
+const DuplicatesReview = lazy(() => import('./components/cases/DuplicatesReview'));
+const UserManagementView = lazy(() => import('./components/users/UserManagementView'));
+const DailySummaryReport = lazy(() => import('./components/reports/DailySummaryReport'));
+const PaymentsView = lazy(() => import('./components/payments/PaymentsView'));
+const HelpRequestsView = lazy(() => import('./components/admin/HelpRequestsView'));
+const AdminAuditView = lazy(() => import('./components/admin/AdminAuditView'));
+const NotificationCenterView = lazy(() => import('./components/admin/NotificationCenterView'));
+const AnnualForecastReport = lazy(() => import('./components/reports/AnnualForecastReport'));
+const RecoveryFunnelReport = lazy(() => import('./components/reports/RecoveryFunnelReport'));
+const StatusMatrixReport = lazy(() => import('./components/reports/StatusMatrixReport'));
+const AllocationReportView = lazy(() => import('./components/reports/AllocationReportView'));
+const SummaryWiseReport = lazy(() => import('./components/reports/SummaryWiseReport'));
+const PromiseDashboard = lazy(() => import('./components/reports/PromiseDashboard'));
+const CommissionCalculator = lazy(() => import('./components/reports/CommissionCalculator'));
+const CustomReportBuilder = lazy(() => import('./components/reports/CustomReportBuilder'));
+const AiPortfolioDashboard = lazy(() => import('./components/ai/AiPortfolioDashboard'));
+const ForecastChart = lazy(() => import('./components/ai/ForecastChart'));
+const HRDashboard = lazy(() => import('./components/hr/HRDashboard'));
+const AttendancePortal = lazy(() => import('./components/hr/AttendancePortal'));
+const ProductivityDashboard = lazy(() => import('./components/productivity/ProductivityDashboard'));
+const LegalModule = lazy(() => import('./components/legal/LegalModule'));
+const ChequeTracker = lazy(() => import('./components/gulf/ChequeTracker'));
+const BankDraftTracker = lazy(() => import('./components/gulf/BankDraftTracker'));
+const LiabilityEmail = lazy(() => import('./components/gulf/LiabilityEmail'));
+const CallDispositionLogger = lazy(() => import('./components/interactions/CallDispositionLogger'));
+const InteractionsView = lazy(() => import('./components/interactions/InteractionsView'));
+const WorkflowAutomation = lazy(() => import('./components/automation/WorkflowAutomation'));
+const DebtorPortal = lazy(() => import('./components/debtor-portal/DebtorPortal'));
+const PaymentPlanWizard = lazy(() => import('./components/cases/PaymentPlanWizard'));
 const FieldVisitModule = lazy(() => import('./components/visits/FieldVisitModule'));
 const TeamFloor = lazy(() => import('./components/team-floor/TeamFloor'));
 const VintageAnalyzer = lazy(() => import('./components/ai-analyzer/VintageAnalyzer'));
@@ -71,61 +86,35 @@ const FamilyNetwork = lazy(() => import('./components/family-network/FamilyNetwo
 const CrystalBall = lazy(() => import('./components/crystal-ball/CrystalBall'));
 const ImportCenter = lazy(() => import('./components/import/ImportCenter'));
 const DailyFocus = lazy(() => import('./components/daily-focus/DailyFocus'));
-import SummaryWiseReport from './components/reports/SummaryWiseReport';
-import KanbanBoard from './components/cases/KanbanBoard';
-import PromiseDashboard from './components/reports/PromiseDashboard';
-import CommissionCalculator from './components/reports/CommissionCalculator';
-import AiCopilot from './components/ai/AiCopilot';
-import PaymentPlanWizard from './components/cases/PaymentPlanWizard';
-import BankDraftTracker from './components/gulf/BankDraftTracker';
-import LiabilityEmail from './components/gulf/LiabilityEmail';
-import WorkflowAutomation from './components/automation/WorkflowAutomation';
-import AttendancePopup from './components/hr/AttendancePopup';
-import WorkQueue from './components/cases/WorkQueue';
-import DebtorPortal from './components/debtor-portal/DebtorPortal';
-import CustomReportBuilder from './components/reports/CustomReportBuilder';
-import { useRealtimeSync } from './hooks/useRealtimeSync';
 
 
 const IDLE_TIMEOUT_MS = 600000; // 10 minutes — officers are on calls for 5-10 min
 const IDLE_WARNING_MS = 480000; // 8 minutes — warn 2 minutes before logout
 
 const App: React.FC = () => {
-    const { currentUser, isLoading: authLoading, isAuthenticated, login: apiLogin, logout: authLogout, loginLocal, useApi } = useAuth();
+    const { currentUser, isLoading: authLoading, isAuthenticated, login: apiLogin, logout: authLogout } = useAuth();
     const [theme, setTheme] = useState<'light' | 'dark'>('light');
     const [hasCheckedIn, setHasCheckedIn] = useState(false);
     const [checkingIn, setCheckingIn] = useState(false);
     const [showIdleWarning, setShowIdleWarning] = useState(false);
 
-  const [activeView, setActiveView] = useState('dashboard');
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('caseId') ? 'case-detail' : 'dashboard';
+  });
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('caseId') || null;
+  });
   const [totalCasesCount, setTotalCasesCount] = useState<number>(0);
   const [navFilters, setNavFilters] = useState<any>({});
   const [dailyReportDate, setDailyReportDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
   
-  // Data state — load from localStorage if demo mode has saved data
-  const [users, setUsers] = useState<User[]>(() => {
-    if (!useApi) { try { const s = localStorage.getItem('rv_users'); if (s) return JSON.parse(s); } catch {} } return USERS;
-  });
-  const [debtors, setDebtors] = useState<Debtor[]>(() => {
-    if (!useApi) { try { const s = localStorage.getItem('rv_debtors'); if (s) return JSON.parse(s); } catch {} } return DEBTORS;
-  });
-  const [loans, setLoans] = useState<Loan[]>(() => {
-    if (!useApi) { try { const s = localStorage.getItem('rv_loans'); if (s) return JSON.parse(s); } catch {} } return LOANS;
-  });
-  const [cases, setCases] = useState<Case[]>(() => {
-    if (!useApi) { try { const s = localStorage.getItem('rv_cases'); if (s) return JSON.parse(s); } catch {} } return CASES;
-  });
-
-  // Persist demo data to localStorage on every change
-  useEffect(() => {
-    if (!useApi) {
-      try {
-        localStorage.setItem('rv_cases', JSON.stringify(cases));
-        localStorage.setItem('rv_users', JSON.stringify(users));
-      } catch {}
-    }
-  }, [cases, users, useApi]);
+  const [casesLoaded, setCasesLoaded] = useState(false);
+  const [users, setUsers] = useState<User[]>(USERS);
+  const [debtors, setDebtors] = useState<Debtor[]>(DEBTORS);
+  const [loans, setLoans] = useState<Loan[]>(LOANS);
+  const [cases, setCases] = useState<Case[]>(CASES);
   
   // Global toast notification system
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
@@ -138,7 +127,7 @@ const App: React.FC = () => {
   const [isAddCaseModalOpen, setIsAddCaseModalOpen] = useState(false);
   const [isImportCasesModalOpen, setIsImportCasesModalOpen] = useState(false);
   const [isSendNotificationModalOpen, setIsSendNotificationModalOpen] = useState(false);
-  const [isCaseDetailModalOpen, setIsCaseDetailModalOpen] = useState(false);
+  const [prevCaseView, setPrevCaseView] = useState<string>('cases');
 
   // Admin/Help state
   const [helpRequests, setHelpRequests] = useState<HelpRequest[]>([]);
@@ -153,9 +142,8 @@ const App: React.FC = () => {
         initialStatuses?: { crmStatus: CRMStatus, subStatus: SubStatus, contactStatus: 'Contact' | 'Non Contact', workStatus: 'Work' | 'Non Work' };
     }>({ type: null, caseData: null });
 
-  // Real-time sync — BroadcastChannel (demo) or Socket.io (API)
   const { isConnected: isLive, broadcast } = useRealtimeSync({
-    useApi,
+    useApi: true,
     userId: currentUser?.id,
     onEvent: (event) => {
         if (event.type === 'case:updated') {
@@ -186,20 +174,24 @@ const App: React.FC = () => {
 
 
   const coordinators = useMemo(() => users.filter(u => u.role === Role.OFFICER && u.id !== UNASSIGNED_USER.id), [users]);
-  
+
   const clearFilters = useCallback(() => setNavFilters({}), []);
-  
+
+  const debtorMap = useMemo(() => new Map(debtors.map(d => [d.id, d])), [debtors]);
+  const loanMap = useMemo(() => new Map(loans.map(l => [l.id, l])), [loans]);
+  const userMap = useMemo(() => new Map(users.map(u => [u.id, u])), [users]);
+
   const enrichedCases: EnrichedCase[] = useMemo(() => {
     return cases
         .map(c => {
-            const debtor = debtors.find(d => d.id === c.debtorId);
-            const loan = loans.find(l => l.id === c.loanId);
+            const debtor = debtorMap.get(c.debtorId);
+            const loan = loanMap.get(c.loanId);
 
             if (!debtor || !loan) {
                 return null;
             }
 
-            const officer = users.find(u => u.id === c.assignedOfficerId) || UNASSIGNED_USER;
+            const officer = userMap.get(c.assignedOfficerId) || UNASSIGNED_USER;
             const sortedHistory = [...c.history].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
             return {
@@ -212,7 +204,7 @@ const App: React.FC = () => {
             };
         })
         .filter((c): c is EnrichedCase => c !== null);
-  }, [cases, debtors, loans, users]);
+  }, [cases, debtorMap, loanMap, userMap]);
 
   const selectedCaseData = useMemo(() => {
     if (!selectedCaseId) return null;
@@ -255,9 +247,7 @@ const App: React.FC = () => {
       }, IDLE_WARNING_MS);
 
       logoutTimer = setTimeout(() => {
-        if (useApi) {
-          apiClient.post('/api/hr/sessions/end', { reason: 'idle_logout' }).catch(() => {});
-        }
+        apiClient.post('/api/hr/sessions/end', { reason: 'idle_logout' }).catch(() => {});
         setShowIdleWarning(false);
         handleLogout();
       }, IDLE_TIMEOUT_MS);
@@ -277,13 +267,13 @@ const App: React.FC = () => {
   // ── Keyboard shortcuts for case modal ──
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isCaseDetailModalOpen) return;
+      if (activeView !== 'case-detail') return;
       // Don't intercept when typing in input/textarea/select
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
       if (e.key === 'Escape') {
-        setIsCaseDetailModalOpen(false);
+        setActiveView(prevCaseView);
         setSelectedCaseId(null);
       } else if (e.key === 'ArrowLeft') {
         navigateCase('prev');
@@ -293,48 +283,24 @@ const App: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isCaseDetailModalOpen, navigateCase]);
+  }, [activeView, navigateCase, prevCaseView]);
 
   // ── Check-in enforcement: on login ──
   useEffect(() => {
     if (!isAuthenticated || !currentUser) return;
 
-    if (useApi) {
-      // API mode: check server for attendance status
-      apiClient.get<any>('/api/hr/attendance/check-in-status')
-        .then(res => {
-          if (res.data?.checkedIn) {
-            setHasCheckedIn(true);
-          }
-          // If not checked in, leave hasCheckedIn=false so the gate shows
-        })
-        .catch(() => setHasCheckedIn(true)); // Don't block on error
-      apiClient.post('/api/hr/sessions/start', {}).catch(() => {});
-    } else {
-      // Demo mode: officers must check in, other roles skip
-      if (currentUser.role === Role.OFFICER) {
-        const todayStr = new Date().toISOString().split('T')[0];
-        try {
-          const records = JSON.parse(localStorage.getItem('rv_attendance_v2') || '[]');
-          const alreadyCheckedIn = records.some((r: any) => r.officerId === currentUser.id && r.date === todayStr);
-          if (alreadyCheckedIn) {
-            setHasCheckedIn(true);
-          }
-          // If not checked in, leave hasCheckedIn=false so AttendancePopup shows
-        } catch {
-          // On error, don't block
+    apiClient.get<any>('/api/hr/attendance/check-in-status')
+      .then(res => {
+        if (res.data?.checkedIn) {
           setHasCheckedIn(true);
         }
-      } else {
-        // Non-officers (Manager, CEO, etc.) skip attendance gate
-        setHasCheckedIn(true);
-      }
-    }
-  }, [isAuthenticated, currentUser?.id, useApi]);
+      })
+      .catch(() => setHasCheckedIn(true));
+    apiClient.post('/api/hr/sessions/start', {}).catch(() => {});
+  }, [isAuthenticated, currentUser?.id]);
 
-  // Load data from API when authenticated in API mode
   useEffect(() => {
-    if (isAuthenticated && useApi && currentUser) {
+    if (isAuthenticated && currentUser) {
       // Load users
       usersApi.getAll().then(res => setUsers(res.data)).catch(console.error);
 
@@ -395,6 +361,7 @@ const App: React.FC = () => {
             localStorage.setItem('rv_api_cache_ts', Date.now().toString());
           } catch {}
         }
+        setCasesLoaded(true);
       }).catch(() => {
         // Offline fallback — use cached data if < 24 hours old
         try {
@@ -414,6 +381,7 @@ const App: React.FC = () => {
             }
           }
         } catch {}
+        setCasesLoaded(true);
       });
 
       // Load notifications
@@ -421,26 +389,11 @@ const App: React.FC = () => {
         if (res.data) setNotifications(res.data.map((n: any) => ({ ...n, timestamp: n.createdAt || n.timestamp })));
       }).catch(console.error);
 
-      // Set initial view based on role
-      let initialView = 'dashboard-officer';
-      switch(currentUser.role) {
-          case Role.MANAGER: initialView = 'dashboard-manager'; break;
-          case Role.ADMIN: initialView = 'dashboard-manager'; break;  // Admin == Manager merged
-          case Role.CEO: initialView = 'dashboard-ceo'; break;
-          case Role.FINANCE: initialView = 'dashboard-accountant'; break;
-      }
-      setActiveView(initialView);
-    }
-  }, [isAuthenticated, useApi, currentUser?.id, dataRefreshKey]);
-
-  const handleLogin = (userName: string, password?: string): boolean => {
-    const success = loginLocal(userName, password || '', users);
-    if (success) {
-      const user = users.find(u => u.name.toLowerCase() === userName.toLowerCase());
-      if (user) {
-        setLoginHistory(prev => [...prev, { userId: user.id, userName: user.name, timestamp: new Date().toISOString() }]);
+      // Respect ?caseId=... deep link — don't override case-detail boot view.
+      const hasCaseIdParam = new URLSearchParams(window.location.search).get('caseId');
+      if (!hasCaseIdParam) {
         let initialView = 'dashboard-officer';
-        switch(user.role) {
+        switch(currentUser.role) {
             case Role.MANAGER: initialView = 'dashboard-manager'; break;
             case Role.ADMIN: initialView = 'dashboard-manager'; break;  // Admin == Manager merged
             case Role.CEO: initialView = 'dashboard-ceo'; break;
@@ -449,7 +402,11 @@ const App: React.FC = () => {
         setActiveView(initialView);
       }
     }
-    return success;
+  }, [isAuthenticated, currentUser?.id, dataRefreshKey]);
+
+  const handleLogin = (_email: string, _password?: string): boolean => {
+    // Login is handled directly by the Login component via useAuth().login
+    return false;
   };
 
   const handleCheckOut = useCallback(() => {
@@ -476,38 +433,49 @@ const App: React.FC = () => {
     } catch {}
   }, [currentUser]);
 
-  const handleLogout = () => {
-    // Auto check-out on logout for officers
+  const handleLogout = useCallback(() => {
     if (currentUser?.role === Role.OFFICER) {
       handleCheckOut();
     }
     setHasCheckedIn(false);
     authLogout();
     setActiveView('dashboard');
-  };
+  }, [authLogout, currentUser, handleCheckOut]);
 
   const handleUpdateCase = (caseId: string, newAction: Omit<Action, 'id'>): UpdateCaseResult => {
-      let updatedCase: Case | undefined;
+      let loanIdToUpdate: string | undefined;
+      let amountPaidForLoan: number | undefined;
+
       setCases(prevCases => {
           const newCases = [...prevCases];
           const caseIndex = newCases.findIndex(c => c.id === caseId);
           if (caseIndex === -1) return prevCases;
 
-          updatedCase = { ...newCases[caseIndex] };
+          const updatedCase = { ...newCases[caseIndex] };
           updatedCase.history = [...updatedCase.history, { ...newAction, id: `action-${Date.now()}` }];
           updatedCase.lastContactDate = newAction.timestamp;
+
           if (newAction.type === ActionType.PAYMENT_RECEIVED && newAction.amountPaid) {
-              const loanIndex = loans.findIndex(l => l.id === updatedCase!.loanId);
-              if (loanIndex !== -1) {
-                  const updatedLoans = [...loans];
-                  updatedLoans[loanIndex] = { ...updatedLoans[loanIndex], currentBalance: updatedLoans[loanIndex].currentBalance - newAction.amountPaid };
-                  setLoans(updatedLoans);
-              }
+              loanIdToUpdate = updatedCase.loanId;
+              amountPaidForLoan = newAction.amountPaid;
           }
-          
+
           newCases[caseIndex] = updatedCase;
           return newCases;
       });
+
+      if (loanIdToUpdate !== undefined && amountPaidForLoan !== undefined) {
+          const loanId = loanIdToUpdate;
+          const amountPaid = amountPaidForLoan;
+          setLoans(prevLoans => {
+              const loanIndex = prevLoans.findIndex(l => l.id === loanId);
+              if (loanIndex === -1) return prevLoans;
+              const updatedLoans = [...prevLoans];
+              updatedLoans[loanIndex] = { ...updatedLoans[loanIndex], currentBalance: updatedLoans[loanIndex].currentBalance - amountPaid };
+              return updatedLoans;
+          });
+      }
+
       return { success: true };
   };
 
@@ -520,9 +488,15 @@ const App: React.FC = () => {
         return { success: false };
     }
 
-    // API mode: send status update to backend
-    if (useApi) {
-      casesApi.updateStatus(caseId, {
+    const originalCase = cases.find(c => c.id === caseId);
+    const originalStatus = originalCase ? {
+        crmStatus: originalCase.crmStatus,
+        subStatus: originalCase.subStatus,
+        contactStatus: originalCase.contactStatus,
+        workStatus: originalCase.workStatus,
+    } : null;
+
+    casesApi.updateStatus(caseId, {
         crmStatus: statuses.crmStatus,
         subStatus: statuses.subStatus,
         contactStatus: statuses.contactStatus,
@@ -530,8 +504,13 @@ const App: React.FC = () => {
         notes,
         promisedAmount: ptpDetails?.promisedAmount,
         promisedDate: ptpDetails?.promisedDate,
-      }).catch(console.error);
-    }
+      }).catch((err) => {
+        showToast('Status update failed — please try again', 'error');
+        if (originalStatus) {
+            setCases(prev => prev.map(c => c.id === caseId ? { ...c, ...originalStatus } : c));
+        }
+        console.error(err);
+      });
 
     setCases(prevCases => {
         const newCases = [...prevCases];
@@ -596,12 +575,10 @@ const App: React.FC = () => {
   
     const handleInitiateNip = (caseData: EnrichedCase, notes: string) => {
         setModalState({ type: 'NIP', caseData, initialNotes: notes });
-        setIsCaseDetailModalOpen(false);
     };
 
     const handleInitiatePaid = (caseData: EnrichedCase, statuses: any, notes: string) => {
         setModalState({ type: 'PAID', caseData, initialStatuses: statuses, initialNotes: notes });
-        setIsCaseDetailModalOpen(false);
     };
 
     const handleCloseWorkflowModals = () => {
@@ -629,12 +606,17 @@ const App: React.FC = () => {
             }));
             handleCloseWorkflowModals();
         } else { // 'paid_closed'
-             handleInitiatePaid(modalState.caseData!, modalState.initialStatuses, notes);
+            if (!modalState.caseData) return;
+            handleInitiatePaid(modalState.caseData, modalState.initialStatuses, notes);
         }
     };
 
     const handlePaymentSubmit = (caseId: string, data: LogPaymentSubmitData) => {
         if (!currentUser) return;
+
+        const initialStatuses = modalState.initialStatuses;
+        const userId = currentUser.id;
+        let loanIdForUpdate: string | undefined;
 
         setCases(prevCases => {
             const newCases = [...prevCases];
@@ -642,7 +624,7 @@ const App: React.FC = () => {
             if (caseIndex === -1) return prevCases;
 
             const oldCase = newCases[caseIndex];
-            const oldLoan = loans.find(l => l.id === oldCase.loanId);
+            const oldLoan = loanMap.get(oldCase.loanId);
             if (!oldLoan) {
                 setToast({ message: 'Loan not found for this case — cannot log payment.', type: 'error' });
                 return prevCases;
@@ -654,7 +636,7 @@ const App: React.FC = () => {
                 type: ActionType.PAYMENT_RECEIVED,
                 timestamp: new Date().toISOString(),
                 attributionDate: new Date().toISOString(),
-                officerId: currentUser.id,
+                officerId: userId,
                 notes: data.notes,
                 nextFollowUp: null,
                 amountPaid: data.amountPaid,
@@ -667,33 +649,36 @@ const App: React.FC = () => {
 
             const isPartialPayment = data.finalSubStatus === SubStatus.PARTIAL_PAYMENT;
             const isClosingPayment = !isPartialPayment;
-            
+
             const updatedCase = {
                 ...oldCase,
-                crmStatus: isClosingPayment ? CRMStatus.CLOSED : (modalState.initialStatuses?.crmStatus || oldCase.crmStatus),
+                crmStatus: isClosingPayment ? CRMStatus.CLOSED : (initialStatuses?.crmStatus || oldCase.crmStatus),
                 subStatus: isClosingPayment ? data.finalSubStatus : SubStatus.FOLLOW_UP,
                 history: [newAction, ...oldCase.history],
                 auditLog: [...oldCase.auditLog, {
                     id: `log-${Date.now()}`,
                     caseId: caseId,
                     timestamp: new Date().toISOString(),
-                    userId: currentUser.id,
+                    userId: userId,
                     details: isPartialPayment
-                        ? `Partial payment of ${formatCurrency(data.amountPaid, oldLoan.currency)} logged. Case status set to ${(modalState.initialStatuses?.crmStatus || oldCase.crmStatus)}/Follow Up.`
+                        ? `Partial payment of ${formatCurrency(data.amountPaid, oldLoan.currency)} logged. Case status set to ${(initialStatuses?.crmStatus || oldCase.crmStatus)}/Follow Up.`
                         : `Payment of ${formatCurrency(data.amountPaid, oldLoan.currency)} logged. Case status set to CLOSED/${data.finalSubStatus}.`
                 }]
             };
 
             newCases[caseIndex] = updatedCase;
+            loanIdForUpdate = oldCase.loanId;
+            return newCases;
+        });
 
+        if (loanIdForUpdate !== undefined) {
+            const loanId = loanIdForUpdate;
             setLoans(prevLoans => prevLoans.map(l =>
-                l.id === oldCase.loanId
+                l.id === loanId
                     ? { ...l, currentBalance: l.currentBalance - data.amountPaid }
                     : l
             ));
-
-            return newCases;
-        });
+        }
 
         handleCloseWorkflowModals();
     };
@@ -701,9 +686,7 @@ const App: React.FC = () => {
     const handleVerifyPayment = (caseId: string, actionId: string) => {
         if (!currentUser || currentUser.role !== Role.FINANCE) return;
 
-        if (useApi) {
-          actionsApi.verifyPayment(actionId).catch(console.error);
-        }
+        actionsApi.verifyPayment(actionId).catch(console.error);
 
         setCases(prevCases => {
             const newCases = [...prevCases];
@@ -740,13 +723,11 @@ const App: React.FC = () => {
     const caseToUpdate = cases.find(c => c.id === caseId);
     if (!caseToUpdate) return;
 
-    if (useApi) {
-      if (Object.keys(debtorDetails).length > 0) {
-        debtorsApi.update(caseToUpdate.debtorId, debtorDetails).catch(console.error);
-      }
-      if (Object.keys(loanDetails).length > 0) {
-        loansApi.update(caseToUpdate.loanId, loanDetails).catch(console.error);
-      }
+    if (Object.keys(debtorDetails).length > 0) {
+      debtorsApi.update(caseToUpdate.debtorId, debtorDetails).catch(console.error);
+    }
+    if (Object.keys(loanDetails).length > 0) {
+      loansApi.update(caseToUpdate.loanId, loanDetails).catch(console.error);
     }
 
     setDebtors(prev => prev.map(d => d.id === caseToUpdate.debtorId ? {...d, ...debtorDetails} : d));
@@ -766,15 +747,12 @@ const App: React.FC = () => {
     const firstCase = cases.find(c => c.id === caseIds[0]);
     const isInitialAssignment = firstCase && (firstCase.assignedOfficerId === UNASSIGNED_USER.id || firstCase.statusCode === 'UNASSIGNED');
 
-    if (useApi) {
-      // API mode: call backend
-      casesApi.bulkReassign(caseIds, newOfficerId).catch(console.error);
-      allocationsApi.allocate({
-        recipientId: newOfficerId,
-        caseIds,
-        type: isInitialAssignment ? 'Initial Assignment' : 'Re-Assignment',
-      }).catch(console.error);
-    }
+    casesApi.bulkReassign(caseIds, newOfficerId).catch(console.error);
+    allocationsApi.allocate({
+      recipientId: newOfficerId,
+      caseIds,
+      type: isInitialAssignment ? 'Initial Assignment' : 'Re-Assignment',
+    }).catch(console.error);
 
     // Update local state immediately (optimistic)
     setCases(prev => prev.map(c => {
@@ -888,11 +866,21 @@ const App: React.FC = () => {
   }
   
   const handleImportCases = async (file: File, officerId?: string) => {
-    const res = await importApi.importCases(file, officerId);
-    const { imported, skipped } = res.data;
-    showToast(`Import complete — ${imported} cases imported, ${skipped} skipped.`, 'success');
-    setDataRefreshKey(k => k + 1);
-    setIsImportCasesModalOpen(false);
+    try {
+      const res = await importApi.importCases(file, officerId);
+      if (!res.data?.imported && res.data?.imported !== 0) {
+        showToast('Import completed but response format unexpected', 'info');
+        setDataRefreshKey(k => k + 1);
+        return;
+      }
+      const { imported, skipped } = res.data;
+      showToast(`Import complete — ${imported} cases imported, ${skipped} skipped.`, 'success');
+      setDataRefreshKey(k => k + 1);
+      setIsImportCasesModalOpen(false);
+    } catch (err) {
+      showToast('Import failed. Please check the file format and try again.', 'error');
+      console.error('Import error:', err);
+    }
   };
 
   const handleAddCase = (data: { debtor: Omit<Debtor, 'id'>, loan: Omit<Loan, 'id' | 'debtorId'>, caseInfo: { assignedOfficerId: string } }): boolean => {
@@ -946,13 +934,16 @@ const App: React.FC = () => {
     }
 
     setIsAddCaseModalOpen(false);
-    alert('Case created successfully!');
+    showToast('Case created successfully', 'success');
     return true;
   };
   
+  // Open case detail in a new tab so the user never loses their current list/dashboard context.
+  // The current tab keeps the source view intact; the new tab boots into case-detail via the
+  // ?caseId URL param handled in the initial useState above.
   const handleSelectCase = (caseId: string) => {
-    setSelectedCaseId(caseId);
-    setIsCaseDetailModalOpen(true);
+    const url = `${window.location.origin}${window.location.pathname}?caseId=${caseId}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const handleGlobalSearch = (term: string) => {
@@ -986,20 +977,16 @@ const App: React.FC = () => {
   }, [enrichedCases, showToast]);
 
   const handleDeleteCase = useCallback((caseId: string, reason: string) => {
-    if (useApi) {
-      casesApi.delete(caseId, reason).catch(console.error);
-    }
+    casesApi.delete(caseId, reason).catch(console.error);
     setCases(prev => prev.filter(c => c.id !== caseId));
-    setIsCaseDetailModalOpen(false);
     setSelectedCaseId(null);
+    setActiveView(prevCaseView);
     showToast('Case deleted', 'success');
-  }, [useApi, showToast]);
+  }, [showToast, prevCaseView]);
 
   const handleRequestHelp = (query: string) => {
     if (!currentUser) return;
-    if (useApi) {
-      helpRequestsApi.create(query).catch(console.error);
-    }
+    helpRequestsApi.create(query).catch(console.error);
     setHelpRequests(prev => [...prev, {
         userId: currentUser.id,
         userName: currentUser.name,
@@ -1008,7 +995,7 @@ const App: React.FC = () => {
         query,
         status: 'pending'
     }]);
-    alert("Your help request has been sent to the administrators.");
+    showToast('Help request sent', 'info');
   };
 
   const handleResolveHelpRequest = (userId: string) => {
@@ -1045,9 +1032,7 @@ const App: React.FC = () => {
   };
   
    const handleSendNotification = (recipientId: string, message: string, priority: 'Normal' | 'Urgent', isTask: boolean) => {
-        if (useApi) {
-          notificationsApi.create({ recipientId, message, priority, isTask }).catch(console.error);
-        }
+        notificationsApi.create({ recipientId, message, priority, isTask }).catch(console.error);
         const newNotification: Notification = {
             id: `notif-${Date.now()}`,
             senderId: currentUser!.id,
@@ -1088,28 +1073,18 @@ const App: React.FC = () => {
         }));
     };
     
-    // Add/Remove/Update User
     const handleAddUser = (name: string, role: Role, password: string, target?: number) => {
-      if (useApi) {
-        usersApi.create({ name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@crm.com`, password, role, target })
-          .then(res => setUsers(prev => [...prev, { ...res.data, password }]))
-          .catch(console.error);
-        return;
-      }
-      const newUser: User = { id: `user-${Date.now()}`, name, role, password, target };
-      setUsers(prev => [...prev, newUser]);
+      usersApi.create({ name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@crm.com`, password, role, target })
+        .then(res => setUsers(prev => [...prev, { ...res.data, password }]))
+        .catch(console.error);
     };
     const handleRemoveUser = (userId: string) => {
-      if (useApi) {
-        usersApi.deactivate(userId).catch(console.error);
-      }
+      usersApi.deactivate(userId).catch(console.error);
       setUsers(prev => prev.filter(u => u.id !== userId));
       setCases(prev => prev.map(c => c.assignedOfficerId === userId ? { ...c, assignedOfficerId: UNASSIGNED_USER.id, statusCode: 'UNASSIGNED' } : c));
     };
     const handleUpdateUser = (userId: string, updatedData: Partial<User>) => {
-      if (useApi) {
-        usersApi.update(userId, updatedData).catch(console.error);
-      }
+      usersApi.update(userId, updatedData).catch(console.error);
       setUsers(prev => prev.map(u => u.id === userId ? { ...u, ...updatedData } : u));
     };
     
@@ -1129,6 +1104,7 @@ const App: React.FC = () => {
       case 'payments': return <PaymentsView cases={enrichedCases} currentUser={currentUser!} onVerifyPayment={handleVerifyPayment} />;
       case 'system-audit': return <AdminAuditView loginHistory={loginHistory} users={users} />;
       case 'help-requests': return <HelpRequestsView helpRequests={helpRequests} onResolveHelpRequest={handleResolveHelpRequest} users={users} onAdminReply={handleAdminReply} />;
+      case 'duplicates-review': return <DuplicatesReview currentUser={currentUser!} allCases={enrichedCases} users={users} onSelectCase={handleSelectCase} onCaseDeleted={() => setDataRefreshKey(k => k + 1)} onFlagDuplicate={() => setDataRefreshKey(k => k + 1)} />;
       case 'notification-center': return <NotificationCenterView notifications={notifications} users={users} currentUser={currentUser!} />;
       case 'dashboard-officer-summary': return <OfficerSummaryDashboard coordinators={coordinators} cases={enrichedCases} />;
       case 'annual-forecast': return <AnnualForecastReport cases={enrichedCases} coordinators={coordinators} />;
@@ -1179,6 +1155,110 @@ const App: React.FC = () => {
 
       // Placeholder views
       case 'search': return <CaseSearchView allCases={enrichedCases} coordinators={coordinators} onSelectCase={handleSelectCase} currentUser={currentUser!} />;
+
+      case 'case-detail': {
+        // Still waiting for API — show skeleton, don't redirect
+        if (!casesLoaded && !selectedCaseData) {
+          return (
+            <div className="flex items-center justify-center h-64">
+              <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2" style={{ borderColor: '#F28C28' }} />
+            </div>
+          );
+        }
+        // Data loaded but case not found (deleted / wrong ID)
+        if (!selectedCaseData?.debtor || !selectedCaseData?.loan) {
+          return (
+            <div className="flex flex-col items-center justify-center h-64 gap-4">
+              <p className="text-lg font-semibold" style={{ color: 'var(--color-text-primary)' }}>Case not found</p>
+              <button
+                onClick={() => { setActiveView(prevCaseView); setSelectedCaseId(null); }}
+                className="px-4 py-2 rounded-lg text-white text-sm font-bold"
+                style={{ background: '#1B2A4A' }}
+              >Go Back</button>
+            </div>
+          );
+        }
+        const goBack = () => { setActiveView(prevCaseView); setSelectedCaseId(null); };
+        return (
+          // -mx-4 -mb-4 escapes the Layout main's px-4 pb-4 padding → true full-width page
+          <div className="-mx-4 -mb-4">
+            {/* ── Sticky page header ── */}
+            <div className="sticky top-0 z-40 flex items-center justify-between px-5 py-3 border-b border-[var(--color-border)] shadow-md" style={{ background: 'var(--color-sidebar-bg)' }}>
+              <div className="flex items-center gap-4 min-w-0">
+                <button onClick={goBack} className="flex items-center gap-1.5 text-sm font-medium text-gray-400 hover:text-white transition flex-shrink-0">
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>
+                  Back
+                </button>
+                <div className="w-px h-5 bg-white/20 flex-shrink-0" />
+                <div className="w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
+                  style={{ background: 'linear-gradient(135deg, var(--gradient-start), var(--gradient-end))' }}>
+                  {selectedCaseData.debtor.name?.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-white truncate">{selectedCaseData.debtor.name}</h2>
+                  <div className="flex items-center gap-2 text-xs text-gray-400 flex-wrap">
+                    <span>A/C: <strong className="text-gray-300">{selectedCaseData.loan.accountNumber}</strong></span>
+                    <span className="text-gray-600">|</span>
+                    <span>{selectedCaseData.loan.bank}{selectedCaseData.loan.product ? ` — ${selectedCaseData.loan.product}` : ''}</span>
+                    <span className="text-gray-600">|</span>
+                    <span className="text-orange-400 font-bold">{formatCurrency(selectedCaseData.loan.currentBalance, selectedCaseData.loan.currency)}</span>
+                    {currentUser!.role !== Role.OFFICER && (<><span className="text-gray-600">|</span><span>Officer: <strong className="text-gray-300">{selectedCaseData.officer.name}</strong></span></>)}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <span className={`px-2.5 py-1 text-xs font-bold rounded-full ${getStatusPillClasses(selectedCaseData.crmStatus)}`}>{selectedCaseData.crmStatus}</span>
+                {selectedCaseData.subStatus && (selectedCaseData.subStatus as string) !== '' && (
+                  <span className={`px-2.5 py-1 text-xs font-bold rounded-full ${getSubStatusPillClasses(selectedCaseData.subStatus)}`}>{selectedCaseData.subStatus}</span>
+                )}
+                <div className="w-px h-6 bg-white/10" />
+                <button onClick={() => navigateCase('prev')} title="Previous case (←)" className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-gray-400 hover:text-white transition text-xs">←</button>
+                <button onClick={() => navigateCase('next')} title="Next case (→)" className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-gray-400 hover:text-white transition text-xs">→</button>
+                <div className="w-px h-6 bg-white/10" />
+                <button
+                  onClick={() => window.open(`${window.location.origin}${window.location.pathname}?caseId=${selectedCaseData.id}`, '_blank')}
+                  title="Open in new browser tab"
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-gray-400 hover:text-white transition text-xs font-medium">
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
+                  New Tab
+                </button>
+                <div className="w-px h-6 bg-white/10" />
+                <button onClick={goBack} title="Close (Esc)" className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-gray-400 hover:text-white transition">
+                  {ICONS.close('h-4 w-4')}
+                </button>
+              </div>
+            </div>
+            {/* ── Body — scrolls with main ── */}
+            <div style={{ background: 'var(--color-bg-primary)' }}>
+              <CaseDetailView
+                caseData={selectedCaseData}
+                allCases={enrichedCases}
+                onClose={goBack}
+                onUpdateCase={handleUpdateCase}
+                onUpdateCaseDetails={handleUpdateCaseDetails}
+                currentUser={currentUser!}
+                onStatusChange={handleStatusChange}
+                coordinators={coordinators}
+                onReassign={handleReassign}
+                users={users}
+                onInitiateNip={handleInitiateNip}
+                onInitiatePaid={handleInitiatePaid}
+                onAutoAdvance={() => navigateCase('next')}
+                onDeleteCase={handleDeleteCase}
+              />
+              <div className="border-t border-[var(--color-border)]" style={{ background: 'var(--color-bg-primary)' }}>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-6">
+                  {currentUser!.role !== Role.CEO && currentUser!.role !== Role.FINANCE && (
+                    <TracingPanel caseData={selectedCaseData} currentUser={currentUser!} allCases={enrichedCases} />
+                  )}
+                  <AiInsightsPanel caseData={selectedCaseData} currentUser={currentUser!} />
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
       default: return <PlaceholderView title={activeView} />;
     }
   };
@@ -1214,8 +1294,7 @@ const App: React.FC = () => {
     }} />;
   }
 
-  // Attendance enforcement gate (API mode only)
-  if (useApi && !hasCheckedIn) {
+  if (!hasCheckedIn) {
     return (
       <div className="w-full min-h-screen flex items-center justify-center p-4" style={{ background: 'linear-gradient(135deg, #1B2A4A 0%, #2D4470 50%, #1B2A4A 100%)' }}>
         <div className="panel p-10 max-w-md text-center space-y-5 animate-fade-in-up" style={{ background: 'white' }}>
@@ -1286,6 +1365,7 @@ const App: React.FC = () => {
         onCheckOut={handleCheckOut}
         totalCasesCount={totalCasesCount}
         onExportBackup={handleExportBackup}
+        hideSidebar={activeView === 'case-detail'}
       >
         <Suspense fallback={
           <div className="flex items-center justify-center h-64">
@@ -1302,83 +1382,6 @@ const App: React.FC = () => {
       {isImportCasesModalOpen && <ImportCasesModal isOpen={isImportCasesModalOpen} onClose={() => setIsImportCasesModalOpen(false)} onImport={handleImportCases} instructions="Please ensure your file has the following columns: Sr no, Account No, Case Name, Product, Sub-Product, Bank, Remaining OS, Case Status Code, BucketRecovery, Type" fileType=".csv, .txt" />}
       {isSendNotificationModalOpen && <SendNotificationModal isOpen={isSendNotificationModalOpen} onClose={() => setIsSendNotificationModalOpen(false)} onSend={handleSendNotification} coordinators={coordinators} />}
       
-      {isCaseDetailModalOpen && selectedCaseData && selectedCaseData.debtor && selectedCaseData.loan && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex justify-center items-start p-3 pt-6 animate-fade-in-up" style={{ animationDuration: '0.15s' }} onClick={() => { setIsCaseDetailModalOpen(false); setSelectedCaseId(null); }}>
-            <div className="bg-[var(--color-bg-secondary)] w-full max-w-7xl h-[92vh] flex flex-col rounded-2xl shadow-2xl border border-[var(--color-border)]" onClick={e => e.stopPropagation()}>
-                {/* === HEADER: Name + Account + Status + Close === */}
-                <div className="flex justify-between items-center px-5 py-3 flex-shrink-0 bg-[var(--color-sidebar-bg)] border-b border-[var(--color-border)]">
-                    <div className="flex items-center gap-4 min-w-0">
-                        <div className="w-10 h-10 rounded-full bg-[var(--color-primary)] text-white flex items-center justify-center font-bold text-sm flex-shrink-0">
-                            {selectedCaseData.debtor.name?.split(' ').map(n => n[0]).join('').slice(0,2).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                            <h2 className="text-lg font-bold text-white truncate">{selectedCaseData.debtor.name}</h2>
-                            <div className="flex items-center gap-3 text-xs text-gray-400">
-                                <span>A/C: <strong className="text-gray-300">{selectedCaseData.loan.accountNumber}</strong></span>
-                                <span>|</span>
-                                <span>{selectedCaseData.loan.bank} - {selectedCaseData.loan.product}</span>
-                                <span>|</span>
-                                <span className="text-orange-400 font-bold">{formatCurrency(selectedCaseData.loan.currentBalance, selectedCaseData.loan.currency)}</span>
-                                {currentUser.role !== Role.OFFICER && (
-                                    <>
-                                        <span>|</span>
-                                        <span>Officer: <strong className="text-gray-300">{selectedCaseData.officer.name}</strong></span>
-                                    </>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                        <span className={`px-2.5 py-1 text-xs font-bold rounded-full ${getStatusPillClasses(selectedCaseData.crmStatus)}`}>
-                            {selectedCaseData.crmStatus}
-                        </span>
-                        {selectedCaseData.subStatus && (
-                            <span className={`px-2.5 py-1 text-xs font-bold rounded-full ${getSubStatusPillClasses(selectedCaseData.subStatus)}`}>
-                                {selectedCaseData.subStatus}
-                            </span>
-                        )}
-                        <div className="w-px h-6 bg-white/10 mx-1" />
-                        <button onClick={() => navigateCase('prev')} title="Previous case (←)" className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-gray-400 hover:text-white transition text-xs">←</button>
-                        <button onClick={() => navigateCase('next')} title="Next case (→)" className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-gray-400 hover:text-white transition text-xs">→</button>
-                        <div className="w-px h-6 bg-white/10 mx-1" />
-                        <button onClick={() => { setIsCaseDetailModalOpen(false); setSelectedCaseId(null); }} title="Close (Esc)" className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-gray-400 hover:text-white transition">
-                            {ICONS.close('h-4 w-4')}
-                        </button>
-                    </div>
-                </div>
-
-                {/* === BODY: 3-panel layout === */}
-                {/* Single scrollable content area */}
-                <div className="flex-1 overflow-y-auto">
-                    <CaseDetailView
-                        caseData={selectedCaseData}
-                        allCases={enrichedCases}
-                        onClose={() => { setIsCaseDetailModalOpen(false); setSelectedCaseId(null); }}
-                        onUpdateCase={handleUpdateCase}
-                        onUpdateCaseDetails={handleUpdateCaseDetails}
-                        currentUser={currentUser!}
-                        onStatusChange={handleStatusChange}
-                        coordinators={coordinators}
-                        onReassign={handleReassign}
-                        users={users}
-                        onInitiateNip={handleInitiateNip}
-                        onInitiatePaid={handleInitiatePaid}
-                        onAutoAdvance={() => navigateCase('next')}
-                        onDeleteCase={handleDeleteCase}
-                    />
-                    {/* Tracing + AI — below remarks in same scroll */}
-                    <div className="border-t border-[var(--color-border)] bg-[var(--color-bg-primary)]">
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-4">
-                            {currentUser!.role !== Role.CEO && currentUser!.role !== Role.FINANCE && (
-                                <TracingPanel caseData={selectedCaseData} currentUser={currentUser!} allCases={enrichedCases} />
-                            )}
-                            <AiInsightsPanel caseData={selectedCaseData} currentUser={currentUser!} />
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-      )}
         {modalState.type === 'NIP' && modalState.caseData && (
             <NipWorkflowModal 
                 isOpen={true}

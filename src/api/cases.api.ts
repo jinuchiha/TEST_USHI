@@ -62,4 +62,16 @@ export const casesApi = {
   delete(id: string, reason: string): Promise<{ message: string }> {
     return apiClient.deleteWithBody(`/api/cases/${id}`, { reason });
   },
+
+  flagDuplicate(id: string, duplicateOfCaseId: string, note: string): Promise<any> {
+    return apiClient.patch(`/api/cases/${id}/flag-duplicate`, { duplicateOfCaseId, note });
+  },
+
+  unflagDuplicate(id: string): Promise<any> {
+    return apiClient.patch(`/api/cases/${id}/unflag-duplicate`, {});
+  },
+
+  getFlaggedDuplicates(): Promise<any[]> {
+    return apiClient.get('/api/cases/flagged-duplicates');
+  },
 };

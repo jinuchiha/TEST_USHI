@@ -1,9 +1,13 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
+@SkipThrottle()
 @ApiTags('Health')
+@UseGuards(JwtAuthGuard)
 @Controller('api')
 export class AppController {
   constructor(@InjectDataSource() private dataSource: DataSource) {}

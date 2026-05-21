@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Body, Query, Res, UseGuards } from '@nestjs/common';
 import { Response } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { WithdrawalService, WithdrawalReason } from './withdrawal.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -8,6 +9,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/enums';
 
+@SkipThrottle()
 @ApiTags('Withdrawals')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)

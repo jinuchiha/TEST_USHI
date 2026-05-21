@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { User, NavItem as NavItemType, Role, HelpRequest, Notification } from '../../types';
 import { ICONS } from '../../constants';
 import Avatar from './Avatar';
@@ -26,6 +26,7 @@ interface LayoutProps {
   onCheckOut?: () => void;
   totalCasesCount?: number;
   onExportBackup?: () => void;
+  hideSidebar?: boolean;
 }
 
 const NavItem: React.FC<{
@@ -69,6 +70,7 @@ const NavItem: React.FC<{
         <li className="my-0.5 px-2">
             <button
                 onClick={handleClick}
+                aria-current={isDirectlyActive ? 'page' : undefined}
                 className={`w-full flex items-center px-3 py-2 text-[13px] font-medium rounded-lg text-left transition-colors duration-150 group relative ${isActive ? 'text-white font-semibold bg-white/10' : 'text-[var(--color-sidebar-text)] hover:text-white hover:bg-white/5'}`}
             >
                {isActive && <div className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-r-full bg-[var(--color-sidebar-active)]"></div>}
@@ -89,6 +91,7 @@ const NavItem: React.FC<{
                              <li key={index}>
                                 <button
                                     onClick={() => child.view && setActiveView(child.view)}
+                                    aria-current={isChildLinkActive ? 'page' : undefined}
                                     className={`w-full text-left px-3 py-1.5 text-[12px] rounded-lg flex items-center transition-colors duration-150 ${
                                         isChildLinkActive
                                         ? 'text-[var(--color-sidebar-active)] font-semibold'
@@ -136,7 +139,7 @@ const Sidebar: React.FC<{
              <div className="flex items-center justify-between px-4 h-14 border-b border-white/10">
                 <button onClick={onHomeClick} className="flex items-center space-x-2.5">
                     <div className="p-1.5 rounded-lg bg-[var(--color-sidebar-active)]">
-                        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none">
+                        <svg aria-hidden="true" className="w-5 h-5" viewBox="0 0 24 24" fill="none">
                           <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10c1.85 0 3.58-.5 5.07-1.38" stroke="white" strokeWidth="2" strokeLinecap="round"/>
                           <path d="M8 12l3 3 8-8" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
                         </svg>
@@ -187,6 +190,7 @@ const Header: React.FC<{
     const [isProfileOpen, setIsProfileOpen] = useState(false);
     const [currentTime, setCurrentTime] = useState(new Date());
     const [replyMessages, setReplyMessages] = useState<Record<string, string>>({});
+    const [showCheckoutConfirm, setShowCheckoutConfirm] = useState(false);
 
     const profileRef = useRef<HTMLDivElement>(null);
     const helpRequestsRef = useRef<HTMLDivElement>(null);
@@ -207,15 +211,28 @@ const Header: React.FC<{
         return () => clearInterval(timer);
     }, []);
 
+    const closeAllDropdowns = useCallback(() => {
+        setIsProfileOpen(false);
+        setShowHelpRequests(false);
+        setShowOfficerNotifications(false);
+    }, []);
+
      useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             if (profileRef.current && !profileRef.current.contains(event.target as Node)) setIsProfileOpen(false);
             if (helpRequestsRef.current && !helpRequestsRef.current.contains(event.target as Node)) setShowHelpRequests(false);
             if (officerNotificationsRef.current && !officerNotificationsRef.current.contains(event.target as Node)) setShowOfficerNotifications(false);
         };
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') closeAllDropdowns();
+        };
         document.addEventListener("mousedown", handleClickOutside);
-        return () => document.removeEventListener("mousedown", handleClickOutside);
-    }, []);
+        document.addEventListener("keydown", handleKeyDown);
+        return () => {
+            document.removeEventListener("mousedown", handleClickOutside);
+            document.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [closeAllDropdowns]);
     
     const notificationStats = useMemo(() => {
         const pending = helpRequests.filter(r => r.status === 'pending');
@@ -254,7 +271,7 @@ const Header: React.FC<{
     return (
         <header className="bg-transparent h-16 flex items-center justify-between px-6 flex-shrink-0">
             <div className="flex items-center gap-4">
-              <button onClick={onToggleSidebar} className="lg:hidden text-text-secondary p-2.5 rounded-full bg-[var(--color-bg-input)] border border-[var(--color-border)]">
+              <button onClick={onToggleSidebar} aria-label="Toggle sidebar" className="text-text-secondary p-2.5 rounded-full bg-[var(--color-bg-input)] border border-[var(--color-border)]">
                   {ICONS.menu('h-6 w-6')}
               </button>
             </div>
@@ -281,25 +298,42 @@ const Header: React.FC<{
               </div>
               {/* Check-out button for officers */}
               {currentUser.role === Role.OFFICER && onCheckOut && (
-                <button
-                  onClick={() => {
-                    if (confirm('Are you sure you want to check out? This will record your end time.')) {
-                      onCheckOut();
-                      onLogout();
-                    }
-                  }}
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:border-red-800 dark:hover:bg-red-900/30 transition-colors"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
-                  </svg>
-                  Check Out
-                </button>
+                <div className="hidden sm:flex items-center gap-2">
+                  {showCheckoutConfirm ? (
+                    <div role="alertdialog" aria-modal="true" aria-labelledby="checkout-confirm-label" className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/20 dark:border-red-800">
+                      <p id="checkout-confirm-label" className="text-xs text-red-600 dark:text-red-400">Confirm check-out?</p>
+                      <button
+                        onClick={() => { onCheckOut(); onLogout(); setShowCheckoutConfirm(false); }}
+                        className="text-xs font-bold text-white bg-red-600 hover:bg-red-700 px-2 py-0.5 rounded"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        onClick={() => setShowCheckoutConfirm(false)}
+                        className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setShowCheckoutConfirm(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:border-red-800 dark:hover:bg-red-900/30 transition-colors"
+                    >
+                      <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
+                      </svg>
+                      Check Out
+                    </button>
+                  )}
+                </div>
               )}
               {/* Language / RTL toggle */}
               <button
                 onClick={onToggleLang}
                 title={lang === 'en' ? 'Switch to Arabic (RTL)' : 'Switch to English (LTR)'}
+                aria-label={`Switch to ${lang === 'en' ? 'Arabic' : 'English'}`}
+                aria-pressed={lang === 'ar'}
                 className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-input)] text-text-secondary hover:text-text-primary transition-colors"
               >
                 {lang === 'en' ? 'AR' : 'EN'}
@@ -309,9 +343,10 @@ const Header: React.FC<{
                 <button
                   onClick={onExportBackup}
                   title="Export Backup"
+                  aria-label="Export Backup"
                   className="p-2.5 rounded-full text-text-secondary hover:text-text-primary bg-[var(--color-bg-input)] border border-[var(--color-border)]"
                 >
-                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <svg aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                   </svg>
                 </button>
@@ -357,6 +392,9 @@ const Header: React.FC<{
                 <div className="relative" ref={officerNotificationsRef}>
                     <HeaderButton onClick={() => setShowOfficerNotifications(prev => !prev)} hasBadge={unreadCount > 0}>
                         {ICONS.bell('h-6 w-6')}
+                        {unreadCount > 0 && (
+                            <span className="sr-only">{unreadCount} unread notifications</span>
+                        )}
                     </HeaderButton>
                     {showOfficerNotifications && (
                         <div className="absolute right-0 mt-3 w-96 panel z-50 flex flex-col max-h-[80vh]">
@@ -433,10 +471,13 @@ const Header: React.FC<{
 }
 
 
-const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navItems, activeView, setActiveView, onHomeClick, helpRequests, onRequestHelp, onResolveHelpRequest, onGlobalSearch, theme, setTheme, notifications, onMarkNotificationAsRead, onUpdateTaskStatus, onReplyToNotification, isLive, onCheckOut, totalCasesCount, onExportBackup }) => {
+const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navItems, activeView, setActiveView, onHomeClick, helpRequests, onRequestHelp, onResolveHelpRequest, onGlobalSearch, theme, setTheme, notifications, onMarkNotificationAsRead, onUpdateTaskStatus, onReplyToNotification, isLive, onCheckOut, totalCasesCount, onExportBackup, hideSidebar }) => {
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
   const [helpQuery, setHelpQuery] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    return localStorage.getItem('rv_sidebar_collapsed') === 'true';
+  });
   const [lang, setLang] = useState<'en' | 'ar'>(() => {
     return (localStorage.getItem('rv_lang') as 'en' | 'ar') || 'en';
   });
@@ -457,6 +498,15 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
     setLang(prev => prev === 'en' ? 'ar' : 'en');
   };
 
+  const handleToggleSidebar = () => {
+    setIsSidebarOpen(prev => !prev);
+    setIsSidebarCollapsed(prev => {
+      const next = !prev;
+      localStorage.setItem('rv_sidebar_collapsed', String(next));
+      return next;
+    });
+  };
+
   const handleHelpSubmit = () => {
     if (helpQuery.trim()) {
         onRequestHelp(helpQuery.trim());
@@ -467,13 +517,20 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
 
   return (
     <>
-    <div className="flex h-screen bg-background text-text-primary">
+    <a
+      href="#main-content"
+      className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[9999] focus:px-4 focus:py-2 focus:rounded focus:text-sm focus:font-semibold"
+      style={{ background: '#F28C28', color: '#fff' }}
+    >
+      Skip to main content
+    </a>
+    <div className="flex h-[100dvh] bg-background text-text-primary">
        <div 
             className={`fixed inset-0 bg-black/30 backdrop-blur-sm z-30 lg:hidden transition-opacity duration-300 ease-in-out ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
             onClick={() => setIsSidebarOpen(false)}
             aria-hidden="true"
         />
-      <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[var(--color-sidebar-bg)] flex-shrink-0 flex flex-col transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} transition-transform duration-200 ease-out lg:relative lg:translate-x-0 shadow-lg`}>
+      <aside aria-label="Primary navigation" className={`fixed inset-y-0 left-0 z-40 bg-[var(--color-sidebar-bg)] flex-shrink-0 flex flex-col transform transition-all duration-200 ease-out shadow-lg ${hideSidebar ? '!hidden' : ''} ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:relative lg:translate-x-0 ${isSidebarCollapsed ? 'lg:w-0 lg:overflow-hidden' : 'w-64'}`}>
         <Sidebar
           navItems={navItems}
           activeView={activeView}
@@ -491,7 +548,7 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
                 onGlobalSearch={onGlobalSearch}
                 theme={theme}
                 setTheme={setTheme}
-                onToggleSidebar={() => setIsSidebarOpen(true)}
+                onToggleSidebar={handleToggleSidebar}
                 notifications={notifications}
                 helpRequests={helpRequests}
                 onResolveHelpRequest={onResolveHelpRequest}
@@ -504,7 +561,7 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
                 lang={lang}
                 onToggleLang={handleToggleLang}
             />
-            <main className="flex-1 overflow-y-auto px-4 pb-4">
+            <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto px-4 pb-4">
                 {children}
             </main>
        </div>
@@ -512,10 +569,10 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
 
     {isHelpModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex justify-center items-center p-4">
-            <div className="panel w-full max-w-lg overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div role="dialog" aria-modal="true" aria-labelledby="help-modal-title" className="panel w-full max-w-lg overflow-hidden" onClick={e => e.stopPropagation()}>
                 <div className="flex justify-between items-center p-4 border-b border-[var(--color-border)]">
-                    <h2 className="text-xl font-bold">Request Assistance</h2>
-                    <button onClick={() => setIsHelpModalOpen(false)} className="opacity-80 hover:opacity-100">
+                    <h2 id="help-modal-title" className="text-xl font-bold">Request Assistance</h2>
+                    <button onClick={() => setIsHelpModalOpen(false)} aria-label="Close help dialog" className="opacity-80 hover:opacity-100">
                         {ICONS.close('h-6 w-6')}
                     </button>
                 </div>

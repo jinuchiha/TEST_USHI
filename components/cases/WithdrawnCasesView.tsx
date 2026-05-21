@@ -218,23 +218,31 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
 
   return (
     <>
-      <div className="p-6 bg-background min-h-full flex flex-col">
-        <div className="flex flex-col sm:flex-row justify-between items-center mb-6">
-          <div>
-            <h1 className="text-3xl font-bold text-text-primary mb-1">Inactive Cases Archive</h1>
-            <p className="text-text-secondary">This is a record of all cases that have been marked as inactive or withdrawn.</p>
-          </div>
-          <div className="flex items-center gap-2 mt-4 sm:mt-0">
-            <button onClick={handleExport} className="px-4 py-2 text-sm font-medium text-text-primary bg-surface border border-border rounded-md shadow-sm hover:bg-surface-muted flex items-center gap-2">
-                {ICONS.export('w-4 h-4')} Export to CSV
-            </button>
-            {(currentUser.role === Role.ADMIN || currentUser.role === Role.MANAGER) && (
-                <button onClick={() => setIsBulkReactivateModalOpen(true)} className="px-4 py-2 text-sm font-medium text-white bg-green-600 border border-transparent rounded-md shadow-sm hover:bg-green-700 flex items-center gap-2">
-                    {ICONS.upload('w-4 h-4')} Bulk Reactivate
+      <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
+        <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
+          <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
+            <div>
+              <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>ARCHIVE</p>
+              <h1 className="text-4xl font-black text-white leading-none tracking-tight">Inactive Cases Archive</h1>
+              <p className="text-[12px] text-white/60 mt-2">All cases marked inactive or withdrawn — review, search, and reactivate.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button onClick={handleExport}
+                className="px-4 py-2 text-sm font-bold rounded-lg flex items-center gap-2 transition-all hover:scale-105"
+                style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: 'white' }}>
+                {ICONS.export('w-4 h-4')} Export CSV
+              </button>
+              {(currentUser.role === Role.ADMIN || currentUser.role === Role.MANAGER) && (
+                <button onClick={() => setIsBulkReactivateModalOpen(true)}
+                  className="px-4 py-2 text-sm font-bold rounded-lg flex items-center gap-2 transition-all hover:scale-105"
+                  style={{ background: '#F28C28', color: 'white' }}>
+                  {ICONS.upload('w-4 h-4')} Bulk Reactivate
                 </button>
-            )}
-           </div>
+              )}
+            </div>
+          </div>
         </div>
+        <div className="p-4 md:p-6 flex-grow flex flex-col">
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
             <KpiCard title="Total Inactive Cases" value={stats.totalInactive.toLocaleString()} icon={ICONS.archive('w-7 h-7 text-danger')} valueColor="text-danger" iconBg="bg-danger/10" />
@@ -334,6 +342,7 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
               </div>
             </div>
         </Card>
+        </div>
       </div>
       {reactivateCase && (
         <ReactivateModal 

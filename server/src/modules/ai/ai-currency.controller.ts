@@ -1,5 +1,6 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import {
   convertCurrency,
@@ -8,6 +9,7 @@ import {
   formatCurrencyAmount,
 } from './engines/currency.engine';
 
+@SkipThrottle()
 @ApiTags('Currency')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)

@@ -69,6 +69,8 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
   const { useApi } = useAuth();
   const [activeTab, setActiveTab] = useState<'contacts' | 'skip' | 'ai' | 'remarks'>('contacts');
   const [searchResult, setSearchResult] = useState<{ tool: string; result: string; matches: number } | null>(null);
+  const [dedupResults, setDedupResults] = useState<EnrichedCase[] | null>(null);
+  const [socialDorks, setSocialDorks] = useState<{ label: string; url: string }[] | null>(null);
   const [contacts, setContacts] = useState<ContactSlot[]>([]);
   const [references, setReferences] = useState<ReferenceContact[]>([]);
   const [skipTraces, setSkipTraces] = useState<SkipTrace[]>([]);
@@ -406,9 +408,19 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
             <div className="grid grid-cols-2 gap-1.5">
               {[
                 { label: '🔎 DedUp Search', desc: 'Duplicate/linked cases', action: () => {
-                  const name = caseData.debtor.name;
-                  const dupes = allCases.filter(c => c.id !== caseData.id && (c.debtor.name === name || c.debtor.eid === caseData.debtor.eid || c.debtor.passport === caseData.debtor.passport)).length;
-                  setSearchResult({ tool: 'DedUp Search', result: dupes > 0 ? `Found cases with matching name/EID/passport for "${name}"` : `No duplicates found for "${name}"`, matches: dupes });
+                  const { name, eid, passport, cnic, phones } = caseData.debtor;
+                  const matches = allCases.filter(c =>
+                    c.id !== caseData.id && (
+                      (name && c.debtor.name === name) ||
+                      (eid && c.debtor.eid === eid) ||
+                      (passport && c.debtor.passport === passport) ||
+                      (cnic && c.debtor.cnic === cnic) ||
+                      phones?.some(p => c.debtor.phones?.includes(p))
+                    )
+                  );
+                  setDedupResults(matches);
+                  setSocialDorks(null);
+                  setSearchResult(null);
                 }},
                 { label: '📋 Linked Passport', desc: 'Search by passport', action: () => {
                   const pp = caseData.debtor.passport;
@@ -426,10 +438,27 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
                   const molActive = caseData.subStatus?.includes('MOL-A') || caseData.subStatus?.includes('MOL Active');
                   setSearchResult({ tool: 'MOL Lookup', result: molActive ? 'MOL Status: ACTIVE — Debtor is employed in UAE' : 'MOL Status: INACTIVE or unknown — may have left employment', matches: molActive ? 1 : 0 });
                 }},
-                { label: '🌐 Social Scan', desc: 'Social media search', action: () => {
-                  const name = encodeURIComponent(caseData.debtor.name);
-                  window.open(`https://www.google.com/search?q="${caseData.debtor.name}"+site:linkedin.com+OR+site:facebook.com`, '_blank');
-                  setSearchResult({ tool: 'Social Scan', result: `Opened Google search for "${caseData.debtor.name}" on LinkedIn + Facebook`, matches: -1 });
+                { label: '🌐 Social Scan', desc: 'Full OSINT dorking', action: () => {
+                  const { name, phones, emails, eid, passport, cnic } = caseData.debtor;
+                  const dorks: { label: string; url: string }[] = [];
+                  const q = (query: string) => `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+                  const empContacts = contacts.filter(c => c.category === 'employer');
+                  if (name) {
+                    dorks.push({ label: `LinkedIn — ${name}`, url: q(`"${name}" site:linkedin.com`) });
+                    dorks.push({ label: `Facebook — ${name}`, url: q(`"${name}" site:facebook.com`) });
+                    dorks.push({ label: `Instagram — ${name}`, url: q(`"${name}" site:instagram.com`) });
+                    dorks.push({ label: `TikTok — ${name}`, url: q(`"${name}" site:tiktok.com`) });
+                    dorks.push({ label: `Web Mentions — ${name}`, url: q(`"${name}" Dubai OR UAE`) });
+                  }
+                  phones?.forEach(p => dorks.push({ label: `Phone: ${p}`, url: q(`"${p}"`) }));
+                  emails?.forEach(e => dorks.push({ label: `Email: ${e}`, url: q(`"${e}"`) }));
+                  if (eid) dorks.push({ label: `Emirates ID: ${eid}`, url: q(`"${eid}"`) });
+                  if (passport) dorks.push({ label: `Passport: ${passport}`, url: q(`"${passport}"`) });
+                  if (cnic) dorks.push({ label: `CNIC: ${cnic}`, url: q(`"${cnic}"`) });
+                  empContacts.forEach(ec => dorks.push({ label: `Employer: ${ec.fullValue}`, url: q(`"${name || ''}" "${ec.fullValue}"`) }));
+                  setSocialDorks(dorks);
+                  setDedupResults(null);
+                  setSearchResult(null);
                 }},
                 { label: '🏦 Multi-Bank', desc: 'Cross-bank check', action: () => {
                   const banks = new Set(allCases.filter(c => c.debtor.name === caseData.debtor.name || c.debtor.eid === caseData.debtor.eid).map(c => c.loan?.bank).filter(Boolean));
@@ -443,6 +472,82 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
               ))}
             </div>
           </div>
+
+          {/* DedUp Results Panel */}
+          {dedupResults !== null && (
+            <div className="p-2.5 bg-[var(--color-bg-tertiary)] rounded-lg border border-[var(--color-border)]">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold text-text-primary">DedUp Results ({dedupResults.length})</span>
+                <button onClick={() => setDedupResults(null)} className="text-text-tertiary hover:text-text-primary text-[10px]">✕</button>
+              </div>
+              {dedupResults.length === 0 ? (
+                <p className="text-[11px] text-text-tertiary text-center py-2">No duplicate or linked cases found</p>
+              ) : (
+                <div className="space-y-1">
+                  {dedupResults.map(c => {
+                    const matchReasons = [
+                      caseData.debtor.name && c.debtor.name === caseData.debtor.name && 'Name',
+                      caseData.debtor.eid && c.debtor.eid === caseData.debtor.eid && 'EID',
+                      caseData.debtor.passport && c.debtor.passport === caseData.debtor.passport && 'Passport',
+                      caseData.debtor.cnic && c.debtor.cnic === caseData.debtor.cnic && 'CNIC',
+                      caseData.debtor.phones?.some(p => c.debtor.phones?.includes(p)) && 'Phone',
+                    ].filter(Boolean) as string[];
+                    return (
+                      <button
+                        key={c.id}
+                        onClick={() => window.open(`${window.location.origin}${window.location.pathname}?caseId=${c.id}`, '_blank')}
+                        className="w-full text-left p-2 rounded border border-[var(--color-border)] hover:border-primary hover:bg-primary/5 transition active:scale-95"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex items-center gap-1.5">
+                            <span className="text-[11px] font-mono font-semibold text-primary">{c.loan?.accountNumber}</span>
+                            <span className="text-[11px] text-text-primary truncate">{c.debtor.name}</span>
+                          </div>
+                          <div className="flex items-center gap-1 flex-shrink-0">
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-semibold">{c.crmStatus}</span>
+                            <span className="text-[9px] text-text-tertiary">{c.loan?.bank}</span>
+                            <span className="text-[10px] text-blue-400">↗</span>
+                          </div>
+                        </div>
+                        <div className="text-[9px] text-amber-500 mt-0.5">matched by: {matchReasons.join(' · ')}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Social Scan Dorks Panel */}
+          {socialDorks !== null && (
+            <div className="p-2.5 bg-[var(--color-bg-tertiary)] rounded-lg border border-[var(--color-border)]">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold text-text-primary">Social Scan — {socialDorks.length} searches</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => socialDorks.forEach(d => window.open(d.url, '_blank'))}
+                    className="text-[10px] px-2 py-0.5 rounded bg-primary/20 text-primary font-semibold hover:bg-primary/30"
+                  >
+                    Open All
+                  </button>
+                  <button onClick={() => setSocialDorks(null)} className="text-text-tertiary hover:text-text-primary text-[10px]">✕</button>
+                </div>
+              </div>
+              <div className="space-y-0.5 max-h-56 overflow-y-auto">
+                {socialDorks.map((d, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2 py-1 border-b border-[var(--color-border)]/40 last:border-0">
+                    <span className="text-[11px] text-text-secondary truncate">{d.label}</span>
+                    <button
+                      onClick={() => window.open(d.url, '_blank')}
+                      className="flex-shrink-0 text-[10px] px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold hover:bg-primary/20"
+                    >
+                      Open
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="p-2.5 bg-[var(--color-bg-tertiary)] rounded-lg">
             <h4 className="text-[11px] font-bold text-text-primary mb-1.5">Case Intelligence</h4>

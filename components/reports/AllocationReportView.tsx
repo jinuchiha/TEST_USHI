@@ -91,21 +91,23 @@ const AllocationReportView: React.FC<AllocationReportViewProps> = ({ allocationL
   const SUB_TD_CLASS = "px-2 py-2 whitespace-nowrap text-xs text-text-primary";
 
   return (
-    <div className="p-6 bg-background min-h-full space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-center">
-        <div>
-            <h1 className="text-3xl font-bold text-text-primary">Allocation Report</h1>
-            <p className="text-text-secondary mt-1">Track all case assignment and re-assignment history.</p>
+    <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
+      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
+        <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
+          <div>
+            <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>OPERATIONS</p>
+            <h1 className="text-4xl font-black text-white leading-none tracking-tight">Allocation Report</h1>
+            <p className="text-[12px] text-white/60 mt-2">Track all case assignment and re-assignment history.</p>
+          </div>
+          <button onClick={onOpenImportModal}
+            className="px-4 py-2 text-sm font-bold rounded-lg flex items-center gap-2 transition-all hover:scale-105"
+            style={{ background: '#F28C28', color: 'white' }}>
+            {ICONS.upload('w-4 h-4')} Import Allocations
+          </button>
         </div>
-        <button 
-          onClick={onOpenImportModal}
-          className="btn-primary px-4 py-2 text-sm flex items-center gap-2 mt-4 sm:mt-0"
-        >
-          {ICONS.upload('w-5 h-5')}
-          Import Allocations
-        </button>
       </div>
 
+      <div className="p-4 md:p-6 space-y-6 flex-1">
       <Card className="!p-0">
           <div className="p-4 border-b border-border">
               <h2 className="text-lg font-semibold text-text-primary">Monthly Allocation Summary ({new Date().getFullYear()})</h2>
@@ -256,6 +258,7 @@ const AllocationReportView: React.FC<AllocationReportViewProps> = ({ allocationL
           </table>
         </div>
       </Card>
+      </div>
     </div>
   );
 };

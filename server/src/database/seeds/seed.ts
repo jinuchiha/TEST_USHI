@@ -14,8 +14,8 @@ const AppDataSource = new DataSource({
   username: process.env.DB_USER || 'crm_user',
   password: process.env.DB_PASSWORD || 'crm_local_pass',
   synchronize: false,
-  ssl: useSsl ? { rejectUnauthorized: false } : false,
-  extra: useSsl ? { ssl: { rejectUnauthorized: false } } : {},
+  ssl: useSsl ? { rejectUnauthorized: true } : false,
+  extra: useSsl ? { ssl: { rejectUnauthorized: true } } : {},
 });
 
 async function seed() {

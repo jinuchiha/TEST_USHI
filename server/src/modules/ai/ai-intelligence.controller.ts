@@ -1,5 +1,6 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Not, In } from 'typeorm';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -13,6 +14,7 @@ import {
 } from './engines/portfolio-aging.engine';
 import { calculateRecoveryScore } from './engines/recovery-scoring.engine';
 
+@SkipThrottle()
 @ApiTags('AI - Intelligence')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)

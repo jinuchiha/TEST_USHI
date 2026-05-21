@@ -48,12 +48,20 @@ export class NotificationsService {
     return this.notifRepo.save(notif);
   }
 
-  async markRead(id: string): Promise<void> {
-    await this.notifRepo.update(id, { status: 'read' });
+  async markRead(id: string, userId: string): Promise<void> {
+    const result = await this.notifRepo.update(
+      { id, recipientId: userId },
+      { status: 'read' },
+    );
+    if (result.affected === 0) throw new NotFoundException('Notification not found');
   }
 
-  async markTaskDone(id: string): Promise<void> {
-    await this.notifRepo.update(id, { taskStatus: 'done' });
+  async markTaskDone(id: string, userId: string): Promise<void> {
+    const result = await this.notifRepo.update(
+      { id, recipientId: userId },
+      { taskStatus: 'done' },
+    );
+    if (result.affected === 0) throw new NotFoundException('Notification not found');
   }
 
   async addReply(
@@ -61,8 +69,9 @@ export class NotificationsService {
     senderId: string,
     senderName: string,
     message: string,
+    userId: string,
   ): Promise<NotificationReply> {
-    const notif = await this.notifRepo.findOne({ where: { id: notificationId } });
+    const notif = await this.notifRepo.findOne({ where: { id: notificationId, recipientId: userId } });
     if (!notif) throw new NotFoundException('Notification not found');
 
     return this.replyRepo.save(

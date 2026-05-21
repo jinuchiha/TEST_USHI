@@ -7,6 +7,7 @@ import { diskStorage } from 'multer';
 import { extname } from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { ActionsService } from './actions.service';
 import { CreateActionDto } from './dto/create-action.dto';
 import { LogPaymentDto } from './dto/log-payment.dto';
@@ -25,6 +26,16 @@ function isWithinCallHours(): boolean {
   return uaeHour >= 8 && uaeHour < 21;
 }
 
+const ALLOWED_EXTS = ['.pdf', '.jpg', '.jpeg', '.png', '.docx'];
+
+function fileFilter(_req: unknown, file: Express.Multer.File, cb: (err: Error | null, accept: boolean) => void) {
+  const ext = extname(file.originalname).toLowerCase();
+  if (!ALLOWED_EXTS.includes(ext)) {
+    return cb(new BadRequestException('File type not allowed'), false);
+  }
+  cb(null, true);
+}
+
 const storage = diskStorage({
   destination: './uploads',
   filename: (_req, file, cb) => {
@@ -33,6 +44,7 @@ const storage = diskStorage({
   },
 });
 
+@SkipThrottle()
 @ApiTags('Actions')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -72,7 +84,7 @@ export class ActionsController {
         { name: 'receipt', maxCount: 1 },
         { name: 'settlementLetter', maxCount: 1 },
       ],
-      { storage },
+      { storage, fileFilter, limits: { fileSize: 10 * 1024 * 1024 } },
     ),
   )
   async logPayment(
@@ -94,6 +106,7 @@ export class ActionsController {
   }
 }
 
+@SkipThrottle()
 @ApiTags('Actions')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)

@@ -50,6 +50,21 @@ export class Case {
   @Column({ type: 'varchar', length: 3, default: 'No' })
   cyber: 'Yes' | 'No';
 
+  @Column({ default: false })
+  isDuplicateFlagged: boolean;
+
+  @Column({ type: 'uuid', nullable: true })
+  duplicateOfCaseId: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  duplicateFlaggedBy: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  duplicateFlaggedAt: Date | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  duplicateFlagNote: string | null;
+
   @Column({ type: 'timestamptz', nullable: true })
   lastContactDate: Date | null;
 

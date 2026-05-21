@@ -8,10 +8,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<boolean>;
   logout: () => void;
-  /** Fallback for offline/demo mode using local constants */
-  loginLocal: (userName: string, password: string, users: User[]) => boolean;
-  useApi: boolean;
-  setUseApi: (val: boolean) => void;
+  /** Always true — API mode only. Retained for backward compatibility with existing consumers. */
+  useApi: true;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -25,38 +23,30 @@ export const useAuth = () => {
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  // Live mode only — demo removed
-  const [useApi, setUseApi] = useState(true);
 
-  // Try to restore session on mount
   useEffect(() => {
-    if (useApi) {
-      apiClient.loadTokens();
-      if (apiClient.getAccessToken()) {
-        authApi.getMe()
-          .then(res => {
-            setCurrentUser({
-              id: res.data.id,
-              name: res.data.name,
-              role: res.data.role as Role,
-              agentCode: res.data.agentCode,
-              target: res.data.target,
-              dailyTarget: res.data.dailyTarget,
-            });
-          })
-          .catch(() => {
-            apiClient.clearTokens();
-          })
-          .finally(() => setIsLoading(false));
-      } else {
-        setIsLoading(false);
-      }
+    apiClient.loadTokens();
+    if (apiClient.getAccessToken()) {
+      authApi.getMe()
+        .then(res => {
+          setCurrentUser({
+            id: res.data.id,
+            name: res.data.name,
+            role: res.data.role as Role,
+            agentCode: res.data.agentCode,
+            target: res.data.target,
+            dailyTarget: res.data.dailyTarget,
+          });
+        })
+        .catch(() => {
+          apiClient.clearTokens();
+        })
+        .finally(() => setIsLoading(false));
     } else {
       setIsLoading(false);
     }
-  }, [useApi]);
+  }, []);
 
-  // Set up auth error handler
   useEffect(() => {
     apiClient.setOnAuthError(() => {
       setCurrentUser(null);
@@ -81,35 +71,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const loginLocal = useCallback((userName: string, password: string, users: User[]): boolean => {
-    // Demo mode: validate username exists, accept default demo PIN
-    const DEMO_PIN = 'demo1234';
-    const user = users.find(
-      u => u.name.toLowerCase() === userName.toLowerCase() && u.id !== 'unassigned-user-id'
-    );
-    if (user && password === DEMO_PIN) {
-      setCurrentUser(user);
-      return true;
-    }
-    return false;
-  }, []);
-
   const logout = useCallback(() => {
-    if (useApi) {
-      const rt = localStorage.getItem('refreshToken');
-      if (rt) authApi.logout(rt).catch(() => {});
-      apiClient.clearTokens();
-    }
+    const rt = localStorage.getItem('refreshToken');
+    if (rt) authApi.logout(rt).catch(() => {});
+    apiClient.clearTokens();
     setCurrentUser(null);
-  }, [useApi]);
-
-  const handleSetUseApi = useCallback((val: boolean) => {
-    localStorage.setItem('crm_useApi', String(val));
-    setUseApi(val);
-    if (!val) {
-      apiClient.clearTokens();
-      setCurrentUser(null);
-    }
   }, []);
 
   return (
@@ -119,9 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isAuthenticated: !!currentUser,
       login,
       logout,
-      loginLocal,
-      useApi,
-      setUseApi: handleSetUseApi,
+      useApi: true,
     }}>
       {children}
     </AuthContext.Provider>

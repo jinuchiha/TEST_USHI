@@ -15,6 +15,6 @@ export default new DataSource({
   entities: ['src/modules/**/entities/*.entity.ts'],
   migrations: ['src/database/migrations/*.ts'],
   synchronize: false,
-  ssl: useSsl ? { rejectUnauthorized: false } : false,
-  extra: useSsl ? { ssl: { rejectUnauthorized: false } } : {},
+  ssl: useSsl ? { rejectUnauthorized: true } : false,
+  extra: useSsl ? { ssl: { rejectUnauthorized: true } } : {},
 });

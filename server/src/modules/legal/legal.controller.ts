@@ -1,9 +1,20 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
 import { v4 as uuidv4 } from 'uuid';
+
+const ALLOWED_EXTS = ['.pdf', '.jpg', '.jpeg', '.png', '.docx'];
+
+function fileFilter(_req: unknown, file: Express.Multer.File, cb: (err: Error | null, accept: boolean) => void) {
+  const ext = extname(file.originalname).toLowerCase();
+  if (!ALLOWED_EXTS.includes(ext)) {
+    return cb(new BadRequestException('File type not allowed'), false);
+  }
+  cb(null, true);
+}
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { LegalService } from './legal.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -16,6 +27,7 @@ const storage = diskStorage({
   filename: (_req, file, cb) => cb(null, `${uuidv4()}${extname(file.originalname)}`),
 });
 
+@SkipThrottle()
 @ApiTags('Legal')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -84,7 +96,7 @@ export class LegalController {
   // ── Document Vault ──
   @Post('documents')
   @ApiOperation({ summary: 'Upload document to vault' })
-  @UseInterceptors(FileInterceptor('file', { storage }))
+  @UseInterceptors(FileInterceptor('file', { storage, fileFilter, limits: { fileSize: 10 * 1024 * 1024 } }))
   async uploadDocument(
     @UploadedFile() file: Express.Multer.File,
     @Body() body: { debtorId?: string; caseId?: string; type: string; isConfidential?: boolean },

@@ -89,14 +89,19 @@ export class ReportsService {
 
   async getRecoveryFunnel() {
     const statuses = ['CB', 'PTP', 'UNDER NEGO', 'FIP', 'WIP', 'Closed', 'Withdrawn', 'NIP'];
-    const funnel = [];
 
-    for (const status of statuses) {
-      const count = await this.casesRepo.count({ where: { crmStatus: status } });
-      funnel.push({ status, count });
-    }
+    const rows = await this.casesRepo
+      .createQueryBuilder('c')
+      .select('c.crmStatus', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .groupBy('c.crmStatus')
+      .getRawMany();
 
-    return funnel;
+    const countMap: Record<string, number> = Object.fromEntries(
+      rows.map((r: { status: string; count: string }) => [r.status, parseInt(r.count, 10)]),
+    );
+
+    return statuses.map(status => ({ status, count: countMap[status] ?? 0 }));
   }
 
   async getStatusMatrix() {

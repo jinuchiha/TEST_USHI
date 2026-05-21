@@ -2,6 +2,7 @@ import {
   Controller, Get, Post, Patch, Body, Param, UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { NotificationsService } from './notifications.service';
 import { CreateNotificationDto } from './dto/create-notification.dto';
 import { ReplyNotificationDto } from './dto/reply-notification.dto';
@@ -11,6 +12,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/enums';
 
+@SkipThrottle()
 @ApiTags('Notifications')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -45,15 +47,15 @@ export class NotificationsController {
 
   @Patch(':id/read')
   @ApiOperation({ summary: 'Mark notification as read' })
-  async markRead(@Param('id') id: string) {
-    await this.notificationsService.markRead(id);
+  async markRead(@Param('id') id: string, @CurrentUser('id') userId: string) {
+    await this.notificationsService.markRead(id, userId);
     return { message: 'Marked as read' };
   }
 
   @Patch(':id/task-done')
   @ApiOperation({ summary: 'Mark task as done' })
-  async markTaskDone(@Param('id') id: string) {
-    await this.notificationsService.markTaskDone(id);
+  async markTaskDone(@Param('id') id: string, @CurrentUser('id') userId: string) {
+    await this.notificationsService.markTaskDone(id, userId);
     return { message: 'Task marked as done' };
   }
 
@@ -64,7 +66,7 @@ export class NotificationsController {
     @Body() dto: ReplyNotificationDto,
     @CurrentUser() user: any,
   ) {
-    const data = await this.notificationsService.addReply(id, user.id, user.name, dto.message);
+    const data = await this.notificationsService.addReply(id, user.id, user.name, dto.message, user.id);
     return { data };
   }
 }

@@ -356,27 +356,32 @@ const AccountantDashboard: React.FC<AccountantDashboardProps> = ({ allCases, coo
   );
 
   return (
-    <div className="p-0 md:p-2 min-h-full">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 p-4 md:p-2 animate-fade-in-up">
-        <div>
-          <h1 className="text-3xl font-bold text-text-primary">Finance Portal</h1>
-          <p className="text-sm text-text-secondary mt-1">Payment verification, reconciliation, and commission management.</p>
-        </div>
-        <div className="flex items-center gap-2 mt-3 sm:mt-0">
-          <select value={selectedOfficerId} onChange={e => setSelectedOfficerId(e.target.value)}
-            className="block w-full sm:w-auto pl-3 pr-10 py-2 text-sm rounded-md shadow-sm"
-            style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}>
-            <option value="all">All Officers</option>
-            {coordinators.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <select value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)}
-            className="block w-full sm:w-auto pl-3 pr-10 py-2 text-sm rounded-md shadow-sm"
-            style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}>
-            {monthOptions.map(m => <option key={m} value={m}>{new Date(m + '-02').toLocaleString('default', { month: 'long', year: 'numeric' })}</option>)}
-          </select>
+    <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
+      {/* Dark navy header */}
+      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
+        <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
+          <div>
+            <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>FINANCE</p>
+            <h1 className="text-4xl font-black text-white leading-none tracking-tight">Finance Portal</h1>
+            <p className="text-[12px] text-white/60 mt-2">Payment verification, reconciliation, and commission management.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <select value={selectedOfficerId} onChange={e => setSelectedOfficerId(e.target.value)}
+              className="block pl-3 pr-8 py-2 text-sm rounded-lg font-medium"
+              style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: 'white' }}>
+              <option value="all" style={{ color: '#0D1F3C' }}>All Officers</option>
+              {coordinators.map(c => <option key={c.id} value={c.id} style={{ color: '#0D1F3C' }}>{c.name}</option>)}
+            </select>
+            <select value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)}
+              className="block pl-3 pr-8 py-2 text-sm rounded-lg font-medium"
+              style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: 'white' }}>
+              {monthOptions.map(m => <option key={m} value={m} style={{ color: '#0D1F3C' }}>{new Date(m + '-02').toLocaleString('default', { month: 'long', year: 'numeric' })}</option>)}
+            </select>
+          </div>
         </div>
       </div>
+
+      <div className="flex-1 pt-4 pb-4">
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-9 gap-4 mb-6 px-4 md:px-2">
@@ -772,6 +777,7 @@ const AccountantDashboard: React.FC<AccountantDashboardProps> = ({ allCases, coo
           isFinance={isFinance}
         />
       )}
+      </div>
     </div>
   );
 };

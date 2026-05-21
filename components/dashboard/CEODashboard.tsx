@@ -95,17 +95,23 @@ const CEODashboard: React.FC<CEODashboardProps> = ({ allCases, coordinators, onO
 
 
     return (
-        <div className="p-0 md:p-2 min-h-full">
-             <div className="flex flex-col sm:flex-row justify-between items-center mb-6 p-4 md:p-2 animate-fade-in-up">
-                <div>
-                    <h1 className="text-3xl font-bold text-text-primary">Executive Overview</h1>
-                    <p className="text-text-secondary">Company-wide strategic performance indicators.</p>
+        <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
+            <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
+                <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
+                    <div>
+                        <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>EXECUTIVE</p>
+                        <h1 className="text-4xl font-black text-white leading-none tracking-tight">Executive Overview</h1>
+                        <p className="text-[12px] text-white/60 mt-2">Company-wide strategic performance indicators.</p>
+                    </div>
+                    <button onClick={onOpenSendNotificationModal}
+                        className="px-4 py-2 text-sm font-bold rounded-lg flex items-center gap-2 transition-all hover:scale-105"
+                        style={{ background: '#F28C28', color: 'white' }}>
+                        {ICONS.bell('w-4 h-4')} Send Notification
+                    </button>
                 </div>
-                <button onClick={onOpenSendNotificationModal} className="btn-primary px-4 py-2 text-sm flex items-center gap-2">
-                    {ICONS.bell('w-4 h-4')} Send Notification
-                </button>
             </div>
-            
+
+            <div className="p-4 md:p-6 space-y-6 flex-1">
             <div className="animate-fade-in-up" style={{ animationDelay: '100ms' }}>
                 <DashboardMetricsGrid allCases={allCases} />
             </div>
@@ -161,7 +167,7 @@ const CEODashboard: React.FC<CEODashboardProps> = ({ allCases, coordinators, onO
                 <h2 className="text-xl font-bold text-text-primary mb-4 px-4 md:px-2">Monthly Performance Leaderboard</h2>
                 <PerformanceLeaderboard coordinators={coordinators} cases={allCases} />
             </div>
-
+            </div>
         </div>
     );
 };

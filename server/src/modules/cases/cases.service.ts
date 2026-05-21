@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -12,7 +13,7 @@ import { CaseFilterDto } from './dto/case-filter.dto';
 import { PaginatedResponse } from '../../common/dto/pagination.dto';
 import { AuditLog } from '../audit-logs/entities/audit-log.entity';
 import { Action } from '../actions/entities/action.entity';
-import { ActionType } from '../../common/enums';
+import { ActionType, Role } from '../../common/enums';
 
 @Injectable()
 export class CasesService {
@@ -25,7 +26,7 @@ export class CasesService {
     private actionsRepo: Repository<Action>,
   ) {}
 
-  async findAll(filters: CaseFilterDto): Promise<PaginatedResponse<Case>> {
+  async findAll(filters: CaseFilterDto, userId?: string, userRole?: Role): Promise<PaginatedResponse<Case>> {
     const { page, limit } = filters;
 
     const qb = this.casesRepo
@@ -33,6 +34,10 @@ export class CasesService {
       .leftJoinAndSelect('case.debtor', 'debtor')
       .leftJoinAndSelect('case.loan', 'loan')
       .leftJoinAndSelect('case.officer', 'officer');
+
+    if (userRole === Role.OFFICER && userId) {
+      qb.andWhere('case.assignedOfficerId = :officerId', { officerId: userId });
+    }
 
     if (filters.crmStatus) {
       qb.andWhere('case.crmStatus = :crmStatus', { crmStatus: filters.crmStatus });
@@ -64,18 +69,20 @@ export class CasesService {
 
     qb.orderBy('case.createdAt', 'DESC');
 
-    const total = await qb.getCount();
-    const data = await qb.skip((page - 1) * limit).take(limit).getMany();
+    const [data, total] = await qb.skip((page - 1) * limit).take(limit).getManyAndCount();
 
     return new PaginatedResponse(data, total, page, limit);
   }
 
-  async findById(id: string): Promise<Case> {
+  async findById(id: string, userId?: string, userRole?: Role): Promise<Case> {
     const caseEntity = await this.casesRepo.findOne({
       where: { id },
       relations: ['debtor', 'loan', 'officer', 'history', 'auditLog'],
     });
     if (!caseEntity) throw new NotFoundException('Case not found');
+    if (userRole === Role.OFFICER && userId && caseEntity.assignedOfficerId !== userId) {
+      throw new ForbiddenException('Access denied');
+    }
     return caseEntity;
   }
 
@@ -114,12 +121,17 @@ export class CasesService {
     id: string,
     dto: UpdateCaseStatusDto,
     userId: string,
+    userRole?: Role,
   ): Promise<{ success: boolean; conflict?: { caseId: string; officerName: string } | null }> {
     const caseEntity = await this.casesRepo.findOne({
       where: { id },
       relations: ['officer'],
     });
     if (!caseEntity) throw new NotFoundException('Case not found');
+
+    if (userRole === Role.OFFICER && caseEntity.assignedOfficerId !== userId) {
+      throw new ForbiddenException('You can only update cases assigned to you');
+    }
 
     // Optimistic concurrency check
     if (dto.expectedVersion !== undefined && dto.expectedVersion !== caseEntity.version) {
@@ -202,15 +214,13 @@ export class CasesService {
       .whereInIds(caseIds)
       .execute();
 
-    for (const caseId of caseIds) {
-      await this.auditRepo.save(
-        this.auditRepo.create({
-          userId,
-          caseId,
-          details: `Case bulk-reassigned to ${newOfficerId}`,
-        }),
-      );
-    }
+    await this.auditRepo.insert(
+      caseIds.map(caseId => this.auditRepo.create({
+        userId,
+        caseId,
+        details: `Case bulk-reassigned to officer ${newOfficerId}`,
+      })),
+    );
   }
 
   async findByStatus(status: string): Promise<Case[]> {
@@ -243,5 +253,46 @@ export class CasesService {
       .andWhere('a.createdAt >= :todayStart', { todayStart })
       .andWhere("a.type IN ('Soft Call', 'Hard Call', 'Field Visit')")
       .getCount();
+  }
+
+  async flagDuplicate(caseId: string, duplicateOfCaseId: string | null, note: string, flaggedBy: string): Promise<Case> {
+    const c = await this.casesRepo.findOne({ where: { id: caseId } });
+    if (!c) throw new NotFoundException('Case not found');
+    c.isDuplicateFlagged = true;
+    c.duplicateOfCaseId = duplicateOfCaseId || null;
+    c.duplicateFlagNote = note || null;
+    c.duplicateFlaggedBy = flaggedBy;
+    c.duplicateFlaggedAt = new Date();
+    const saved = await this.casesRepo.save(c);
+    await this.auditRepo.save(this.auditRepo.create({
+      userId: flaggedBy, caseId,
+      details: `Case flagged as duplicate${duplicateOfCaseId ? ' of ' + duplicateOfCaseId : ''}. Note: ${note || '—'}`,
+    }));
+    return saved;
+  }
+
+  async unflagDuplicate(caseId: string, adminId: string): Promise<Case> {
+    const c = await this.casesRepo.findOne({ where: { id: caseId } });
+    if (!c) throw new NotFoundException('Case not found');
+    c.isDuplicateFlagged = false;
+    c.duplicateOfCaseId = null;
+    c.duplicateFlagNote = null;
+    c.duplicateFlaggedBy = null;
+    c.duplicateFlaggedAt = null;
+    const saved = await this.casesRepo.save(c);
+    await this.auditRepo.save(this.auditRepo.create({
+      userId: adminId, caseId, details: 'Duplicate flag removed by admin.',
+    }));
+    return saved;
+  }
+
+  async getFlaggedDuplicates(): Promise<Case[]> {
+    return this.casesRepo.createQueryBuilder('c')
+      .leftJoinAndSelect('c.debtor', 'debtor')
+      .leftJoinAndSelect('c.loan', 'loan')
+      .leftJoinAndSelect('c.officer', 'officer')
+      .where('c.isDuplicateFlagged = true')
+      .orderBy('c.duplicateFlaggedAt', 'DESC')
+      .getMany();
   }
 }

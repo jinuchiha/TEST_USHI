@@ -2,6 +2,7 @@ import {
   Controller, Get, Post, Patch, Body, Param, Query, UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { DebtorsService } from './debtors.service';
 import { CreateDebtorDto } from './dto/create-debtor.dto';
 import { UpdateDebtorDto } from './dto/update-debtor.dto';
@@ -12,6 +13,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/enums';
 
+@SkipThrottle()
 @ApiTags('Debtors')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -41,6 +43,7 @@ export class DebtorsController {
   }
 
   @Patch(':id')
+  @Roles(Role.MANAGER, Role.ADMIN)
   @ApiOperation({ summary: 'Update debtor details' })
   async update(@Param('id') id: string, @Body() dto: UpdateDebtorDto) {
     const debtor = await this.debtorsService.update(id, dto);

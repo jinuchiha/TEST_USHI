@@ -67,12 +67,34 @@ const PromiseDashboard: React.FC<Props> = ({ allCases, coordinators, onSelectCas
   const maxCalAmount = Math.max(...ptpData.calendar.map(c => c.amount), 1);
 
   return (
-    <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
-      <div>
-        <h2 className="text-xl font-extrabold" style={{ color: '#1B2A4A' }}>Promise Management</h2>
-        <p className="text-xs text-text-secondary">PTP tracking, calendar, and conversion analytics</p>
+    <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
+      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
+        <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
+          <div>
+            <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>PROMISE</p>
+            <h1 className="text-4xl font-black text-white leading-none tracking-tight">Promise Management</h1>
+            <p className="text-[12px] text-white/60 mt-2">PTP tracking, calendar, and conversion analytics.</p>
+          </div>
+          <div className="flex items-center gap-5">
+            <div className="text-right">
+              <p className="text-[10px] uppercase tracking-wider text-white/50">Active PTPs</p>
+              <p className="text-2xl font-black text-white">{ptpData.ptpCases.length}</p>
+            </div>
+            <div className="w-px h-9 bg-white/15" />
+            <div className="text-right">
+              <p className="text-[10px] uppercase tracking-wider text-white/50">Due Today</p>
+              <p className="text-2xl font-black" style={{ color: '#F28C28' }}>{ptpData.dueToday.length}</p>
+            </div>
+            <div className="w-px h-9 bg-white/15" />
+            <div className="text-right">
+              <p className="text-[10px] uppercase tracking-wider text-white/50">Overdue</p>
+              <p className="text-2xl font-black text-red-400">{ptpData.overdue.length}</p>
+            </div>
+          </div>
+        </div>
       </div>
 
+      <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
       {/* KPI Row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 stagger-children">
         {[
@@ -152,6 +174,7 @@ const PromiseDashboard: React.FC<Props> = ({ allCases, coordinators, onSelectCas
             ))}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

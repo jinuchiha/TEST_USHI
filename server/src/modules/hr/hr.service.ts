@@ -282,11 +282,13 @@ export class HrService {
     const todayAttendance = await this.attendanceRepo.find({ where: { date: today } });
     const loggedInIds = new Set(todayAttendance.map(a => a.userId));
 
-    // Check approved leaves
-    const approvedLeaves = await this.leaveRepo.find({ where: { status: 'approved' } });
-    const onLeaveIds = new Set(
-      approvedLeaves.filter(l => l.startDate <= today && l.endDate >= today).map(l => l.userId)
-    );
+    const approvedLeaves = await this.leaveRepo
+      .createQueryBuilder('leave')
+      .where('leave.status = :status', { status: 'approved' })
+      .andWhere('leave.startDate <= :today', { today })
+      .andWhere('leave.endDate >= :today', { today })
+      .getMany();
+    const onLeaveIds = new Set(approvedLeaves.map(l => l.userId));
 
     let marked = 0;
     for (const user of allUsers) {

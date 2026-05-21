@@ -32,7 +32,8 @@ const PendingWithdrawalsView: React.FC<PendingWithdrawalsViewProps> = ({ cases, 
   
   const totalPages = Math.ceil(pendingCases.length / casesPerPage);
 
-  const TH_CLASS = "px-4 py-3 text-left text-xs font-semibold text-text-secondary uppercase tracking-wider bg-surface-muted sticky top-0";
+  const TH_CLASS = "px-4 py-3 text-left text-[10px] font-black uppercase tracking-[0.15em] sticky top-0";
+  const TH_STYLE: React.CSSProperties = { background: '#0A1628', color: 'rgba(255,255,255,0.7)' };
   const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
   
   const PaginationControls = () => (
@@ -71,12 +72,22 @@ const PendingWithdrawalsView: React.FC<PendingWithdrawalsViewProps> = ({ cases, 
   );
 
   return (
-    <div className="p-6 bg-background min-h-full flex flex-col">
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold text-text-primary mb-1">Pending Withdrawals</h1>
-        <p className="text-text-secondary">These cases have been marked for withdrawal by officers and are awaiting bank confirmation.</p>
+    <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
+      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
+        <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
+          <div>
+            <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>WITHDRAWAL QUEUE</p>
+            <h1 className="text-4xl font-black text-white leading-none tracking-tight">Pending Withdrawals</h1>
+            <p className="text-[12px] text-white/60 mt-2">Cases flagged for withdrawal by officers, awaiting bank confirmation.</p>
+          </div>
+          <div className="text-right">
+            <p className="text-[10px] uppercase tracking-wider text-white/50">Pending Cases</p>
+            <p className="text-2xl font-black" style={{ color: '#F28C28' }}>{pendingCases.length}</p>
+          </div>
+        </div>
       </div>
-      
+
+      <div className="p-4 md:p-6 flex-grow flex flex-col">
       <Card className="!p-4 flex-grow flex flex-col">
           <div className="flex flex-col md:flex-row items-center gap-4 mb-4">
               <div className="relative w-full md:flex-grow">
@@ -99,14 +110,14 @@ const PendingWithdrawalsView: React.FC<PendingWithdrawalsViewProps> = ({ cases, 
 
         <div className="overflow-auto border-t border-border flex-grow mt-4">
             <table className="min-w-full divide-y divide-border">
-                <thead className="bg-surface-muted">
-                    <tr>
-                        <th scope="col" className={TH_CLASS}>Debtor Name</th>
-                        <th scope="col" className={TH_CLASS}>Bank</th>
-                        <th scope="col" className={TH_CLASS}>Account No.</th>
-                        <th scope="col" className={TH_CLASS}>O/S Balance</th>
-                        <th scope="col" className={TH_CLASS}>Requested By</th>
-                        <th scope="col" className={TH_CLASS}>Action</th>
+                <thead>
+                    <tr style={{ background: '#0A1628' }}>
+                        <th scope="col" className={TH_CLASS} style={TH_STYLE}>Debtor Name</th>
+                        <th scope="col" className={TH_CLASS} style={TH_STYLE}>Bank</th>
+                        <th scope="col" className={TH_CLASS} style={TH_STYLE}>Account No.</th>
+                        <th scope="col" className={TH_CLASS} style={TH_STYLE}>O/S Balance</th>
+                        <th scope="col" className={TH_CLASS} style={TH_STYLE}>Requested By</th>
+                        <th scope="col" className={TH_CLASS} style={TH_STYLE}>Action</th>
                     </tr>
                 </thead>
                 <tbody className="bg-surface divide-y divide-border">
@@ -133,13 +144,24 @@ const PendingWithdrawalsView: React.FC<PendingWithdrawalsViewProps> = ({ cases, 
                     ))}
                 </tbody>
             </table>
-             {paginatedCases.length === 0 && <p className="text-center p-8 text-text-secondary">No cases are pending withdrawal.</p>}
+             {paginatedCases.length === 0 && (
+                <div className="flex flex-col items-center justify-center text-center p-12">
+                  <div className="inline-flex items-center justify-center w-14 h-14 rounded-full mb-3" style={{ background: 'rgba(16,185,129,0.1)', color: '#16A34A' }}>
+                    {ICONS.success('w-7 h-7')}
+                  </div>
+                  <h3 className="text-base font-bold" style={{ color: 'var(--color-text-primary)' }}>Nothing pending</h3>
+                  <p className="text-sm mt-1 max-w-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    There are no withdrawal requests waiting for confirmation. New requests appear here when an officer flags a case as WDS.
+                  </p>
+                </div>
+             )}
         </div>
 
         <div className="mt-4">
             <PaginationControls />
         </div>
       </Card>
+      </div>
     </div>
   );
 };

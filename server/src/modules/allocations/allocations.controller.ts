@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Body, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { AllocationsService } from './allocations.service';
 import { AllocateCasesDto } from './dto/allocate-cases.dto';
 import { PaginationDto } from '../../common/dto/pagination.dto';
@@ -9,6 +10,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/enums';
 
+@SkipThrottle()
 @ApiTags('Allocations')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)

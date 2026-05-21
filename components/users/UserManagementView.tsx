@@ -187,15 +187,35 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
     });
   }, [users, cases]);
 
-  const TH_CLASS = "px-4 py-3 text-left text-xs font-semibold text-text-secondary uppercase tracking-wider bg-surface-muted sticky top-0 z-10";
+  const TH_CLASS = "px-4 py-3 text-left text-[10px] font-black uppercase tracking-[0.15em] sticky top-0 z-10";
+  const TH_STYLE: React.CSSProperties = { background: '#0A1628', color: 'rgba(255,255,255,0.7)' };
   const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
 
   return (
-    <div className="p-6">
-       <div className="flex justify-between items-center mb-6 animate-fade-in-up">
-        <h1 className="text-3xl font-bold text-text-primary">User Management</h1>
+    <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
+      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
+        <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
+          <div>
+            <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>ADMIN</p>
+            <h1 className="text-4xl font-black text-white leading-none tracking-tight">User Management</h1>
+            <p className="text-[12px] text-white/60 mt-2">Add, deactivate, and configure officer targets and roles.</p>
+          </div>
+          <div className="flex items-center gap-5">
+            <div className="text-right">
+              <p className="text-[10px] uppercase tracking-wider text-white/50">Total Users</p>
+              <p className="text-2xl font-black text-white">{users.filter(u => u.id !== 'unassigned-user-id').length}</p>
+            </div>
+            <div className="w-px h-9 bg-white/15" />
+            <div className="text-right">
+              <p className="text-[10px] uppercase tracking-wider text-white/50">Active Officers</p>
+              <p className="text-2xl font-black" style={{ color: '#F28C28' }}>{users.filter(u => u.role === Role.OFFICER).length}</p>
+            </div>
+          </div>
+        </div>
       </div>
-      
+
+      <div className="p-4 md:p-6 flex-1">
+
       {canManageUsers && (
         <div className="animate-fade-in-up" style={{ animationDelay: '100ms' }}>
             <AddUserCard
@@ -218,14 +238,14 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
         <Card className="!p-0 flex flex-col flex-grow">
             <div className="overflow-auto flex-grow">
             <table className="min-w-full divide-y divide-border">
-                <thead className="bg-surface-muted">
-                <tr>
-                    <th scope="col" className={TH_CLASS}>User</th>
-                    <th scope="col" className={TH_CLASS}>Role</th>
-                    <th scope="col" className={TH_CLASS}>Active Cases</th>
-                    <th scope="col" className={TH_CLASS}>Monthly Paid (AED)</th>
-                    <th scope="col" className={TH_CLASS}>Monthly Target (AED)</th>
-                    {canManageUsers && <th scope="col" className={TH_CLASS}>Actions</th>}
+                <thead>
+                <tr style={{ background: '#0A1628' }}>
+                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>User</th>
+                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>Role</th>
+                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>Active Cases</th>
+                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>Monthly Paid (AED)</th>
+                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>Monthly Target (AED)</th>
+                    {canManageUsers && <th scope="col" className={TH_CLASS} style={TH_STYLE}>Actions</th>}
                 </tr>
                 </thead>
                 <tbody className="bg-surface divide-y divide-border">
@@ -279,6 +299,7 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
             </table>
             </div>
         </Card>
+      </div>
       </div>
     </div>
   );

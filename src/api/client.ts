@@ -54,6 +54,7 @@ class ApiClient {
 
     const headers: Record<string, string> = {
       ...(fetchOptions.headers as Record<string, string> || {}),
+      ...(import.meta.env.DEV ? { 'ngrok-skip-browser-warning': 'true' } : {}),
     };
 
     if (this.accessToken) {

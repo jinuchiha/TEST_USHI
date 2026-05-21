@@ -58,7 +58,7 @@ const FIELD_ALIASES: Record<string, string[]> = {
   wod: ['wod', 'write off date', 'writeoff'],
   address: ['address', 'street', 'location'],
   date: ['date', 'creation date', 'case date', 'received date'],
-  officer: ['officer', 'agent', 'assigned to', 'assigned officer', 'agent code', 'collector', 'rm', 'representative'],
+  officer: ['nc', 'officer', 'agent', 'assigned to', 'assigned officer', 'agent code', 'collector', 'rm', 'representative'],
 };
 
 // Extra bank-specific columns we'll preserve as JSONB metadata (not lost)
