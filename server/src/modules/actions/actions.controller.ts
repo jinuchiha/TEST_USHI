@@ -7,7 +7,7 @@ import { diskStorage } from 'multer';
 import { extname } from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
-import { ActionsService } from './actions.service';
+import { ActionsService, Actor } from './actions.service';
 import { CreateActionDto } from './dto/create-action.dto';
 import { LogPaymentDto } from './dto/log-payment.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -51,8 +51,9 @@ export class ActionsController {
   constructor(private actionsService: ActionsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List actions for a case' })
-  async findAll(@Param('caseId') caseId: string) {
+  @ApiOperation({ summary: 'List actions for a case (officers: own cases only)' })
+  async findAll(@Param('caseId') caseId: string, @CurrentUser() user: Actor) {
+    await this.actionsService.assertCaseAccess(caseId, user, 'read');
     const data = await this.actionsService.findByCaseId(caseId);
     return { data };
   }
@@ -63,18 +64,20 @@ export class ActionsController {
   async create(
     @Param('caseId') caseId: string,
     @Body() dto: CreateActionDto,
-    @CurrentUser('id') officerId: string,
+    @CurrentUser() user: Actor,
   ) {
+    await this.actionsService.assertCaseAccess(caseId, user, 'write');
     if (CALL_TYPES.includes(dto.type as typeof CALL_TYPES[number]) && !isWithinCallHours()) {
       throw new BadRequestException('Calls are restricted to 8AM-9PM UAE time');
     }
-    const data = await this.actionsService.createAction(caseId, dto, officerId);
+    const data = await this.actionsService.createAction(caseId, dto, user.id);
     return { data };
   }
 
+  // Finance verifies payments (PATCH /api/actions/:id/verify-payment); it does not log them.
   @Post('payment')
-  @Roles(Role.OFFICER, Role.MANAGER, Role.FINANCE)
-  @ApiOperation({ summary: 'Log a payment with optional file uploads' })
+  @Roles(Role.OFFICER, Role.MANAGER)
+  @ApiOperation({ summary: 'Log a payment with optional file uploads (balance changes only when Finance verifies)' })
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(
     FileFieldsInterceptor(
@@ -88,17 +91,19 @@ export class ActionsController {
   async logPayment(
     @Param('caseId') caseId: string,
     @Body() dto: LogPaymentDto,
-    @CurrentUser('id') officerId: string,
+    @CurrentUser() user: Actor,
     @UploadedFiles()
     files?: {
       receipt?: Express.Multer.File[];
       settlementLetter?: Express.Multer.File[];
     },
   ) {
+    // ponytail: multer has already written any upload to ./uploads when this rejects; the orphan file is harmless.
+    await this.actionsService.assertCaseAccess(caseId, user, 'write');
     const receiptPath = files?.receipt?.[0]?.filename || undefined;
     const settlementPath = files?.settlementLetter?.[0]?.filename || undefined;
     const data = await this.actionsService.logPayment(
-      caseId, dto, officerId, receiptPath, settlementPath,
+      caseId, dto, user, receiptPath, settlementPath,
     );
     return { data };
   }
@@ -113,12 +118,12 @@ export class ActionsVerifyController {
 
   @Patch(':id/verify-payment')
   @Roles(Role.FINANCE)
-  @ApiOperation({ summary: 'Finance verifies a payment' })
+  @ApiOperation({ summary: 'Finance verifies a payment; this is when loan.currentBalance is reduced' })
   async verifyPayment(
     @Param('id') id: string,
-    @CurrentUser('id') financeUserId: string,
+    @CurrentUser() user: Actor,
   ) {
-    const data = await this.actionsService.verifyPayment(id, financeUserId);
-    return { data };
+    const { action, loanBalance, alreadyVerified } = await this.actionsService.verifyPayment(id, user, { via: 'verify-endpoint' });
+    return { data: { action, loanBalance, alreadyVerified } };
   }
 }

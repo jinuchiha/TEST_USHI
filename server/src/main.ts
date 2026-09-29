@@ -1,3 +1,5 @@
+// Sentry must initialise before Nest/express/pg are loaded — keep this the first import.
+import './observability/instrument';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';

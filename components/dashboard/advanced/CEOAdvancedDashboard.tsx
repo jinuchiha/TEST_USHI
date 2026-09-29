@@ -4,6 +4,24 @@ import { apiClient } from '../../../src/api/client';
 import { EnrichedCase, User, Role, ActionType } from '../../../types';
 import { formatCurrency, convertToAED } from '../../../utils';
 import RecoveryScoreBadge from '../../ai/RecoveryScoreBadge';
+import { usePortfolioSummary } from '../../../hooks/usePortfolioSummary';
+import SummarySourceBadge from '../SummarySourceBadge';
+
+/**
+ * Fallback for "Closed This Month": a case counts when it is Closed now and its latest Status Update
+ * (the one that closed it) happened this calendar month — same rule as the server's closedInPeriod.
+ */
+export function countClosedThisMonth(cases: EnrichedCase[], now: Date = new Date()): number {
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1).getTime();
+  return cases.filter(c => {
+    if (c.crmStatus !== 'Closed') return false;
+    const lastUpdate = (c.history || [])
+      .filter(h => h.type === ActionType.STATUS_UPDATE)
+      .reduce((max, h) => Math.max(max, new Date(h.timestamp).getTime() || 0), 0);
+    return lastUpdate >= monthStart && lastUpdate < nextMonthStart;
+  }).length;
+}
 
 interface Props {
   allCases: EnrichedCase[];
@@ -45,16 +63,27 @@ const CEOAdvancedDashboard: React.FC<Props> = ({ allCases, coordinators, onSelec
   }, [useApi, coordinators, allCases]);
 
   const activeCases = allCases.filter(c => !['Closed', 'Withdrawn'].includes(c.crmStatus));
-  const totalExposure = activeCases.reduce((s, c) => s + (c.loan?.currentBalance || 0), 0);
   const ptpCases = activeCases.filter(c => c.crmStatus === 'PTP');
-  const closedThisMonth = allCases.filter(c => c.crmStatus === 'Closed').length;
+  const closedCases = allCases.filter(c => c.crmStatus === 'Closed').length;
 
-  // Recovery funnel
+  // Headline tiles come from the server's SQL aggregates (current month, reporting time zone). The values
+  // below are the in-browser fallback shown greyed while loading and marked "offline estimate" on error.
+  const summary = usePortfolioSummary();
+  const server = summary.data;
+  const kpiPending = !server && summary.isLoading;
+  const tileStyle = kpiPending ? { opacity: 0.55 } : undefined;
+  const fallbackExposure = activeCases.reduce((s, c) => s + convertToAED(c.loan?.currentBalance || 0, c.loan?.currency || 'AED'), 0);
+  const totalExposure = server?.outstanding.aed ?? fallbackExposure;
+  const activeCount = server?.cases.active ?? activeCases.length;
+  const ptpCount = server?.cases.ptp ?? ptpCases.length;
+  const closedThisMonth = server?.cases.closedInPeriod ?? countClosedThisMonth(allCases);
+
+  // Recovery funnel (whole portfolio, all-time)
   const funnel = [
     { stage: 'Total Cases', count: allCases.length, color: 'bg-blue-500' },
     { stage: 'Contacted', count: allCases.filter(c => c.contactStatus === 'Contact').length, color: 'bg-indigo-500' },
     { stage: 'PTP', count: ptpCases.length, color: 'bg-amber-500' },
-    { stage: 'Paid/Settled', count: closedThisMonth, color: 'bg-emerald-500' },
+    { stage: 'Paid/Settled', count: closedCases, color: 'bg-emerald-500' },
   ];
 
   // Risk distribution
@@ -69,23 +98,26 @@ const CEOAdvancedDashboard: React.FC<Props> = ({ allCases, coordinators, onSelec
 
   return (
     <div className="p-4 sm:p-6 space-y-6 animate-fade-in-up">
-      <h2 className="text-xl font-bold text-text-primary">CEO Command Center</h2>
+      <div className="flex items-center gap-2">
+        <h2 className="text-xl font-bold text-text-primary">CEO Command Center</h2>
+        <SummarySourceBadge isLoading={kpiPending} isEstimate={!server && !!summary.error} />
+      </div>
 
       {/* Row 1: KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <div className="panel p-4">
+        <div className="panel p-4" style={tileStyle} aria-busy={kpiPending || undefined}>
           <p className="text-[10px] uppercase text-text-tertiary font-semibold">Total Exposure</p>
           <p className="text-xl font-bold text-text-primary mt-1">{formatCurrency(totalExposure, 'AED')}</p>
         </div>
-        <div className="panel p-4">
+        <div className="panel p-4" style={tileStyle} aria-busy={kpiPending || undefined}>
           <p className="text-[10px] uppercase text-text-tertiary font-semibold">Active Cases</p>
-          <p className="text-xl font-bold text-primary mt-1">{activeCases.length}</p>
+          <p className="text-xl font-bold text-primary mt-1">{activeCount}</p>
         </div>
-        <div className="panel p-4">
+        <div className="panel p-4" style={tileStyle} aria-busy={kpiPending || undefined}>
           <p className="text-[10px] uppercase text-text-tertiary font-semibold">PTP Cases</p>
-          <p className="text-xl font-bold text-amber-600 mt-1">{ptpCases.length}</p>
+          <p className="text-xl font-bold text-amber-600 mt-1">{ptpCount}</p>
         </div>
-        <div className="panel p-4">
+        <div className="panel p-4" style={tileStyle} aria-busy={kpiPending || undefined}>
           <p className="text-[10px] uppercase text-text-tertiary font-semibold">Closed This Month</p>
           <p className="text-xl font-bold text-emerald-600 mt-1">{closedThisMonth}</p>
         </div>

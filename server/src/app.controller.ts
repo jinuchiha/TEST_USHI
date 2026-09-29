@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, UseGuards, ServiceUnavailableException } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -6,10 +6,11 @@ import { DataSource } from 'typeorm';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 // Health/readiness probes are polled by uptime monitors and the tunnel from a single IP;
-// throttling them would report the API as down under normal load. They are cheap and JWT-guarded.
+// throttling them would report the API as down under normal load.
+// /health and /ready are PUBLIC: Docker HEALTHCHECK, k8s probes and uptime monitors send no token.
+// They expose no business data. /health/hr reveals attendance counts, so it stays JWT-guarded.
 @SkipThrottle()
 @ApiTags('Health')
-@UseGuards(JwtAuthGuard)
 @Controller('api')
 export class AppController {
   constructor(@InjectDataSource() private dataSource: DataSource) {}
@@ -30,13 +31,8 @@ export class AppController {
       status: dbOk ? 'ok' : 'degraded',
       timestamp: new Date().toISOString(),
       uptime: process.uptime(),
-      version: process.env.npm_package_version || '1.0.0',
       services: {
         database: { status: dbOk ? 'connected' : 'disconnected', latencyMs: dbLatency },
-      },
-      memory: {
-        rss: Math.round(process.memoryUsage().rss / 1024 / 1024),
-        heap: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
       },
     };
   }
@@ -46,12 +42,13 @@ export class AppController {
   async ready() {
     const dbOk = this.dataSource.isInitialized;
     if (!dbOk) {
-      throw new Error('Database not ready');
+      throw new ServiceUnavailableException('Database not ready');
     }
     return { status: 'ready' };
   }
 
   @Get('health/hr')
+  @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'HR module health check' })
   async hrHealth() {
     const dbOk = this.dataSource.isInitialized;

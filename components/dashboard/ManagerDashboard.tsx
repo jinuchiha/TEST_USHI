@@ -7,6 +7,8 @@ import {
   BarChart, Bar, LineChart, Line, Legend, ReferenceLine, ComposedChart,
 } from 'recharts';
 import { ICONS } from '../../constants';
+import { usePortfolioSummary } from '../../hooks/usePortfolioSummary';
+import SummarySourceBadge from './SummarySourceBadge';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -83,9 +85,11 @@ interface KpiMiniProps {
   value: string | number;
   sub?: string;
   color?: string;
+  /** Server number still loading: show the client-side value greyed out. */
+  pending?: boolean;
 }
 
-const KpiMini: React.FC<KpiMiniProps> = ({ label, value, sub, color }) => {
+const KpiMini: React.FC<KpiMiniProps> = ({ label, value, sub, color, pending }) => {
   const hexColor = color === 'text-danger' ? '#EF4444'
     : color === 'text-accent' ? '#F28C28'
     : color === 'text-success' ? '#34D399'
@@ -103,8 +107,8 @@ const KpiMini: React.FC<KpiMiniProps> = ({ label, value, sub, color }) => {
     : color === 'text-blue-500' ? '#3B82F6'
     : 'var(--color-text-primary)';
   return (
-    <div className="rounded-xl p-3.5 flex flex-col justify-between min-w-0"
-      style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)' }}>
+    <div className="rounded-xl p-3.5 flex flex-col justify-between min-w-0" aria-busy={pending || undefined}
+      style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)', opacity: pending ? 0.55 : 1, transition: 'opacity 0.2s' }}>
       {/* Fix 9: use CSS variable for label color so it's legible in light mode */}
       <p className="text-[9px] font-black tracking-widest uppercase truncate" style={{ color: 'var(--color-text-tertiary)' }}>{label}</p>
       <p className="text-xl font-black mt-1.5 truncate" style={{ color: hexColor }}>{value}</p>
@@ -454,6 +458,32 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
   }, [allCases, coordinators, selectedMonth, casesByOfficer]);
 
   // -----------------------------------------------------------------------
+  // Headline KPIs: server SQL aggregates (correct at any portfolio size); the
+  // in-browser numbers above are the fallback while loading / when offline.
+  // -----------------------------------------------------------------------
+  const summaryFilters = useMemo(() => {
+    const [y, m] = selectedMonth.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return { from: `${selectedMonth}-01`, to: `${selectedMonth}-${String(lastDay).padStart(2, '0')}` };
+  }, [selectedMonth]);
+  const summary = usePortfolioSummary(summaryFilters);
+  const server = summary.data;
+  const kpiPending = !server && summary.isLoading;
+  const kpi = {
+    totalCases: server?.cases.total ?? computed.totalCases,
+    activeCases: server?.cases.active ?? computed.activeCases,
+    totalOutstandingAED: server?.outstanding.aed ?? computed.totalOutstandingAED,
+    monthlyCollectionAED: server?.collections.period.logged.aed ?? computed.monthlyCollectionAED,
+    monthlyVerifiedAED: server?.collections.period.verified.aed ?? null,
+    collectionRate: server?.rates.collectionRate ?? computed.collectionRate,
+    recoveryRate: server?.rates.recoveryRate ?? computed.recoveryRate,
+    contactRate: server?.rates.contactRate ?? computed.contactRate,
+    ptpConversion: server?.rates.ptpConversion ?? computed.ptpConversion,
+    closedThisMonth: server?.cases.closedInPeriod ?? computed.closedThisMonth,
+    pendingPtps: server?.ptp.pending.count ?? computed.pendingPtps,
+  };
+
+  // -----------------------------------------------------------------------
   // CSV Download
   // -----------------------------------------------------------------------
 
@@ -521,6 +551,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
             <div>
               <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>Operations</p>
               <h1 className="text-4xl font-black text-white leading-none tracking-tight">Command Center</h1>
+              <SummarySourceBadge isLoading={kpiPending} isEstimate={!server && !!summary.error} className="mt-1.5" />
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <button onClick={handleDownloadReport}
@@ -544,21 +575,22 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
 
           {/* ── KPI STRIP ROW 1 ── */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-2">
-            <KpiMini label="Total Cases" value={computed.totalCases.toLocaleString()} color="text-text-primary" />
-            <KpiMini label="Active Cases" value={computed.activeCases.toLocaleString()} color="text-primary" />
-            <KpiMini label="Total Outstanding" value={formatCurrency(computed.totalOutstandingAED, 'AED')} color="text-danger" />
-            <KpiMini label="Monthly Collection" value={formatCurrency(computed.monthlyCollectionAED, 'AED')} color="text-accent" />
-            <KpiMini label="Collection Rate" value={`${computed.collectionRate}%`} color="text-success" />
-            <KpiMini label="Recovery Rate" value={`${computed.recoveryRate}%`} color="text-warning" />
+            <KpiMini label="Total Cases" value={kpi.totalCases.toLocaleString()} color="text-text-primary" pending={kpiPending} />
+            <KpiMini label="Active Cases" value={kpi.activeCases.toLocaleString()} color="text-primary" pending={kpiPending} />
+            <KpiMini label="Total Outstanding" value={formatCurrency(kpi.totalOutstandingAED, 'AED')} color="text-danger" pending={kpiPending} />
+            <KpiMini label="Monthly Collection" value={formatCurrency(kpi.monthlyCollectionAED, 'AED')} color="text-accent" pending={kpiPending}
+              sub={kpi.monthlyVerifiedAED !== null ? `verified ${formatCurrency(kpi.monthlyVerifiedAED, 'AED')}` : undefined} />
+            <KpiMini label="Collection Rate" value={`${kpi.collectionRate}%`} color="text-success" pending={kpiPending} />
+            <KpiMini label="Recovery Rate" value={`${kpi.recoveryRate}%`} color="text-warning" pending={kpiPending} />
           </div>
           {/* ── KPI STRIP ROW 2 ── */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-4">
-            <KpiMini label="Contact Rate" value={`${computed.contactRate}%`} color="text-sky-400" />
-            <KpiMini label="PTP Conversion" value={`${computed.ptpConversion}%`} color="text-teal-400" />
-            <KpiMini label="Closed This Month" value={computed.closedThisMonth.toLocaleString()} color="text-green-400" />
+            <KpiMini label="Contact Rate" value={`${kpi.contactRate}%`} color="text-sky-400" pending={kpiPending} />
+            <KpiMini label="PTP Conversion" value={`${kpi.ptpConversion}%`} color="text-teal-400" pending={kpiPending} />
+            <KpiMini label="Closed This Month" value={kpi.closedThisMonth.toLocaleString()} color="text-green-400" pending={kpiPending} />
             <KpiMini label="Avg DPD" value={`${computed.avgDpd}d`} color="text-orange-400" />
             <KpiMini label="Officers Online" value={computed.officersOnline} sub={`of ${coordinators.length}`} color="text-emerald-400" />
-            <KpiMini label="Pending PTPs" value={computed.pendingPtps} color="text-violet-400" />
+            <KpiMini label="Pending PTPs" value={kpi.pendingPtps} color="text-violet-400" pending={kpiPending} />
           </div>
 
           {/* ── TABS (flush-bottom, same style as cases view) ── */}

@@ -34,6 +34,7 @@ import { CommunicationModule } from './modules/communication/communication.modul
 import { AccessLogModule } from './modules/access-log/access-log.module';
 import { TracingModule } from './modules/tracing/tracing.module';
 import { ComplianceModule } from './modules/compliance/compliance.module';
+import { ReconciliationModule } from './modules/reconciliation/reconciliation.module';
 import { AppController } from './app.controller';
 
 @Module({
@@ -100,6 +101,7 @@ import { AppController } from './app.controller';
     AccessLogModule,
     TracingModule,
     ComplianceModule,
+    ReconciliationModule,
   ],
   controllers: [AppController],
   providers: [

@@ -1,6 +1,8 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ReportsService } from './reports.service';
+import { PortfolioSummaryService } from './portfolio-summary.service';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -11,7 +13,29 @@ import { Role } from '../../common/enums';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('api/reports')
 export class ReportsController {
-  constructor(private reportsService: ReportsService) {}
+  constructor(
+    private reportsService: ReportsService,
+    private portfolioSummaryService: PortfolioSummaryService,
+  ) {}
+
+  /**
+   * Headline dashboard aggregates in one round trip, computed with SQL GROUP BY (no case rows loaded).
+   * OFFICER is always scoped to their own cases — officerId in the query is ignored for them.
+   * Rate limit: the global default throttle (THROTTLE_LIMIT/min/IP); results are cached for 60s.
+   */
+  @Get('portfolio-summary')
+  @Roles(Role.OFFICER, Role.MANAGER, Role.ADMIN, Role.CEO, Role.FINANCE)
+  @ApiOperation({ summary: 'Headline portfolio KPIs (role-scoped, per-currency + AED)' })
+  async portfolioSummary(
+    @CurrentUser() user: { id: string; role: string },
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('officerId') officerId?: string,
+    @Query('bank') bank?: string,
+  ) {
+    const data = await this.portfolioSummaryService.getSummary(user, { from, to, officerId, bank });
+    return { data };
+  }
 
   @Get('daily-summary')
   @Roles(Role.MANAGER, Role.ADMIN, Role.CEO)

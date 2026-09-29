@@ -6,6 +6,8 @@ import Card from '../shared/Card';
 import ImportCasesModal from '../cases/ImportCasesModal';
 import ConfirmationModal from '../shared/ConfirmationModal';
 import EmptyState from '../shared/EmptyState';
+import { usePortfolioSummary } from '../../hooks/usePortfolioSummary';
+import SummarySourceBadge from './SummarySourceBadge';
 
 interface OfficerDashboardProps {
   cases: EnrichedCase[];
@@ -633,7 +635,19 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
 
   const contactCount = useMemo(() => filteredCases.filter(c => c.contactStatus === 'Contact').length, [filteredCases]);
   const workCount = useMemo(() => filteredCases.filter(c => c.workStatus === 'Work').length, [filteredCases]);
-  const totalOsBalance = useMemo(() => filteredCases.reduce((sum, c) => sum + (c.loan?.currentBalance || 0), 0), [filteredCases]);
+  const totalOsBalance = useMemo(() => filteredCases.reduce((sum, c) => sum + convertToAED(c.loan?.currentBalance || 0, c.loan?.currency || 'AED'), 0), [filteredCases]);
+
+  // An officer's unfiltered worklist ("All Cases", no search/filters) takes its headline tiles from the
+  // server's SQL aggregates; any filtered view keeps counting the rows on screen.
+  const isUnfilteredOwnPortfolio = isOfficer && activeTab === 'all' && activeFilterCount === 0 && !debouncedSearchTerm && !filters?.crmStatus;
+  const summary = usePortfolioSummary({}, { enabled: isOfficer });
+  const serverTiles = isUnfilteredOwnPortfolio ? summary.data?.workable ?? null : null;
+  const tilesPending = isUnfilteredOwnPortfolio && !serverTiles && summary.isLoading;
+  const tilesEstimate = isUnfilteredOwnPortfolio && !serverTiles && !!summary.error;
+  const tileTotal = serverTiles?.cases ?? filteredCases.length;
+  const tileContact = serverTiles?.contacted ?? contactCount;
+  const tileWork = serverTiles?.worked ?? workCount;
+  const tileOs = serverTiles?.outstanding.aed ?? totalOsBalance;
 
   const getSortIndicator = (key: SortableKey) => {
     if (sortConfig?.key !== key) return <span className="ml-1 opacity-20">↕</span>;
@@ -704,13 +718,14 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
           </div>
 
           {/* ── KPI STAT CARDS ── */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+          <SummarySourceBadge isLoading={tilesPending} isEstimate={tilesEstimate} className="mb-1" />
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4" aria-busy={tilesPending || undefined} style={tilesPending ? { opacity: 0.55 } : undefined}>
             {/* Total Cases */}
             <div className="relative rounded-xl overflow-hidden" style={{ background: 'linear-gradient(135deg, rgba(27,42,74,0.9) 0%, rgba(13,31,60,0.9) 100%)', border: '1px solid rgba(255,255,255,0.12)' }}>
               <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #F28C28, #F5A855)' }} />
               <div className="p-4">
                 <div className="text-[9px] font-black tracking-[0.2em] uppercase mb-2" style={{ color: '#94A3B8' }}>Total Cases</div>
-                <div className="text-4xl font-black text-white leading-none tabular-nums">{filteredCases.length.toLocaleString()}</div>
+                <div className="text-4xl font-black text-white leading-none tabular-nums">{tileTotal.toLocaleString()}</div>
                 <div className="text-[9px] mt-1.5" style={{ color: '#94A3B8' }}>active portfolio</div>
               </div>
             </div>
@@ -719,12 +734,12 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
               <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #34D399, #10B981)' }} />
               <div className="p-4">
                 <div className="text-[9px] font-black tracking-[0.2em] uppercase mb-2" style={{ color: '#6EE7B7' }}>Contact</div>
-                <div className="text-4xl font-black leading-none tabular-nums" style={{ color: '#34D399' }}>{contactCount.toLocaleString()}</div>
+                <div className="text-4xl font-black leading-none tabular-nums" style={{ color: '#34D399' }}>{tileContact.toLocaleString()}</div>
                 <div className="flex items-center gap-1.5 mt-1.5">
                   <div className="flex-1 h-1 rounded-full" style={{ background: 'rgba(52,211,153,0.15)' }}>
-                    <div className="h-full rounded-full" style={{ background: '#34D399', width: `${filteredCases.length > 0 ? Math.round(contactCount / filteredCases.length * 100) : 0}%`, transition: 'width 0.6s ease' }} />
+                    <div className="h-full rounded-full" style={{ background: '#34D399', width: `${tileTotal > 0 ? Math.round(tileContact / tileTotal * 100) : 0}%`, transition: 'width 0.6s ease' }} />
                   </div>
-                  <span className="text-[9px] font-bold" style={{ color: 'rgba(52,211,153,0.7)' }}>{filteredCases.length > 0 ? Math.round(contactCount / filteredCases.length * 100) : 0}%</span>
+                  <span className="text-[9px] font-bold" style={{ color: 'rgba(52,211,153,0.7)' }}>{tileTotal > 0 ? Math.round(tileContact / tileTotal * 100) : 0}%</span>
                 </div>
               </div>
             </div>
@@ -733,12 +748,12 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
               <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #60A5FA, #3B82F6)' }} />
               <div className="p-4">
                 <div className="text-[9px] font-black tracking-[0.2em] uppercase mb-2" style={{ color: '#93C5FD' }}>Work</div>
-                <div className="text-4xl font-black leading-none tabular-nums" style={{ color: '#60A5FA' }}>{workCount.toLocaleString()}</div>
+                <div className="text-4xl font-black leading-none tabular-nums" style={{ color: '#60A5FA' }}>{tileWork.toLocaleString()}</div>
                 <div className="flex items-center gap-1.5 mt-1.5">
                   <div className="flex-1 h-1 rounded-full" style={{ background: 'rgba(96,165,250,0.15)' }}>
-                    <div className="h-full rounded-full" style={{ background: '#60A5FA', width: `${filteredCases.length > 0 ? Math.round(workCount / filteredCases.length * 100) : 0}%`, transition: 'width 0.6s ease' }} />
+                    <div className="h-full rounded-full" style={{ background: '#60A5FA', width: `${tileTotal > 0 ? Math.round(tileWork / tileTotal * 100) : 0}%`, transition: 'width 0.6s ease' }} />
                   </div>
-                  <span className="text-[9px] font-bold" style={{ color: 'rgba(96,165,250,0.7)' }}>{filteredCases.length > 0 ? Math.round(workCount / filteredCases.length * 100) : 0}%</span>
+                  <span className="text-[9px] font-bold" style={{ color: 'rgba(96,165,250,0.7)' }}>{tileTotal > 0 ? Math.round(tileWork / tileTotal * 100) : 0}%</span>
                 </div>
               </div>
             </div>
@@ -747,7 +762,7 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
               <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #FBBF24, #F59E0B)' }} />
               <div className="p-4">
                 <div className="text-[9px] font-black tracking-[0.2em] uppercase mb-2" style={{ color: '#FCD34D' }}>Total O/S</div>
-                <div className="text-xl font-black leading-tight tabular-nums" style={{ color: '#FBBF24' }}>{formatCurrency(totalOsBalance, 'AED')}</div>
+                <div className="text-xl font-black leading-tight tabular-nums" style={{ color: '#FBBF24' }}>{formatCurrency(tileOs, 'AED')}</div>
                 <div className="text-[9px] mt-1.5" style={{ color: '#FCD34D' }}>outstanding balance</div>
               </div>
             </div>

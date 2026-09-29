@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ComplianceService } from '../../modules/compliance/compliance.service';
+import { captureServerError } from '../../observability/sentry';
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -57,6 +58,12 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     }
 
     this.recordDenied(request, status, typeof message === 'string' ? message : JSON.stringify(message));
+
+    // Only unexpected failures go to Sentry — 4xx are client errors, not incidents.
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      const user = (request as Request & { user?: { id?: string; role?: string } }).user;
+      captureServerError(exception, { userId: user?.id ?? null, role: user?.role ?? null, method: request.method, path: request.path });
+    }
 
     response.status(status).json({
       statusCode: status,

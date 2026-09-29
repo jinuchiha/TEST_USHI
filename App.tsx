@@ -85,6 +85,7 @@ const OfficerXP = lazy(() => import('./components/officer-xp/OfficerXP'));
 const FamilyNetwork = lazy(() => import('./components/family-network/FamilyNetwork'));
 const CrystalBall = lazy(() => import('./components/crystal-ball/CrystalBall'));
 const ImportCenter = lazy(() => import('./components/import/ImportCenter'));
+const ReconciliationView = lazy(() => import('./components/payments/ReconciliationView'));
 const ComplianceTrailView = lazy(() => import('./components/admin/ComplianceTrailView'));
 const DailyFocus = lazy(() => import('./components/daily-focus/DailyFocus'));
 
@@ -707,7 +708,13 @@ const App: React.FC = () => {
 
         const initialStatuses = modalState.initialStatuses;
         const userId = currentUser.id;
-        let loanIdForUpdate: string | undefined;
+        const tempActionId = `action-${Date.now()}`;
+        const snapshot = cases.find(c => c.id === caseId);
+        if (!snapshot) return;
+        if (!loanMap.get(snapshot.loanId)) {
+            showToast('Loan not found for this case — cannot log payment.', 'error');
+            return;
+        }
 
         setCases(prevCases => {
             const newCases = [...prevCases];
@@ -716,13 +723,10 @@ const App: React.FC = () => {
 
             const oldCase = newCases[caseIndex];
             const oldLoan = loanMap.get(oldCase.loanId);
-            if (!oldLoan) {
-                showToast('Loan not found for this case — cannot log payment.', 'error');
-                return prevCases;
-            }
+            if (!oldLoan) return prevCases;
 
             const newAction: Action = {
-                id: `action-${Date.now()}`,
+                id: tempActionId,
                 caseId: caseId,
                 type: ActionType.PAYMENT_RECEIVED,
                 timestamp: new Date().toISOString(),
@@ -758,18 +762,25 @@ const App: React.FC = () => {
             };
 
             newCases[caseIndex] = updatedCase;
-            loanIdForUpdate = oldCase.loanId;
             return newCases;
         });
 
-        if (loanIdForUpdate !== undefined) {
-            const loanId = loanIdForUpdate;
-            setLoans(prevLoans => prevLoans.map(l =>
-                l.id === loanId
-                    ? { ...l, currentBalance: l.currentBalance - data.amountPaid }
-                    : l
-            ));
-        }
+        // The loan balance is NOT reduced here: it only changes when Finance verifies the payment
+        // against the bank (verify endpoint / Payment Reconciliation), which returns the new balance.
+        actionsApi.logPaymentFrom(caseId, data)
+            .then(res => {
+                const serverId = res?.data?.id;
+                if (serverId) {
+                    setCases(prev => prev.map(c => c.id !== caseId ? c : {
+                        ...c,
+                        history: c.history.map(h => (h.id === tempActionId ? { ...h, id: serverId } : h)),
+                    }));
+                }
+                showToast('Payment logged — balance updates after Finance verifies', 'info');
+            })
+            .catch(reportFailure('Logging the payment', () => {
+                setCases(prev => prev.map(c => (c.id === caseId ? snapshot : c)));
+            }));
 
         handleCloseWorkflowModals();
     };
@@ -778,9 +789,18 @@ const App: React.FC = () => {
         if (!currentUser || currentUser.role !== Role.FINANCE) return;
 
         const snapshot = cases.find(c => c.id === caseId);
-        actionsApi.verifyPayment(actionId).catch(reportFailure('Payment verification', () => {
-            if (snapshot) setCases(prev => prev.map(c => (c.id === caseId ? snapshot : c)));
-        }));
+        actionsApi.verifyPayment(actionId)
+            .then(res => {
+                // Verification is when the balance moves; take the server's figure (clamped at 0, never double-counted).
+                const loanBalance = res?.data?.loanBalance;
+                const loanId = snapshot?.loanId;
+                if (loanId && typeof loanBalance === 'number' && Number.isFinite(loanBalance)) {
+                    setLoans(prev => prev.map(l => (l.id === loanId ? { ...l, currentBalance: loanBalance } : l)));
+                }
+            })
+            .catch(reportFailure('Payment verification', () => {
+                if (snapshot) setCases(prev => prev.map(c => (c.id === caseId ? snapshot : c)));
+            }));
 
         setCases(prevCases => {
             const newCases = [...prevCases];
@@ -1276,6 +1296,7 @@ const App: React.FC = () => {
       case 'family-network': return <FamilyNetwork cases={enrichedCases} currentUser={currentUser!} onSelectCase={handleSelectCase} />;
       case 'crystal-ball': return <CrystalBall cases={enrichedCases} currentUser={currentUser!} onSelectCase={handleSelectCase} />;
       case 'import-center': return <ImportCenter users={users} currentUser={currentUser!} onImported={() => setDataRefreshKey(k => k + 1)} />;
+      case 'payment-reconciliation': return <ReconciliationView currentUser={currentUser!} onBalancesChanged={() => setDataRefreshKey(k => k + 1)} />;
       case 'compliance-trail': return <ComplianceTrailView users={users} onSelectCase={handleSelectCase} />;
       case 'daily-focus': return <DailyFocus cases={enrichedCases} currentUser={currentUser!} onSelectCase={handleSelectCase} />;
 

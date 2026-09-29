@@ -27,3 +27,6 @@ export type { AccessLogFilters } from './access-log.api';
 export type { RecoveryScore, AllocationSuggestion, FraudAssessment, PortfolioInsights } from './ai.api';
 export { complianceApi } from './compliance.api';
 export type { ComplianceEvent, ComplianceFilters, ComplianceOutcome, CompliancePage, ChainVerification, ChainHead } from './compliance.api';
+export { reconciliationApi } from './reconciliation.api';
+export type { BankStatement, StatementDetail, StatementLine, StatementSummary, LineCandidate, LineStatus, MissingPayment, ConfirmAutoResult } from './reconciliation.api';
+export type { LogPaymentInput, VerifyPaymentResponse } from './actions.api';

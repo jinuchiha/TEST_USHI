@@ -385,6 +385,7 @@ export const SIDEBAR_NAV_ITEMS: NavItem[] = [
     // ═══ FINANCE/ACCOUNTANT: Payments focused ═══
     { label: 'Dashboard', view: 'dashboard-accountant', icon: ICONS.dashboard, roles: [Role.FINANCE] },
     { label: 'Paid Cases', view: 'payments', icon: ICONS.payment, roles: [Role.FINANCE] },
+    { label: 'Payment Reconciliation', view: 'payment-reconciliation', icon: ICONS.payment, roles: [Role.FINANCE, Role.ADMIN, Role.MANAGER, Role.CEO] },
     { label: 'Commission Verify', view: 'commission', icon: ICONS.recovered, roles: [Role.FINANCE] },
     { label: 'All Cases', view: 'cases', icon: ICONS.case, roles: [Role.FINANCE] },
     { label: 'Search Cases', view: 'search', icon: ICONS.search, roles: [Role.FINANCE] },
