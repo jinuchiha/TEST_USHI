@@ -182,7 +182,8 @@ class ApiClient {
     }
   }
 
-  private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  /** Authenticated fetch with one silent refresh on 401; throws ApiError for non-2xx. */
+  private async fetchAuthed(path: string, options: RequestOptions = {}): Promise<Response> {
     const { params, timeoutMs: timeoutOverride, ...fetchOptions } = options;
     const url = this.buildUrl(path, params);
     const timeoutMs = timeoutOverride ?? (fetchOptions.body instanceof FormData ? 120_000 : 30_000);
@@ -205,9 +206,24 @@ class ApiClient {
       const error = await response.json().catch(() => ({ message: response.statusText }));
       throw new ApiError(response.status, error.message || response.statusText, error);
     }
+    return response;
+  }
 
+  private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const response = await this.fetchAuthed(path, options);
     if (response.status === 204) return {} as T;
     return response.json();
+  }
+
+  /**
+   * GET a file (CSV export etc.) as a Blob. Uses the in-memory Bearer token like every other call,
+   * so no token ever goes into a URL. filename comes from Content-Disposition when the server sends it.
+   */
+  async download(path: string, params?: Record<string, string | number | undefined>): Promise<{ blob: Blob; filename: string | null }> {
+    const response = await this.fetchAuthed(path, { method: 'GET', params, timeoutMs: 120_000 });
+    const disposition = response.headers.get('Content-Disposition') ?? '';
+    const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? null;
+    return { blob: await response.blob(), filename };
   }
 
   get<T>(path: string, params?: Record<string, string | number | undefined>): Promise<T> {

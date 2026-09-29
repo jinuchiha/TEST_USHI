@@ -2,27 +2,18 @@ import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
 import { ICONS } from '../../constants';
 import { formatCurrency } from '../../utils';
-import { validatePakistanPhone } from '../pakistan-tracing/pakistanHelpers';
+import { communicationApi } from '../../src/api';
+import type { BulkSendResult } from '../../src/api/communication.api';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type Channel = 'sms' | 'whatsapp' | 'email';
 type Tone = 'reminder' | 'firm' | 'final' | 'settlement';
 
-interface CampaignRun {
-  id: string;
-  date: string;
-  channel: Channel;
-  tone: Tone;
-  templateName: string;
-  recipientCount: number;
-  caseIds: string[];
-  sentBy: string;
-  status: 'draft' | 'sent' | 'partial';
-}
-
-const STORAGE_KEY = 'rv_bulk_campaigns';
-const load = (): CampaignRun[] => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; } };
-const save = (d: CampaignRun[]) => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(d)); } catch {} };
+/** Server bulk endpoint limit (POST /api/communication/send/bulk). */
+const MAX_BULK = 200;
+const BULK_ROLES = new Set<string>([Role.MANAGER, Role.ADMIN, Role.CEO]);
+/** Placeholders the server fills from each case. Anything else would be blocked as unfilled. */
+const SERVER_VARS = new Set(['debtorName', 'accountNumber', 'balance', 'currency', 'bank', 'officerName']);
 
 // ── Templates ────────────────────────────────────────────────────────────────
 interface Template {
@@ -30,7 +21,6 @@ interface Template {
   channel: Channel;
   tone: Tone;
   body: string;
-  vars: string[];
   language: 'English' | 'Urdu' | 'Mixed';
 }
 
@@ -38,72 +28,88 @@ const TEMPLATES: Template[] = [
   {
     name: 'Soft Reminder (English)',
     channel: 'sms', tone: 'reminder', language: 'English',
-    body: 'Dear {{name}}, your {{bank}} A/C {{accNo}} has outstanding {{amount}}. Please contact us at {{phone}} to discuss. - RecoVantage',
-    vars: ['name', 'bank', 'accNo', 'amount', 'phone'],
+    body: 'Dear {{debtorName}}, your {{bank}} A/C {{accountNumber}} has outstanding {{currency}} {{balance}}. Please contact {{officerName}} at RecoVantage to discuss.',
   },
   {
     name: 'Soft Reminder (Urdu/English mix)',
     channel: 'sms', tone: 'reminder', language: 'Mixed',
-    body: 'Mohtaram {{name}} sahab, aap ka {{bank}} A/C par {{amount}} due hai. Please contact karein {{phone}} par. Shukria.',
-    vars: ['name', 'bank', 'amount', 'phone'],
+    body: 'Mohtaram {{debtorName}} sahab, aap ka {{bank}} A/C par {{currency}} {{balance}} due hai. Please {{officerName}} (RecoVantage) se rabta karein. Shukria.',
   },
   {
     name: 'Firm Reminder',
     channel: 'sms', tone: 'firm', language: 'English',
-    body: '{{name}}: A/C {{accNo}} ({{bank}}) — {{amount}} pending. Failure to respond within 3 days will result in escalation. Call {{phone}}.',
-    vars: ['name', 'accNo', 'bank', 'amount', 'phone'],
+    body: '{{debtorName}}: A/C {{accountNumber}} ({{bank}}) — {{currency}} {{balance}} pending. Failure to respond within 3 days will result in escalation. Contact {{officerName}}, RecoVantage.',
   },
   {
     name: 'Final Demand',
     channel: 'sms', tone: 'final', language: 'English',
-    body: 'FINAL NOTICE: {{name}} - {{bank}} A/C {{accNo}} - {{amount}} outstanding. Legal action will be initiated if not settled in 7 days. Call {{phone}} immediately.',
-    vars: ['name', 'bank', 'accNo', 'amount', 'phone'],
+    body: 'FINAL NOTICE: {{debtorName}} - {{bank}} A/C {{accountNumber}} - {{currency}} {{balance}} outstanding. Legal action will be initiated if not settled in 7 days. Contact {{officerName}}, RecoVantage, immediately.',
   },
   {
     name: 'Settlement Offer',
     channel: 'sms', tone: 'settlement', language: 'English',
-    body: '{{name}}: One-time settlement available for {{bank}} A/C {{accNo}}. Pay {{settlementAmount}} to close (saves you {{savings}}). Valid 7 days. Call {{phone}}.',
-    vars: ['name', 'bank', 'accNo', 'settlementAmount', 'savings', 'phone'],
+    body: '{{debtorName}}: One-time settlement available for {{bank}} A/C {{accountNumber}}. Pay {{settlementAmount}} to close (saves you {{savings}}). Valid 7 days. Contact {{officerName}}.',
   },
   {
     name: 'WhatsApp - Friendly',
     channel: 'whatsapp', tone: 'reminder', language: 'Mixed',
-    body: 'Assalam-u-alaikum {{name}} 👋\n\nAap ke {{bank}} account ke baare mein baat karni thi.\nOutstanding: *{{amount}}*\n\nKya aap aaj 5-10 minute baat kar sakte hain? Reply karein ya call karein {{phone}} par.\n\nShukria 🙏',
-    vars: ['name', 'bank', 'amount', 'phone'],
+    body: 'Assalam-u-alaikum {{debtorName}} 👋\n\nAap ke {{bank}} account ke baare mein baat karni thi.\nOutstanding: *{{currency}} {{balance}}*\n\nKya aap aaj 5-10 minute baat kar sakte hain? Is message ka reply karein.\n\n{{officerName}}, RecoVantage 🙏',
   },
   {
     name: 'WhatsApp - Settlement',
     channel: 'whatsapp', tone: 'settlement', language: 'Mixed',
-    body: '🎯 *Settlement Opportunity*\n\nHello {{name}},\n{{bank}} ne aap ko ek special offer di hai:\n\n• Original: ~{{amount}}~\n• Settle for: *{{settlementAmount}}*\n• Saving: {{savings}}\n• Valid till: {{deadline}}\n\nCall hum se aaj: {{phone}}\n\n_RecoVantage Recovery Team_',
-    vars: ['name', 'bank', 'amount', 'settlementAmount', 'savings', 'deadline', 'phone'],
+    body: '🎯 *Settlement Opportunity*\n\nHello {{debtorName}},\n{{bank}} ne aap ko ek special offer di hai:\n\n• Original: ~{{currency}} {{balance}}~\n• Settle for: *{{settlementAmount}}*\n• Saving: {{savings}}\n• Valid till: {{deadline}}\n\n_{{officerName}}, RecoVantage Recovery Team_',
   },
   {
     name: 'Email - Formal Reminder',
     channel: 'email', tone: 'firm', language: 'English',
-    body: 'Subject: Outstanding Liability — {{bank}} Account {{accNo}}\n\nDear {{name}},\n\nThis is to remind you that your {{bank}} account {{accNo}} has an outstanding balance of {{amount}}.\n\nPlease contact our recovery department at {{phone}} or reply to this email within 5 business days to arrange settlement.\n\nFailure to respond may result in:\n- Legal escalation\n- Bureau reporting\n- Travel ban (for Gulf-issued accounts)\n\nRegards,\nRecoVantage Recovery Department',
-    vars: ['name', 'bank', 'accNo', 'amount', 'phone'],
+    body: 'Subject: Outstanding Liability — {{bank}} Account {{accountNumber}}\n\nDear {{debtorName}},\n\nThis is to remind you that your {{bank}} account {{accountNumber}} has an outstanding balance of {{currency}} {{balance}}.\n\nPlease reply to this email within 5 business days to arrange settlement.\n\nRegards,\n{{officerName}}\nRecoVantage Recovery Department',
   },
 ];
 
-// ── Render helper ────────────────────────────────────────────────────────────
-function renderTemplate(t: Template, c: EnrichedCase, extraVars: Record<string, string> = {}): string {
+const placeholders = (body: string) => Array.from(body.matchAll(/{{(\w+)}}/g), m => m[1]);
+/** Settlement templates need per-case amounts the server does not compute, so they are preview-only in bulk. */
+const isBulkReady = (t: Template) => placeholders(t.body).every(v => SERVER_VARS.has(v));
+
+// ── Render helper (preview only; the server renders the real text per case) ─
+function renderTemplate(t: Template, c: EnrichedCase, officerName: string): string {
   const vars: Record<string, string> = {
-    name: c.debtor.name,
+    debtorName: c.debtor.name,
     bank: c.loan.bank,
-    accNo: c.loan.accountNumber,
-    amount: formatCurrency(c.loan.currentBalance, c.loan.currency),
-    phone: '+92-XXX-XXXXXXX', // recovery agency phone
+    accountNumber: c.loan.accountNumber,
+    currency: c.loan.currency,
+    balance: new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(c.loan.currentBalance),
+    officerName: c.officer?.name || officerName,
     settlementAmount: formatCurrency(Math.round(c.loan.currentBalance * 0.6), c.loan.currency),
     savings: formatCurrency(Math.round(c.loan.currentBalance * 0.4), c.loan.currency),
     deadline: new Date(Date.now() + 7 * 86400000).toLocaleDateString(),
-    ...extraVars,
   };
-  let out = t.body;
-  for (const [k, v] of Object.entries(vars)) {
-    out = out.replace(new RegExp(`{{${k}}}`, 'g'), v);
-  }
-  return out;
+  return Object.entries(vars).reduce((out, [k, v]) => out.split(`{{${k}}}`).join(v), t.body);
 }
+
+/** Has a contact for the channel; the server validates the number and every compliance rule. */
+const reachable = (c: EnrichedCase, channel: Channel) => channel === 'email'
+  ? (c.debtor.emails || []).length > 0
+  : (c.debtor.phones || []).length > 0;
+
+interface RunResult {
+  channel: Channel;
+  templateName: string;
+  results: BulkSendResult[];
+  error: string | null;
+}
+
+const RESULT_STYLE: Record<BulkSendResult['status'], string> = {
+  sent: 'bg-emerald-100 text-emerald-700',
+  blocked: 'bg-amber-100 text-amber-700',
+  failed: 'bg-red-100 text-red-700',
+};
+
+const errorText = (err: unknown) => {
+  const status = (err as { status?: number })?.status;
+  const message = err instanceof Error ? err.message : 'Request failed';
+  return status === 503 ? `${message}. Nothing was sent — ask an admin to configure the provider.` : message;
+};
 
 // ── Component ────────────────────────────────────────────────────────────────
 interface BulkCommsProps {
@@ -112,7 +118,6 @@ interface BulkCommsProps {
 }
 
 const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
-  const [campaigns, setCampaigns] = useState<CampaignRun[]>(load);
   const [channel, setChannel] = useState<Channel>('sms');
   const [selectedTemplateName, setSelectedTemplateName] = useState(TEMPLATES[0].name);
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -120,6 +125,10 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
   const [filterDpdMin, setFilterDpdMin] = useState<number>(0);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [previewCaseId, setPreviewCaseId] = useState<string>('');
+  const [isSending, setIsSending] = useState(false);
+  const [lastRun, setLastRun] = useState<RunResult | null>(null);
+
+  const canBulkSend = BULK_ROLES.has(currentUser.role);
 
   const myCases = useMemo(() => {
     return currentUser.role === Role.OFFICER
@@ -131,6 +140,7 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
 
   const channelTemplates = TEMPLATES.filter(t => t.channel === channel);
   const selectedTemplate = TEMPLATES.find(t => t.name === selectedTemplateName) || channelTemplates[0];
+  const templateReady = selectedTemplate ? isBulkReady(selectedTemplate) : false;
 
   const filtered = useMemo(() => {
     return myCases.filter(c => {
@@ -155,51 +165,64 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
   const clearSelection = () => setSelectedIds(new Set());
 
   const previewCase = cases.find(c => c.id === previewCaseId) || filtered[0];
+  const caseById = useMemo(() => new Map(cases.map(c => [c.id, c])), [cases]);
 
-  const handleSend = () => {
-    if (selectedIds.size === 0 || !selectedTemplate) return;
-    if (!confirm(`Send "${selectedTemplate.name}" via ${channel.toUpperCase()} to ${selectedIds.size} recipients?`)) return;
+  const isReachable = (c: EnrichedCase) => reachable(c, channel);
 
-    const newRun: CampaignRun = {
-      id: `camp-${Date.now()}`,
-      date: new Date().toISOString(),
-      channel,
-      tone: selectedTemplate.tone,
-      templateName: selectedTemplate.name,
-      recipientCount: selectedIds.size,
-      caseIds: Array.from(selectedIds),
-      sentBy: currentUser.name,
-      status: 'sent', // backend wala actual send karega; local mein bas log
-    };
-    const updated = [newRun, ...campaigns];
-    setCampaigns(updated);
-    save(updated);
-    setSelectedIds(new Set());
-    alert(`Campaign queued. ${selectedIds.size} messages will be dispatched via backend.\n\nNote: Connect backend communication module to actually send. Currently logged locally.`);
+  const eligibleIds = useMemo(
+    () => Array.from(selectedIds).filter(id => { const c = caseById.get(id); return c ? reachable(c, channel) : false; }),
+    [selectedIds, caseById, channel],
+  );
+
+  const stats = useMemo(() => ({
+    filtered: filtered.length,
+    selected: selectedIds.size,
+    withPhone: filtered.filter(c => (c.debtor.phones || []).length > 0).length,
+    withEmail: filtered.filter(c => (c.debtor.emails || []).length > 0).length,
+  }), [filtered, selectedIds]);
+
+  const sendEmails = async (): Promise<RunResult> => {
+    const results: BulkSendResult[] = [];
+    for (const id of eligibleIds) {
+      const c = caseById.get(id)!;
+      try {
+        const text = renderTemplate(selectedTemplate, c, currentUser.name);
+        await communicationApi.sendEmail({ to: c.debtor.emails[0], subject: text.split('\n')[0].replace(/^Subject:\s*/, ''), body: text, caseId: id });
+        results.push({ caseId: id, status: 'sent' });
+      } catch (err) {
+        // 503 = no email provider: stop instead of repeating the same refusal for every case.
+        if ((err as { status?: number })?.status === 503) return { channel, templateName: selectedTemplate.name, results, error: errorText(err) };
+        results.push({ caseId: id, status: 'failed', reason: err instanceof Error ? err.message : 'Failed' });
+      }
+    }
+    return { channel, templateName: selectedTemplate.name, results, error: null };
   };
 
-  const stats = useMemo(() => {
-    const validPhones = filtered.filter(c => (c.debtor.phones || []).some(p => validatePakistanPhone(p).valid)).length;
-    const validEmails = filtered.filter(c => (c.debtor.emails || []).length > 0).length;
-    const totalSent = campaigns.reduce((s, c) => s + c.recipientCount, 0);
-    return {
-      filtered: filtered.length,
-      selected: selectedIds.size,
-      validPhones,
-      validEmails,
-      totalCampaigns: campaigns.length,
-      totalSent,
-    };
-  }, [filtered, selectedIds, campaigns]);
+  const handleSend = async () => {
+    if (eligibleIds.length === 0 || !selectedTemplate || !canBulkSend) return;
+    if (!confirm(`Send "${selectedTemplate.name}" via ${channel.toUpperCase()} to ${eligibleIds.length} recipients?\n\nContact hours, the daily limit and Do-Not-Contact are checked per case; blocked cases are reported.`)) return;
+    setIsSending(true);
+    setLastRun(null);
+    try {
+      if (channel === 'email') {
+        setLastRun(await sendEmails());
+      } else {
+        const res = await communicationApi.sendBulk({ channel, caseIds: eligibleIds, message: selectedTemplate.body });
+        setLastRun({ channel, templateName: selectedTemplate.name, results: res.data ?? [], error: null });
+      }
+      setSelectedIds(new Set());
+    } catch (err) {
+      setLastRun({ channel, templateName: selectedTemplate.name, results: [], error: errorText(err) });
+    } finally {
+      setIsSending(false);
+    }
+  };
 
-  const eligibleSelected = useMemo(() => {
-    return Array.from(selectedIds).filter(id => {
-      const c = cases.find(x => x.id === id);
-      if (!c) return false;
-      if (channel === 'email') return (c.debtor.emails || []).length > 0;
-      return (c.debtor.phones || []).some(p => validatePakistanPhone(p).valid);
-    }).length;
-  }, [selectedIds, cases, channel]);
+  const tooMany = eligibleIds.length > MAX_BULK;
+  const sendDisabled = isSending || !canBulkSend || eligibleIds.length === 0 || tooMany || (channel !== 'email' && !templateReady);
+  const counts = lastRun
+    ? { sent: lastRun.results.filter(r => r.status === 'sent').length, blocked: lastRun.results.filter(r => r.status === 'blocked').length, failed: lastRun.results.filter(r => r.status === 'failed').length }
+    : null;
 
   return (
     <div className="space-y-6 animate-page-enter">
@@ -209,19 +232,24 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
             {ICONS.email('w-7 h-7')}
             Bulk Communication Center
           </h1>
-          <p className="text-sm text-text-secondary mt-1">Mass send SMS / WhatsApp / Email with templates</p>
+          <p className="text-sm text-text-secondary mt-1">Mass send SMS / WhatsApp with templates — every message is compliance-checked and logged</p>
         </div>
       </div>
 
+      {!canBulkSend && (
+        <p role="note" className="panel p-3 text-xs text-text-secondary">
+          Bulk sending is limited to managers. Send individual messages from a case&apos;s Messages tab.
+        </p>
+      )}
+
       {/* KPI strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3">
         {[
           { label: 'Filtered', value: stats.filtered, color: 'text-text-primary' },
           { label: 'Selected', value: stats.selected, color: 'text-blue-600' },
-          { label: 'Eligible (this channel)', value: eligibleSelected, color: 'text-emerald-600' },
-          { label: 'Valid PK Phones', value: stats.validPhones, color: 'text-emerald-600' },
-          { label: 'Valid Emails', value: stats.validEmails, color: 'text-emerald-600' },
-          { label: 'Past Campaigns', value: stats.totalCampaigns, color: 'text-text-primary' },
+          { label: 'Eligible (this channel)', value: eligibleIds.length, color: 'text-emerald-600' },
+          { label: 'With phone', value: stats.withPhone, color: 'text-emerald-600' },
+          { label: 'With email', value: stats.withEmail, color: 'text-emerald-600' },
         ].map(k => (
           <div key={k.label} className="panel p-3">
             <p className="text-[10px] text-text-secondary">{k.label}</p>
@@ -260,6 +288,7 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
                     {t.tone}
                   </span>
                   <span className="text-[9px] text-text-tertiary">{t.language}</span>
+                  {t.channel !== 'email' && !isBulkReady(t) && <span className="text-[9px] text-amber-700">preview only — per-case amounts</span>}
                 </div>
               </button>
             ))}
@@ -275,10 +304,15 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
           </div>
           {selectedTemplate && previewCase ? (
             <div className="p-3 rounded-lg bg-[var(--color-bg-tertiary)] text-xs whitespace-pre-line max-h-[200px] overflow-y-auto">
-              {renderTemplate(selectedTemplate, previewCase)}
+              {renderTemplate(selectedTemplate, previewCase, currentUser.name)}
             </div>
           ) : (
             <p className="text-xs text-text-tertiary">No preview available.</p>
+          )}
+          {selectedTemplate && channel !== 'email' && !templateReady && (
+            <p className="text-[11px] text-amber-700">
+              This template needs per-case settlement amounts, which bulk send cannot fill. Send it from the case page instead.
+            </p>
           )}
         </div>
       </div>
@@ -334,72 +368,79 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
               </tr>
             </thead>
             <tbody>
-              {filtered.slice(0, 200).map(c => {
-                const phoneOk = (c.debtor.phones || []).some(p => validatePakistanPhone(p).valid);
-                const emailOk = (c.debtor.emails || []).length > 0;
-                const reachable = channel === 'email' ? emailOk : phoneOk;
+              {filtered.slice(0, MAX_BULK).map(c => {
+                const canReach = isReachable(c);
                 return (
-                  <tr key={c.id} className={`border-t border-[var(--color-border)] hover:bg-[var(--color-bg-muted)] ${!reachable ? 'opacity-50' : ''}`}>
+                  <tr key={c.id} className={`border-t border-[var(--color-border)] hover:bg-[var(--color-bg-muted)] ${!canReach ? 'opacity-50' : ''}`}>
                     <td className="py-2 px-3">
-                      <input type="checkbox" checked={selectedIds.has(c.id)} onChange={() => toggleSelect(c.id)} disabled={!reachable} />
+                      <input type="checkbox" checked={selectedIds.has(c.id)} onChange={() => toggleSelect(c.id)} disabled={!canReach} />
                     </td>
                     <td className="py-2 px-3">
-                      <p className="font-semibold">{c.debtor.name}</p>
+                      <p className="font-semibold">{c.debtor.name}{c.debtor.isDnc && <span className="ml-1 text-[9px] font-bold text-red-600">DNC</span>}</p>
                       <p className="text-[10px] text-text-tertiary">{c.loan.accountNumber}</p>
                     </td>
                     <td className="py-2 px-3 text-text-secondary">{c.loan.bank}</td>
                     <td className="py-2 px-3 text-text-secondary">{c.crmStatus}</td>
                     <td className="py-2 px-3 font-semibold">{formatCurrency(c.loan.currentBalance, c.loan.currency)}</td>
                     <td className="py-2 px-3">
-                      {reachable ? <span className="text-emerald-600">✓ {channel}</span> : <span className="text-red-600">✗ no {channel}</span>}
+                      {canReach ? <span className="text-emerald-600">✓ {channel}</span> : <span className="text-red-600">✗ no {channel === 'email' ? 'email' : 'phone'}</span>}
                     </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          {filtered.length > 200 && <p className="text-center text-[10px] text-text-tertiary py-2">Showing 200 of {filtered.length}</p>}
+          {filtered.length > MAX_BULK && <p className="text-center text-[10px] text-text-tertiary py-2">Showing {MAX_BULK} of {filtered.length}</p>}
         </div>
 
+        {tooMany && <p className="text-xs text-amber-700">Select at most {MAX_BULK} recipients per send.</p>}
         <button
           onClick={handleSend}
-          disabled={selectedIds.size === 0 || eligibleSelected === 0}
+          disabled={sendDisabled}
           className="btn-primary w-full py-3 text-sm font-bold disabled:opacity-40"
         >
-          Send via {channel.toUpperCase()} to {eligibleSelected} eligible recipient{eligibleSelected !== 1 ? 's' : ''}
+          {isSending
+            ? `Sending to ${eligibleIds.length} recipient${eligibleIds.length !== 1 ? 's' : ''}…`
+            : `Send via ${channel.toUpperCase()} to ${eligibleIds.length} eligible recipient${eligibleIds.length !== 1 ? 's' : ''}`}
         </button>
       </div>
 
-      {/* Past campaigns log */}
-      {campaigns.length > 0 && (
-        <div className="panel">
-          <div className="p-3 border-b border-[var(--color-border)]">
-            <h3 className="text-sm font-bold">Past Campaigns ({campaigns.length})</h3>
+      {/* Results of the last run (from the server, per case) */}
+      {lastRun && (
+        <div className="panel" aria-label="Send results">
+          <div className="p-3 border-b border-[var(--color-border)] flex flex-wrap items-center gap-3">
+            <h3 className="text-sm font-bold">Last send — {lastRun.templateName} ({lastRun.channel.toUpperCase()})</h3>
+            {counts && lastRun.results.length > 0 && (
+              <p className="text-xs text-text-secondary">
+                <span className="font-semibold text-emerald-700">{counts.sent} sent</span> ·{' '}
+                <span className="font-semibold text-amber-700">{counts.blocked} blocked</span> ·{' '}
+                <span className="font-semibold text-red-700">{counts.failed} failed</span>
+              </p>
+            )}
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-[var(--color-bg-tertiary)]">
-                  <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Date</th>
-                  <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Channel</th>
-                  <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Template</th>
-                  <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Recipients</th>
-                  <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">By</th>
-                </tr>
-              </thead>
-              <tbody>
-                {campaigns.slice(0, 50).map(c => (
-                  <tr key={c.id} className="border-t border-[var(--color-border)]">
-                    <td className="py-2 px-3 text-text-secondary">{new Date(c.date).toLocaleString()}</td>
-                    <td className="py-2 px-3">{c.channel === 'sms' ? '📱' : c.channel === 'whatsapp' ? '💬' : '✉️'} {c.channel.toUpperCase()}</td>
-                    <td className="py-2 px-3 text-text-secondary">{c.templateName}</td>
-                    <td className="py-2 px-3 font-semibold">{c.recipientCount}</td>
-                    <td className="py-2 px-3 text-text-secondary">{c.sentBy}</td>
+          {lastRun.error && <p role="alert" className="p-3 text-xs font-medium text-red-700">{lastRun.error}</p>}
+          {lastRun.results.length > 0 && (
+            <div className="overflow-x-auto max-h-[320px] overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-[var(--color-bg-tertiary)]">
+                    <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Debtor</th>
+                    <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Result</th>
+                    <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Reason</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {lastRun.results.map(r => (
+                    <tr key={r.caseId} className="border-t border-[var(--color-border)]">
+                      <td className="py-2 px-3">{caseById.get(r.caseId)?.debtor.name ?? r.caseId}</td>
+                      <td className="py-2 px-3"><span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${RESULT_STYLE[r.status]}`}>{r.status}</span></td>
+                      <td className="py-2 px-3 text-text-secondary">{r.reason ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>

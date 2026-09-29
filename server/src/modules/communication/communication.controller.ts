@@ -1,15 +1,30 @@
-import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, Req, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import type { Request } from 'express';
 import { CommunicationService } from './communication.service';
+import { Actor, MessagingService, RequestMeta } from './messaging.service';
+import { LegacySendDto, SendBulkDto, SendMessageDto } from './dto/send-message.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Role } from '../../common/enums';
+
+export const requestMeta = (req: Request): RequestMeta => ({
+  ip: req.ip ?? null,
+  userAgent: (req.headers['user-agent'] as string | undefined) ?? null,
+});
 
 @ApiTags('Communication')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('api/communication')
 export class CommunicationController {
-  constructor(private commService: CommunicationService) {}
+  constructor(
+    private commService: CommunicationService,
+    private messaging: MessagingService,
+  ) {}
 
   @Get('templates')
   @ApiOperation({ summary: 'Get email templates' })
@@ -22,38 +37,49 @@ export class CommunicationController {
   renderTemplate(@Body() body: { templateId: string; variables: Record<string, string> }) {
     const template = this.commService.getTemplateById(body.templateId);
     if (!template) return { error: 'Template not found' };
-    const rendered = this.commService.renderTemplate(template, body.variables);
+    const rendered = this.commService.renderTemplate(template, body.variables ?? {});
     return { data: rendered };
   }
 
   @Post('send/email')
-  @ApiOperation({ summary: 'Send email to debtor' })
-  async sendEmail(
-    @Body() body: { to: string; subject: string; body: string; caseId: string },
-    @CurrentUser('id') userId: string,
-  ) {
-    const result = await this.commService.sendEmail(body.to, body.subject, body.body, body.caseId, userId);
-    return { data: result };
+  @ApiOperation({ summary: 'Send email to debtor (no email provider yet: always 503)' })
+  sendEmail() {
+    return this.commService.sendEmail();
   }
 
+  @Post('send')
+  @ApiOperation({ summary: 'Send an SMS or WhatsApp message to a debtor on a case (compliance-guarded)' })
+  async send(@Body() dto: SendMessageDto, @CurrentUser() user: Actor, @Req() req: Request) {
+    return { data: await this.messaging.send(user, dto, requestMeta(req)) };
+  }
+
+  @Post('send/bulk')
+  @UseGuards(RolesGuard)
+  @Roles(Role.MANAGER, Role.ADMIN, Role.CEO)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Send one SMS/WhatsApp per case (max 200), guarded per case' })
+  async sendBulk(@Body() dto: SendBulkDto, @CurrentUser() user: Actor, @Req() req: Request) {
+    return { data: await this.messaging.sendBulk(user, dto, requestMeta(req)) };
+  }
+
+  /** Compatibility alias for POST send with channel sms. */
   @Post('send/sms')
-  @ApiOperation({ summary: 'Send SMS to debtor' })
-  async sendSms(
-    @Body() body: { to: string; message: string; caseId: string },
-    @CurrentUser('id') userId: string,
-  ) {
-    const result = await this.commService.sendSms(body.to, body.message, body.caseId, userId);
-    return { data: result };
+  @ApiOperation({ summary: 'Send SMS to debtor (alias of POST send)' })
+  async sendSms(@Body() dto: LegacySendDto, @CurrentUser() user: Actor, @Req() req: Request) {
+    return { data: await this.messaging.send(user, { ...dto, channel: 'sms' }, requestMeta(req)) };
   }
 
+  /** Compatibility alias for POST send with channel whatsapp. */
   @Post('send/whatsapp')
-  @ApiOperation({ summary: 'Send WhatsApp message' })
-  async sendWhatsApp(
-    @Body() body: { to: string; message: string; caseId: string },
-    @CurrentUser('id') userId: string,
-  ) {
-    const result = await this.commService.sendWhatsApp(body.to, body.message, body.caseId, userId);
-    return { data: result };
+  @ApiOperation({ summary: 'Send WhatsApp message (alias of POST send)' })
+  async sendWhatsApp(@Body() dto: LegacySendDto, @CurrentUser() user: Actor, @Req() req: Request) {
+    return { data: await this.messaging.send(user, { ...dto, channel: 'whatsapp' }, requestMeta(req)) };
+  }
+
+  @Get('messages')
+  @ApiOperation({ summary: 'SMS/WhatsApp history of a case, newest first' })
+  async messages(@Query('caseId', new ParseUUIDPipe()) caseId: string, @CurrentUser() user: Actor) {
+    return { data: await this.messaging.history(user, caseId) };
   }
 
   @Post('log-call')

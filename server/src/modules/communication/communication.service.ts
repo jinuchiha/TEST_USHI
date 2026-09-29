@@ -1,18 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditLog } from '../audit-logs/entities/audit-log.entity';
 
 /**
- * Communication Integration Service
- *
- * Handles outbound communications to debtors:
- * - Email (with templates)
- * - SMS (via API stub — connect to Twilio/MessageBird)
- * - WhatsApp (via API stub — connect to WhatsApp Business API)
- * - Click-to-call logging
- *
- * In production, replace stubs with actual API integrations.
+ * Communication helpers: message templates, click-to-call logging and AI note/strategy helpers.
+ * Real SMS/WhatsApp sending lives in MessagingService; email has no provider yet (503).
  */
 
 export interface EmailTemplate {
@@ -21,16 +14,6 @@ export interface EmailTemplate {
   subject: string;
   body: string;
   type: 'demand' | 'reminder' | 'settlement_offer' | 'payment_confirmation' | 'follow_up' | 'legal_warning';
-}
-
-export interface CommunicationLog {
-  caseId: string;
-  channel: 'email' | 'sms' | 'whatsapp' | 'call';
-  recipient: string;
-  content: string;
-  status: 'sent' | 'delivered' | 'failed' | 'read';
-  sentAt: string;
-  sentBy: string;
 }
 
 const EMAIL_TEMPLATES: EmailTemplate[] = [
@@ -119,8 +102,6 @@ APFD Legal Department`,
 
 @Injectable()
 export class CommunicationService {
-  private readonly logger = new Logger(CommunicationService.name);
-
   constructor(
     @InjectRepository(AuditLog) private auditRepo: Repository<AuditLog>,
   ) {}
@@ -133,79 +114,21 @@ export class CommunicationService {
     return EMAIL_TEMPLATES.find(t => t.id === id);
   }
 
+  /** Replace {{key}} placeholders. Plain string replacement: keys may come from the client, never build a RegExp from them. */
+  renderText(text: string, variables: Record<string, string>): string {
+    return Object.entries(variables).reduce((out, [key, value]) => out.split(`{{${key}}}`).join(String(value ?? '')), text);
+  }
+
   renderTemplate(template: EmailTemplate, variables: Record<string, string>): { subject: string; body: string } {
-    let subject = template.subject;
-    let body = template.body;
-
-    for (const [key, value] of Object.entries(variables)) {
-      const pattern = new RegExp(`{{${key}}}`, 'g');
-      subject = subject.replace(pattern, value);
-      body = body.replace(pattern, value);
-    }
-
-    return { subject, body };
+    return { subject: this.renderText(template.subject, variables), body: this.renderText(template.body, variables) };
   }
 
   /**
-   * Send email (stub — connect to SendGrid/SES in production)
+   * No email provider is integrated yet. Refuse honestly instead of pretending the email went out.
+   * SMS and WhatsApp are sent by MessagingService (Twilio).
    */
-  async sendEmail(
-    to: string,
-    subject: string,
-    body: string,
-    caseId: string,
-    userId: string,
-  ): Promise<{ success: boolean; messageId: string }> {
-    // STUB: In production, integrate with SendGrid, AWS SES, etc.
-    this.logger.log(`EMAIL → ${to} | Subject: ${subject}`);
-
-    await this.auditRepo.save(this.auditRepo.create({
-      userId,
-      caseId,
-      details: `Email sent to ${to}: "${subject}"`,
-    }));
-
-    return { success: true, messageId: `email-${Date.now()}` };
-  }
-
-  /**
-   * Send SMS (stub — connect to Twilio/MessageBird)
-   */
-  async sendSms(
-    to: string,
-    message: string,
-    caseId: string,
-    userId: string,
-  ): Promise<{ success: boolean; messageId: string }> {
-    this.logger.log(`SMS → ${to} | Message: ${message.slice(0, 50)}...`);
-
-    await this.auditRepo.save(this.auditRepo.create({
-      userId,
-      caseId,
-      details: `SMS sent to ${to}: "${message.slice(0, 80)}..."`,
-    }));
-
-    return { success: true, messageId: `sms-${Date.now()}` };
-  }
-
-  /**
-   * Send WhatsApp message (stub — connect to WhatsApp Business API)
-   */
-  async sendWhatsApp(
-    to: string,
-    message: string,
-    caseId: string,
-    userId: string,
-  ): Promise<{ success: boolean; messageId: string }> {
-    this.logger.log(`WHATSAPP → ${to} | Message: ${message.slice(0, 50)}...`);
-
-    await this.auditRepo.save(this.auditRepo.create({
-      userId,
-      caseId,
-      details: `WhatsApp sent to ${to}: "${message.slice(0, 80)}..."`,
-    }));
-
-    return { success: true, messageId: `wa-${Date.now()}` };
+  sendEmail(): never {
+    throw new ServiceUnavailableException('Email provider not configured');
   }
 
   /**

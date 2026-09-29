@@ -33,6 +33,7 @@ import { AutomationModule } from './modules/automation/automation.module';
 import { CommunicationModule } from './modules/communication/communication.module';
 import { AccessLogModule } from './modules/access-log/access-log.module';
 import { TracingModule } from './modules/tracing/tracing.module';
+import { ComplianceModule } from './modules/compliance/compliance.module';
 import { AppController } from './app.controller';
 
 @Module({
@@ -98,6 +99,7 @@ import { AppController } from './app.controller';
     CommunicationModule,
     AccessLogModule,
     TracingModule,
+    ComplianceModule,
   ],
   controllers: [AppController],
   providers: [

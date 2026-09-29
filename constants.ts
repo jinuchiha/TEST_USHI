@@ -391,4 +391,5 @@ export const SIDEBAR_NAV_ITEMS: NavItem[] = [
 
     // ═══ ADMIN: same as Manager + system audit (Admin == Manager merged) ═══
     { label: 'System Audit', view: 'system-audit', icon: ICONS.documentReport, roles: [Role.ADMIN, Role.MANAGER] },
+    { label: 'Compliance Trail', view: 'compliance-trail', icon: ICONS.legal, roles: [Role.ADMIN, Role.CEO] },
 ];

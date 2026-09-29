@@ -25,3 +25,5 @@ export type { ImportPreview, ImportResult, SheetSource, SheetSyncOutcome } from 
 export type { WithdrawalReason } from './withdrawals.api';
 export type { AccessLogFilters } from './access-log.api';
 export type { RecoveryScore, AllocationSuggestion, FraudAssessment, PortfolioInsights } from './ai.api';
+export { complianceApi } from './compliance.api';
+export type { ComplianceEvent, ComplianceFilters, ComplianceOutcome, CompliancePage, ChainVerification, ChainHead } from './compliance.api';

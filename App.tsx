@@ -85,6 +85,7 @@ const OfficerXP = lazy(() => import('./components/officer-xp/OfficerXP'));
 const FamilyNetwork = lazy(() => import('./components/family-network/FamilyNetwork'));
 const CrystalBall = lazy(() => import('./components/crystal-ball/CrystalBall'));
 const ImportCenter = lazy(() => import('./components/import/ImportCenter'));
+const ComplianceTrailView = lazy(() => import('./components/admin/ComplianceTrailView'));
 const DailyFocus = lazy(() => import('./components/daily-focus/DailyFocus'));
 
 
@@ -1275,6 +1276,7 @@ const App: React.FC = () => {
       case 'family-network': return <FamilyNetwork cases={enrichedCases} currentUser={currentUser!} onSelectCase={handleSelectCase} />;
       case 'crystal-ball': return <CrystalBall cases={enrichedCases} currentUser={currentUser!} onSelectCase={handleSelectCase} />;
       case 'import-center': return <ImportCenter users={users} currentUser={currentUser!} onImported={() => setDataRefreshKey(k => k + 1)} />;
+      case 'compliance-trail': return <ComplianceTrailView users={users} onSelectCase={handleSelectCase} />;
       case 'daily-focus': return <DailyFocus cases={enrichedCases} currentUser={currentUser!} onSelectCase={handleSelectCase} />;
 
       // Placeholder views
