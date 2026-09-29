@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../src/contexts/AuthContext';
 import { apiClient } from '../../src/api/client';
-import { formatCurrency } from '../../utils';
-import { EnrichedCase } from '../../types';
+import { formatCurrency, convertToAED } from '../../utils';
+import { EnrichedCase, ActionType } from '../../types';
 
 interface ForecastData {
   monthly: Array<{
@@ -156,14 +156,28 @@ function generateDemoForecast(cases: EnrichedCase[]): ForecastData {
   const now = new Date();
   const monthly: ForecastData['monthly'] = [];
 
-  // 6 months of "history"
+  // Actual collections per month, from recorded PAYMENT_RECEIVED actions (AED).
+  const collectedByMonth = new Map<string, number>();
+  for (const c of cases) {
+    for (const h of c.history || []) {
+      if (h.type !== ActionType.PAYMENT_RECEIVED || !h.amountPaid) continue;
+      const key = (h.timestamp || '').slice(0, 7);
+      collectedByMonth.set(key, (collectedByMonth.get(key) || 0) + convertToAED(h.amountPaid, c.loan?.currency || 'AED'));
+    }
+  }
+
+  // Last 6 months of real history
   for (let i = 5; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    const variation = 0.8 + Math.random() * 0.4;
-    const actual = Math.round(baseMonthly * variation);
+    const actual = Math.round(collectedByMonth.get(month) || 0);
     monthly.push({ month, predicted: actual, lower: actual, upper: actual, isHistorical: true, actual });
   }
+  const hist = monthly.map(m => m.actual || 0);
+  const recent = hist.slice(3).reduce((s, v) => s + v, 0);
+  const prior = hist.slice(0, 3).reduce((s, v) => s + v, 0);
+  const trendPct = prior > 0 ? Math.round(((recent - prior) / prior) * 100) : 0;
+  const trend: ForecastData['trend'] = prior === 0 ? 'stable' : trendPct > 5 ? 'improving' : trendPct < -5 ? 'declining' : 'stable';
 
   // 12 months forecast
   const seasonalFactors = [0.85, 0.90, 0.95, 1.00, 1.05, 1.00, 0.90, 0.85, 0.95, 1.10, 1.15, 1.20];
@@ -201,9 +215,9 @@ function generateDemoForecast(cases: EnrichedCase[]): ForecastData {
       lower: futureMonths.reduce((s, m) => s + m.lower, 0),
       upper: futureMonths.reduce((s, m) => s + m.upper, 0),
     },
-    trend: 'improving',
-    trendPct: 8,
-    confidenceNote: 'Medium confidence — based on current portfolio analysis',
+    trend,
+    trendPct,
+    confidenceNote: 'Low confidence — offline estimate assuming ~3.5% monthly recovery on active balance with a fixed seasonal curve. Historical bars are recorded payments.',
   };
 }
 

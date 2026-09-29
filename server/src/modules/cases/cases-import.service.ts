@@ -8,6 +8,7 @@ import { Loan } from '../loans/entities/loan.entity';
 import { AuditLog } from '../audit-logs/entities/audit-log.entity';
 import { Action } from '../actions/entities/action.entity';
 import { User } from '../users/entities/user.entity';
+import { Currency } from '../../common/enums/currency.enum';
 
 /**
  * Bulk Import Service with AI-powered field mapping
@@ -25,7 +26,82 @@ export interface ImportResult {
   errors: string[];
   mapping: Record<string, string>;
   byOfficer?: { officerId: string; officerName: string; count: number }[];
+  /** Accounts already in the CRM whose O/S in the file differs (reported, never overwritten). */
+  balanceChanges: BalanceChange[];
+  balanceChangeCount: number;
 }
+
+export interface BalanceChange {
+  accountNumber: string;
+  bank: string | null;
+  name: string;
+  crmBalance: number;
+  sheetBalance: number;
+}
+
+/** Fields an import cannot work without. */
+export const REQUIRED_FIELDS = ['name', 'accountNumber', 'currentBalance'] as const;
+export const REQUIRED_FIELD_LABELS: Record<string, string> = { name: 'Debtor name', accountNumber: 'Account no.', currentBalance: 'O/S balance' };
+
+const KNOWN_CURRENCIES = new Set<string>(Object.values(Currency));
+const MAX_BALANCE_CHANGES_LISTED = 200;
+
+/** "AED 12,345.50" / "12 345" / "(1,200)" -> number; unparseable -> 0. */
+export function parseAmount(raw: string | undefined): number {
+  if (!raw) return 0;
+  const negative = /^\s*\(.*\)\s*$/.test(raw);
+  // Take the first number, so a currency prefix's dot ("Dhs. 5,000", "Rs. 12,000") is not read as a decimal point.
+  const match = raw.replace(/[,\s]/g, '').match(/-?\d+(?:\.\d+)?/);
+  if (!match) return 0;
+  const n = parseFloat(match[0]);
+  return negative ? -Math.abs(n) : n;
+}
+
+const pad2 = (n: number | string) => String(n).padStart(2, '0');
+
+/** A real calendar date: rejects 31/02 or 30/02, which Postgres refuses (and would fail a whole insert chunk). */
+function isRealDate(year: number, month: number, day: number): boolean {
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
+
+/** Two-digit years: up to this year's yy means 20yy, anything later is 19yy ("85" → 1985 for a DOB). */
+function expandYear(yy: string): number {
+  if (yy.length === 4) return +yy;
+  const currentYY = new Date().getFullYear() % 100;
+  return +yy <= currentYY ? 2000 + +yy : 1900 + +yy;
+}
+
+/**
+ * Parse a sheet date to YYYY-MM-DD. Numeric d/m/y is read DAY first (UAE / Pakistan convention);
+ * only when the second part cannot be a month (>12) is it read as US month-first.
+ */
+export function cleanDate(s: string | undefined): string | null {
+  if (!s || !s.trim()) return null;
+  const text = s.trim();
+
+  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) {
+    const [, y, mo, d] = iso;
+    return isRealDate(+y, +mo, +d) ? `${y}-${pad2(mo)}-${pad2(d)}` : null;
+  }
+
+  const m = text.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/);
+  if (m) {
+    const [, a, b, c] = m;
+    const year = expandYear(c);
+    const [day, month] = +b > 12 ? [+b, +a] : [+a, +b];
+    return isRealDate(year, month, day) ? `${year}-${pad2(month)}-${pad2(day)}` : null;
+  }
+
+  // Text dates ("12 Jan 2026"): JS parses them in local time, so format with local getters too —
+  // mixing local parse with UTC formatting shifts the day on UTC+ servers (Dubai, Karachi).
+  const d = new Date(text);
+  if (isNaN(d.getTime())) return null;
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 // Known column name variations → our field names (case-insensitive match)
 const FIELD_ALIASES: Record<string, string[]> = {
@@ -95,21 +171,59 @@ export class CasesImportService {
   /**
    * Auto-detect column mapping from CSV headers
    */
-  detectFieldMapping(headers: string[]): Record<string, string> {
+  detectFieldMapping(headers: string[], overrides?: Record<string, string> | null): Record<string, string> {
     const mapping: Record<string, string> = {};
-    const normalizedHeaders = headers.map(h => h.toLowerCase().trim());
+    const used = new Set<string>();
+    const normalized = headers.map(h => h.toLowerCase().replace(/\s+/g, ' ').trim());
 
-    for (const [field, aliases] of Object.entries(FIELD_ALIASES)) {
-      for (const alias of aliases) {
-        const idx = normalizedHeaders.findIndex(h => h === alias || h.includes(alias));
-        if (idx !== -1) {
-          mapping[field] = headers[idx];
-          break;
+    // Admin overrides win, but only for headers the sheet still has.
+    for (const [field, header] of Object.entries(overrides ?? {})) {
+      if (FIELD_ALIASES[field] && headers.includes(header) && !used.has(header)) {
+        mapping[field] = header;
+        used.add(header);
+      }
+    }
+
+    // Pass 1: exact header match, so "Sub Status" is never claimed by "status" nor "Bank Name" by "name".
+    // Pass 2: whole-word containment ("Customer Full Name" -> name; "Cost" no longer matches "os").
+    const passes: ((h: string, alias: string) => boolean)[] = [
+      (h, alias) => h === alias,
+      (h, alias) => new RegExp(`(^|[^a-z0-9])${escapeRegExp(alias)}($|[^a-z0-9])`).test(h),
+    ];
+    for (const matches of passes) {
+      for (const [field, aliases] of Object.entries(FIELD_ALIASES)) {
+        if (mapping[field]) continue;
+        for (const alias of aliases) {
+          const idx = normalized.findIndex((h, i) => !used.has(headers[i]) && matches(h, alias));
+          if (idx !== -1) {
+            mapping[field] = headers[idx];
+            used.add(headers[idx]);
+            break;
+          }
         }
       }
     }
 
     return mapping;
+  }
+
+  missingRequired(mapping: Record<string, string>): string[] {
+    return REQUIRED_FIELDS.filter(f => !mapping[f]);
+  }
+
+  /** Everything the Import Center needs to show and correct the column mapping. */
+  buildPreview(headers: string[], rows: CsvRow[], overrides: Record<string, string> | null) {
+    const mapping = this.detectFieldMapping(headers, overrides);
+    return {
+      headers,
+      mapping,
+      sampleRows: rows.slice(0, 5),
+      rowCount: rows.length,
+      unmappedFields: headers.filter(h => !Object.values(mapping).includes(h)),
+      missingRequired: this.missingRequired(mapping),
+      fields: Object.keys(FIELD_ALIASES),
+      requiredFields: [...REQUIRED_FIELDS],
+    };
   }
 
   /**
@@ -120,13 +234,15 @@ export class CasesImportService {
     mapping: Record<string, string>,
     assignedOfficerId: string,
     userId: string,
+    sourceLabel = 'CSV',
   ): Promise<ImportResult> {
-    const result: ImportResult = { imported: 0, skipped: 0, errors: [], mapping };
+    const result: ImportResult = { imported: 0, skipped: 0, errors: [], mapping, balanceChanges: [], balanceChangeCount: 0 };
 
     // Pre-fetch existing accounts + CNICs for dedup (2 calls)
-    const existingAccounts = new Set(
-      (await this.loansRepo.createQueryBuilder('l').select(['l.accountNumber', 'l.bank']).getMany())
-        .map(l => `${(l.accountNumber || '').toLowerCase().trim()}|${(l.bank || '').toLowerCase().trim()}`)
+    // ponytail: loads every loan key into memory; scope the query to the file's accounts past ~500k loans.
+    const existingAccounts = new Map<string, number>(
+      (await this.loansRepo.createQueryBuilder('l').select(['l.accountNumber', 'l.bank', 'l.currentBalance']).getMany())
+        .map(l => [`${(l.accountNumber || '').toLowerCase().trim()}|${(l.bank || '').toLowerCase().trim()}`, Number(l.currentBalance) || 0])
     );
     const existingCnics = new Set(
       (await this.debtorsRepo.createQueryBuilder('d').select('d.cnic').getMany())
@@ -138,16 +254,6 @@ export class CasesImportService {
     const perOfficerCounts = new Map<string, number>();
     const fileSeenKeys = new Set<string>();
     const fileSeenCnics = new Set<string>();
-
-    const cleanDate = (s: string): string | null => {
-      if (!s) return null;
-      const d = new Date(s.replace(/(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})/, (_m, a, b, c) => {
-        const yr = c.length === 2 ? '20' + c : c;
-        if (parseInt(a) > 12) return `${yr}-${b.padStart(2, '0')}-${a.padStart(2, '0')}`;
-        return `${yr}-${a.padStart(2, '0')}-${b.padStart(2, '0')}`;
-      }));
-      return isNaN(d.getTime()) ? null : d.toISOString().split('T')[0];
-    };
 
     // Phase 1: validate + build insert batches (pure JS, zero DB calls)
     const debtorBatch: object[] = [];
@@ -170,6 +276,14 @@ export class CasesImportService {
       const cnicClean = (row[mapping.cnic] || '').replace(/\D/g, '');
 
       if (existingAccounts.has(accBank)) {
+        const crmBalance = existingAccounts.get(accBank)!;
+        const sheetBalance = parseAmount(row[mapping.currentBalance]);
+        if (mapping.currentBalance && Math.abs(crmBalance - sheetBalance) >= 1) {
+          result.balanceChangeCount++;
+          if (result.balanceChanges.length < MAX_BALANCE_CHANGES_LISTED) {
+            result.balanceChanges.push({ accountNumber, bank: row[mapping.bank] || null, name, crmBalance, sheetBalance });
+          }
+        }
         result.errors.push(`Row ${i + 1}: ${name} — Account ${accountNumber} already in DB`);
         result.skipped++;
         continue;
@@ -204,7 +318,8 @@ export class CasesImportService {
       const bankMeta: Record<string, string> = {};
       for (const csvCol of Object.keys(row)) {
         const lower = csvCol.toLowerCase().trim();
-        if (BANK_META_HEADERS.some(h => lower === h || lower.includes(h)) && row[csvCol]) {
+        // Whole words only: short keys like "nc" / "tle" must not pull in "Balance" or "Title".
+        if (BANK_META_HEADERS.some(h => new RegExp(`(^|[^a-z0-9])${escapeRegExp(h)}($|[^a-z0-9])`).test(lower)) && row[csvCol]) {
           bankMeta[csvCol] = row[csvCol];
         }
       }
@@ -240,13 +355,16 @@ export class CasesImportService {
         id: loanId,
         debtorId,
         accountNumber,
-        originalAmount: parseFloat((row[mapping.originalAmount] || '0').replace(/[,\s]/g, '')) || 0,
-        currentBalance: parseFloat((row[mapping.currentBalance] || '0').replace(/[,\s]/g, '')) || 0,
+        originalAmount: parseAmount(row[mapping.originalAmount]),
+        currentBalance: parseAmount(row[mapping.currentBalance]),
         product: row[mapping.product] || null,
         subProduct: row[mapping.subProduct] || null,
         bank: row[mapping.bank] || null,
         bucket: row[mapping.bucket] || null,
-        currency: (row[mapping.currency] as any) || 'AED',
+        // Column is varchar(3): one bad value like "Dirham" would fail the whole 200-row insert chunk.
+        currency: KNOWN_CURRENCIES.has((row[mapping.currency] || '').trim().toUpperCase())
+          ? (row[mapping.currency] || '').trim().toUpperCase()
+          : Currency.AED,
         cif: row[mapping.cif] || null,
         ica: row[mapping.ica] || null,
         bankCoordinator: row[mapping.bankCoordinator] || null,
@@ -275,7 +393,7 @@ export class CasesImportService {
         caseId,
         type: 'Case Created',
         officerId: rowOfficerId,
-        notes: 'Imported from CSV',
+        notes: `Imported from ${sourceLabel}`,
       });
 
       result.imported++;
@@ -318,7 +436,7 @@ export class CasesImportService {
       this.auditRepo.create({
         userId,
         caseId: null,
-        details: `Bulk import: ${result.imported} cases imported, ${result.skipped} skipped`,
+        details: `Bulk import (${sourceLabel}): ${result.imported} cases imported, ${result.skipped} skipped`,
       }),
     );
 
@@ -329,40 +447,54 @@ export class CasesImportService {
    * Parse CSV string into rows
    */
   parseCsv(csvContent: string): { headers: string[]; rows: CsvRow[] } {
-    const lines = csvContent.split(/\r?\n/).filter(l => l.trim());
-    if (lines.length < 2) throw new BadRequestException('CSV must have header + at least 1 row');
+    const records = this.parseCsvRecords(csvContent.replace(/^﻿/, ''))
+      .filter(r => r.some(v => v !== ''));
+    if (records.length < 2) throw new BadRequestException('CSV must have header + at least 1 row');
 
-    const headers = this.parseCsvLine(lines[0]);
-    const rows: CsvRow[] = [];
-
-    for (let i = 1; i < lines.length; i++) {
-      const values = this.parseCsvLine(lines[i]);
+    const headers = records[0];
+    const rows: CsvRow[] = records.slice(1).map(values => {
       const row: CsvRow = {};
       headers.forEach((h, idx) => {
         row[h] = values[idx] || '';
       });
-      rows.push(row);
-    }
+      return row;
+    });
 
     return { headers, rows };
   }
 
-  private parseCsvLine(line: string): string[] {
-    const result: string[] = [];
-    let current = '';
+  /** RFC 4180: quoted fields may contain commas, newlines and "" escapes (Google Sheets exports all three). */
+  private parseCsvRecords(text: string): string[][] {
+    const records: string[][] = [];
+    let record: string[] = [];
+    let field = '';
     let inQuotes = false;
 
-    for (const char of line) {
-      if (char === '"') {
-        inQuotes = !inQuotes;
-      } else if (char === ',' && !inQuotes) {
-        result.push(current.trim());
-        current = '';
+    for (let i = 0; i < text.length; i++) {
+      const char = text[i];
+      if (inQuotes) {
+        if (char === '"' && text[i + 1] === '"') { field += '"'; i++; }
+        else if (char === '"') inQuotes = false;
+        else field += char;
+      } else if (char === '"') {
+        inQuotes = true;
+      } else if (char === ',') {
+        record.push(field.trim());
+        field = '';
+      } else if (char === '\n' || char === '\r') {
+        if (char === '\r' && text[i + 1] === '\n') i++;
+        record.push(field.trim());
+        records.push(record);
+        record = [];
+        field = '';
       } else {
-        current += char;
+        field += char;
       }
     }
-    result.push(current.trim());
-    return result;
+    if (field || record.length) {
+      record.push(field.trim());
+      records.push(record);
+    }
+    return records;
   }
 }

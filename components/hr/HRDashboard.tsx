@@ -18,23 +18,9 @@ const HRDashboard: React.FC<Props> = ({ users, currentUser }) => {
       apiClient.get<any>('/api/hr/attendance/trends').then(r => setTrends(r.data)).catch(() => {});
       apiClient.get<any>('/api/hr/leave').then(r => setLeaveRequests(r.data || [])).catch(() => {});
     } else {
-      const demoEmps = users.map(u => ({
-        id: u.id, name: u.name, role: u.role,
-        status: Math.random() > 0.15 ? (Math.random() > 0.85 ? 'late' : 'present') : (Math.random() > 0.5 ? 'leave' : 'absent'),
-      }));
-      setSnapshot({
-        totalEmployees: users.length,
-        present: demoEmps.filter(e => ['present','late'].includes(e.status)).length,
-        absent: demoEmps.filter(e => e.status === 'absent').length,
-        onLeave: demoEmps.filter(e => e.status === 'leave').length,
-        late: demoEmps.filter(e => e.status === 'late').length,
-        employees: demoEmps,
-      });
-      setTrends({
-        employees: users.map(u => ({ id: u.id, name: u.name, role: u.role, attendancePct: 75+Math.floor(Math.random()*25), lateDays: Math.floor(Math.random()*6), absentDays: Math.floor(Math.random()*4), leaveDays: Math.floor(Math.random()*3), totalHours: 150+Math.floor(Math.random()*30), overtime: Math.floor(Math.random()*10), flags: Math.random() > 0.7 ? ['Frequent late'] : [] })),
-        exceptions: [{ name: 'Officer Ali', issue: '5 late entries this month', severity: 'warning' }],
-        weeklyTrend: [{ week: 'W1', presentPct: 92, latePct: 5 },{ week: 'W2', presentPct: 88, latePct: 8 },{ week: 'W3', presentPct: 90, latePct: 6 },{ week: 'W4', presentPct: 91, latePct: 4 }],
-      });
+      // Offline mode has no attendance source — show empty state rather than invented records.
+      setSnapshot(null);
+      setTrends(null);
     }
   }, [useApi, users.length]);
 
@@ -82,6 +68,10 @@ const HRDashboard: React.FC<Props> = ({ users, currentUser }) => {
           </table>
         </div>
       )}
+
+      {(activeTab === 'attendance' && !snapshot) || (activeTab === 'trends' && !trends) ? (
+        <div className="panel p-8 text-center text-text-tertiary">No attendance data available{useApi ? '' : ' (server not connected)'}.</div>
+      ) : null}
 
       {activeTab === 'trends' && trends && (
         <div className="space-y-4 animate-fade-in">

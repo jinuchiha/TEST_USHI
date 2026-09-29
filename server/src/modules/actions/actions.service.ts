@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Action } from './entities/action.entity';
@@ -82,6 +82,11 @@ export class ActionsService {
   async verifyPayment(actionId: string, financeUserId: string): Promise<Action> {
     const action = await this.actionsRepo.findOne({ where: { id: actionId } });
     if (!action) throw new NotFoundException('Action not found');
+    if (action.type !== ActionType.PAYMENT_RECEIVED) {
+      throw new BadRequestException('Only payment actions can be verified');
+    }
+    // Idempotent: a second click keeps the original verification time and writes no duplicate audit entry.
+    if (action.paymentVerifiedByFinanceAt) return action;
 
     action.paymentVerifiedByFinanceAt = new Date();
     action.paymentConfirmedBy = 'Bank';

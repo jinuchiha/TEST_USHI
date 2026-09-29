@@ -68,7 +68,7 @@ You are hereby requested to settle the above outstanding amount in full within 3
 
 Failure to settle the outstanding dues within the stipulated period may result in legal proceedings being initiated against you without further notice, including but not limited to filing a civil case before the competent courts of the UAE.
 
-For any queries or to discuss a settlement arrangement, please contact our Collections Department at +971-600-540000 or visit your nearest ${bankName} branch.
+For any queries or to discuss a settlement arrangement, please contact our Collections Department at [VERIFY: bank collections contact number] or visit your nearest ${bankName} branch.
 
 Yours sincerely,
 
@@ -473,7 +473,7 @@ You are hereby requested to settle the above outstanding amount within 30 days f
 
 Non-settlement within the prescribed period may result in the Bank exercising its legal rights, including but not limited to initiating judicial proceedings before the competent courts of the UAE.
 
-For any queries or settlement discussions, please contact our Collections Department at +971-600-540000 or visit any Emirates Islamic branch.
+For any queries or settlement discussions, please contact our Collections Department at [VERIFY: bank collections contact number] or visit any Emirates Islamic branch.
 
 Wassalam,
 

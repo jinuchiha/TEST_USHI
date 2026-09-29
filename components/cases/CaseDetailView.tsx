@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, memo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, memo, useRef } from 'react';
 import { EnrichedCase, Action, ActionType, User, Role, CRMStatus, SubStatus, AuditLogEntry, CaseDetailViewProps, Debtor, Loan, TracingLogEntry } from '../../types';
 import { formatDate, formatCurrency } from '../../utils';
 import { ICONS, STATUS_MAP } from '../../constants';
@@ -186,10 +186,15 @@ const CaseDetailView: React.FC<CaseDetailViewProps> = ({ caseData, allCases, onS
     // Fix 12: component-state toasts instead of DOM injection
     const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
+    const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
     const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
         setToast({ message, type });
-        setTimeout(() => setToast(null), 5000);
+        toastTimerRef.current = setTimeout(() => setToast(null), 5000);
     };
+
+    useEffect(() => () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }, []);
 
     useEffect(() => {
         if (!isEditing) {

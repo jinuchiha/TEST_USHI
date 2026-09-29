@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { User, Role } from '../../types';
-import { ICONS } from '../../constants';
-import { importApi, ImportPreview, ImportResult } from '../../src/api';
+import { importApi, sheetSourcesApi, ImportPreview, ImportResult, SheetSource } from '../../src/api';
+import { ImportResultView, MappingEditor, PreviewTable, Stepper } from './ImportParts';
+import { SheetSourceCard, SYNC_INTERVALS } from './SheetSourceCard';
+import { Icon, Eyebrow, Switch } from './importUi';
 
 interface ImportCenterProps {
   users: User[];
@@ -9,20 +11,77 @@ interface ImportCenterProps {
   onImported?: () => void;
 }
 
-type Step = 'upload' | 'preview' | 'importing' | 'done';
+type Step = 'sources' | 'preview' | 'importing' | 'done';
 
-const ImportCenter: React.FC<ImportCenterProps> = ({ users, currentUser }) => {
-  const [step, setStep] = useState<Step>('upload');
-  const [file, setFile] = useState<File | null>(null);
+/** What the preview step will import when confirmed. */
+type Target =
+  | { kind: 'file'; file: File }
+  | { kind: 'newSheet'; url: string; name: string }
+  | { kind: 'existingSheet'; source: SheetSource };
+
+type Banner = { tone: 'error' | 'info'; text: string } | null;
+
+const ALLOWED_ROLES = [Role.MANAGER, Role.ADMIN, Role.CEO];
+const DEFAULT_INTERVAL = 60;
+const SHEETS_LINK = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/(e\/)?[\w-]+/;
+
+const errorMessage = (err: unknown, fallback: string) => (err instanceof Error && err.message) || fallback;
+
+/** Instant feedback while typing a link; the server re-validates. */
+function describeLink(url: string): { ok: boolean; text: string } | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (!SHEETS_LINK.test(trimmed)) return { ok: false, text: 'Not a Google Sheets link yet' };
+  const gid = trimmed.match(/[#?&]gid=(\d+)/)?.[1];
+  return { ok: true, text: gid ? `Tab gid ${gid} detected` : 'First tab (no #gid in link)' };
+}
+
+function KpiTile({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: string; tone?: string }) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 backdrop-blur-sm">
+      <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-white/50">{label}</p>
+      <p className={`mt-1 text-2xl font-bold tabular-nums leading-none ${tone ?? 'text-white'}`}>{value}</p>
+      {hint && <p className="mt-1 text-[11px] text-white/50 truncate">{hint}</p>}
+    </div>
+  );
+}
+
+const ImportCenter: React.FC<ImportCenterProps> = ({ users, currentUser, onImported }) => {
+  const [step, setStep] = useState<Step>('sources');
+  const [target, setTarget] = useState<Target | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [assignedOfficerId, setAssignedOfficerId] = useState<string>('');
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [assignedOfficerId, setAssignedOfficerId] = useState('');
+  const [autoSync, setAutoSync] = useState(true);
+  const [intervalMinutes, setIntervalMinutes] = useState(DEFAULT_INTERVAL);
   const [result, setResult] = useState<ImportResult | null>(null);
-  const [error, setError] = useState('');
+  const [banner, setBanner] = useState<Banner>(null);
   const [loading, setLoading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [sources, setSources] = useState<SheetSource[]>([]);
+  const [sourcesLoaded, setSourcesLoaded] = useState(false);
+  const [busySourceId, setBusySourceId] = useState<string | null>(null);
+  const [sheetUrl, setSheetUrl] = useState('');
+  const [sheetName, setSheetName] = useState('');
 
   const officers = users.filter(u => u.role === Role.OFFICER);
+  const canImport = ALLOWED_ROLES.includes(currentUser.role);
 
-  if (currentUser.role !== Role.MANAGER && currentUser.role !== Role.ADMIN && currentUser.role !== Role.CEO) {
+  const loadSources = useCallback(async () => {
+    try {
+      setSources((await sheetSourcesApi.list()).data);
+    } catch (err) {
+      setBanner({ tone: 'error', text: errorMessage(err, 'Could not load linked sheets') });
+    } finally {
+      setSourcesLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (canImport) loadSources();
+  }, [canImport, loadSources]);
+
+  if (!canImport) {
     return (
       <div className="panel p-12 text-center">
         <p className="text-text-secondary">Only Manager / Admin / CEO can import cases.</p>
@@ -30,280 +89,426 @@ const ImportCenter: React.FC<ImportCenterProps> = ({ users, currentUser }) => {
     );
   }
 
-  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    setFile(f);
-    setError('');
+  const fail = (err: unknown, fallback: string) => setBanner({ tone: 'error', text: errorMessage(err, fallback) });
+  const replaceSource = (next: SheetSource) => setSources(list => list.map(s => (s.id === next.id ? next : s)));
+
+  const showPreview = async (nextTarget: Target, load: () => Promise<{ data: ImportPreview }>) => {
+    setBanner(null);
     setLoading(true);
     try {
-      const res = await importApi.preview(f);
-      setPreview(res.data);
+      const { data } = await load();
+      setTarget(nextTarget);
+      setPreview(data);
+      setMapping(data.mapping);
+      setAssignedOfficerId(nextTarget.kind === 'existingSheet' ? nextTarget.source.assignedOfficerId ?? '' : '');
       setStep('preview');
-    } catch (err: any) {
-      setError(err.message || 'Failed to parse file');
+    } catch (err) {
+      fail(err, 'Could not read the data');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleImport = async () => {
-    if (!file) return;
-    setStep('importing');
-    setError('');
+  const previewFile = (file: File) => {
+    if (!/\.(csv|txt)$/i.test(file.name)) {
+      setBanner({ tone: 'error', text: 'Only .csv files. In Excel use Save As → CSV UTF-8.' });
+      return;
+    }
+    showPreview({ kind: 'file', file }, () => importApi.preview(file));
+  };
+
+  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-selecting the same file after going back
+    if (file) previewFile(file);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && !loading) previewFile(file);
+  };
+
+  const handleLinkSheet = () => {
+    const url = sheetUrl.trim();
+    if (!SHEETS_LINK.test(url)) {
+      setBanner({ tone: 'error', text: 'Paste the Google Sheets link from the browser address bar (https://docs.google.com/spreadsheets/...).' });
+      return;
+    }
+    const name = sheetName.trim() || `Sheet ${sources.length + 1}`;
+    showPreview({ kind: 'newSheet', url, name }, () => sheetSourcesApi.preview(url));
+  };
+
+  const handleSync = async (source: SheetSource) => {
+    setBanner(null);
+    setBusySourceId(source.id);
     try {
-      const res = await importApi.importCases(file, assignedOfficerId || undefined);
-      setResult(res.data);
-      setStep('done');
-    } catch (err: any) {
-      setError(err.message || 'Import failed');
-      setStep('preview');
+      const { data } = await sheetSourcesApi.sync(source.id);
+      replaceSource(data.source);
+      if (data.result) {
+        setResult(data.result);
+        setStep('done');
+        onImported?.();
+      } else {
+        setBanner({ tone: 'info', text: `"${source.name}" is up to date — nothing changed since the last sync.` });
+      }
+    } catch (err) {
+      fail(err, 'Sync failed');
+      loadSources(); // the server stored the error status on the source
+    } finally {
+      setBusySourceId(null);
     }
   };
 
-  const reset = () => {
-    setStep('upload');
-    setFile(null);
+  const handleSyncAll = async () => {
+    setBanner(null);
+    let failed = 0;
+    for (const s of sources) {
+      setBusySourceId(s.id);
+      try {
+        replaceSource((await sheetSourcesApi.sync(s.id)).data.source);
+      } catch {
+        failed++; // the per-sheet error is stored on the source and shown on its card
+      }
+    }
+    setBusySourceId(null);
+    await loadSources();
+    onImported?.();
+    setBanner(failed
+      ? { tone: 'error', text: `${failed} of ${sources.length} sheets failed to sync — see the red cards.` }
+      : { tone: 'info', text: `All ${sources.length} sheets synced.` });
+  };
+
+  const handleSourceChange = async (source: SheetSource, patch: Partial<SheetSource>) => {
+    setBanner(null);
+    replaceSource({ ...source, ...patch });
+    try {
+      replaceSource((await sheetSourcesApi.update(source.id, patch)).data);
+    } catch (err) {
+      replaceSource(source);
+      fail(err, 'Could not save the change');
+    }
+  };
+
+  const handleRemove = async (source: SheetSource) => {
+    if (!confirm(`Unlink "${source.name}"? Cases already imported stay in the CRM. The Google Sheet is not touched.`)) return;
+    try {
+      await sheetSourcesApi.remove(source.id);
+      setSources(list => list.filter(s => s.id !== source.id));
+    } catch (err) {
+      fail(err, 'Could not unlink the sheet');
+    }
+  };
+
+  const runImport = async (t: Target): Promise<ImportResult | null> => {
+    if (t.kind === 'file') {
+      return (await importApi.importCases(t.file, assignedOfficerId || undefined, mapping)).data;
+    }
+    const settings = { mapping, assignedOfficerId: assignedOfficerId || null };
+    const source = t.kind === 'newSheet'
+      ? (await sheetSourcesApi.create({ name: t.name, url: t.url, autoSync, intervalMinutes, ...settings })).data
+      : (await sheetSourcesApi.update(t.source.id, settings)).data;
+    setSources(list => [source, ...list.filter(s => s.id !== source.id)]);
+    setSheetUrl('');
+    setSheetName('');
+    const { data } = await sheetSourcesApi.sync(source.id);
+    replaceSource(data.source);
+    return data.result;
+  };
+
+  const handleImport = async () => {
+    if (!target || !preview) return;
+    setStep('importing');
+    setBanner(null);
+    try {
+      const res = await runImport(target);
+      if (res) {
+        setResult(res);
+        setStep('done');
+        onImported?.();
+      } else {
+        reset();
+        setBanner({ tone: 'info', text: 'Mapping saved. The sheet has not changed since the last sync.' });
+      }
+    } catch (err) {
+      fail(err, 'Import failed');
+      setStep('preview');
+      loadSources();
+    }
+  };
+
+  function reset() {
+    setStep('sources');
+    setTarget(null);
     setPreview(null);
     setResult(null);
-    setError('');
+    setMapping({});
     setAssignedOfficerId('');
-  };
+    setBanner(null);
+  }
+
+  const linkHint = describeLink(sheetUrl);
+  const autoCount = sources.filter(s => s.autoSync).length;
+  const errorCount = sources.filter(s => s.lastStatus === 'error').length;
+  const lastImported = sources.reduce((sum, s) => sum + (s.lastResult?.unchanged ? 0 : s.lastResult?.imported ?? 0), 0);
+  const missingRequired = preview ? preview.requiredFields.filter(f => !mapping[f]) : [];
+  const targetLabel = !target ? '' : target.kind === 'file' ? target.file.name : target.kind === 'newSheet' ? target.name : target.source.name;
+  const confirmLabel = target?.kind === 'file'
+    ? `Import ${preview?.rowCount.toLocaleString() ?? 0} rows`
+    : target?.kind === 'newSheet' ? 'Link sheet & import' : 'Save mapping & sync';
+  const stepIndex: 0 | 1 | 2 = step === 'preview' ? 1 : step === 'sources' ? 0 : 2;
 
   return (
     <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            <span className="text-3xl">📥</span>
-            Import Center
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Upload CSV from Google Sheets / Excel — auto-detects columns</p>
+      {/* ── Hero ─────────────────────────────────────────────────────── */}
+      <header className="relative overflow-hidden rounded-2xl bg-[var(--color-sidebar-bg)] px-6 py-6 text-white shadow-floating">
+        <div className="pointer-events-none absolute inset-0 opacity-[0.15] bg-[radial-gradient(circle,rgba(255,255,255,0.5)_1px,transparent_1px)] [background-size:18px_18px]" aria-hidden="true" />
+        <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[var(--color-accent)] opacity-25 blur-3xl" aria-hidden="true" />
+        <div className="relative flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--color-accent-light)]">Data operations</p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight">Import Center</h1>
+            <p className="mt-1 text-sm text-white/60 max-w-xl">Link bank sheets once. New accounts flow into the CRM on schedule, duplicates are skipped and balance changes are flagged.</p>
+          </div>
+          {step === 'sources' ? (
+            sources.length > 1 && (
+              <button onClick={handleSyncAll} disabled={!!busySourceId || loading} className="btn-accent px-4 py-2 text-xs inline-flex items-center gap-2 disabled:opacity-50">
+                <Icon.sync className={`w-4 h-4 ${busySourceId ? 'animate-spin' : ''}`} /> Sync all
+              </button>
+            )
+          ) : step !== 'importing' && (
+            <button onClick={reset} className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold hover:bg-white/10">
+              <Icon.arrowLeft className="w-4 h-4" /> Back to sources
+            </button>
+          )}
         </div>
-        {step !== 'upload' && (
-          <button onClick={reset} className="btn-secondary px-3 py-2 text-xs">Start Over</button>
+        {step === 'sources' ? (
+          <div className="relative mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <KpiTile label="Linked sheets" value={sources.length} hint={sources.length ? `${autoCount} on auto-sync` : 'none yet'} />
+            <KpiTile label="Auto-sync" value={autoCount} hint="server-side, no login needed" tone="text-[var(--color-accent-light)]" />
+            <KpiTile label="New in last syncs" value={lastImported.toLocaleString()} hint="cases added" tone="text-emerald-300" />
+            <KpiTile label="Health" value={!sources.length ? '—' : errorCount ? `${errorCount} issue${errorCount > 1 ? 's' : ''}` : 'All good'} hint={!sources.length ? 'link a sheet to start' : errorCount ? 'see red cards below' : 'every sheet healthy'} tone={errorCount ? 'text-red-300' : sources.length ? 'text-emerald-300' : undefined} />
+          </div>
+        ) : (
+          <div className="relative mt-5 rounded-xl bg-white/[0.06] px-4 py-3">
+            <Stepper current={stepIndex} />
+          </div>
         )}
-      </div>
+      </header>
 
-      {/* Step indicator */}
-      <div className="flex items-center gap-2">
-        {(['upload', 'preview', 'importing', 'done'] as Step[]).map((s, i) => {
-          const active = s === step;
-          const done = (['upload', 'preview', 'importing', 'done'] as Step[]).indexOf(step) > i;
-          return (
-            <React.Fragment key={s}>
-              <div className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-full ${active ? 'bg-[var(--color-primary)] text-white' : done ? 'bg-[var(--color-primary-glow)] text-[var(--color-primary)]' : 'bg-[var(--color-bg-tertiary)] text-text-secondary'}`}>
-                <span className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center text-[10px]">{i + 1}</span>
-                {s === 'upload' ? 'Upload' : s === 'preview' ? 'Preview & Map' : s === 'importing' ? 'Importing' : 'Done'}
-              </div>
-              {i < 3 && <div className={`flex-1 h-0.5 ${done ? 'bg-[var(--color-primary)]' : 'bg-[var(--color-border)]'}`} />}
-            </React.Fragment>
-          );
-        })}
-      </div>
-
-      {error && (
-        <div className="panel p-3 border-l-4 border-red-400 bg-red-50 dark:bg-red-900/20">
-          <p className="text-xs text-red-700 dark:text-red-400 font-semibold">⚠️ {error}</p>
+      {banner && (
+        <div role={banner.tone === 'error' ? 'alert' : 'status'} className={`flex items-start gap-3 rounded-xl border px-4 py-3 ${banner.tone === 'error' ? 'border-[var(--color-danger)]/30 bg-[var(--color-danger-light)] text-[var(--color-danger)]' : 'border-[var(--color-info)]/30 bg-[var(--color-info-light)] text-[var(--color-info)]'}`}>
+          {banner.tone === 'error' ? <Icon.alert className="w-4 h-4 mt-0.5 shrink-0" /> : <Icon.check className="w-4 h-4 mt-0.5 shrink-0" />}
+          <p className="text-xs font-semibold flex-1">{banner.text}</p>
+          <button onClick={() => setBanner(null)} aria-label="Dismiss" className="opacity-70 hover:opacity-100"><Icon.x className="w-4 h-4" /></button>
         </div>
       )}
 
-      {/* ── Step 1: Upload ──────────────────────────────────────────── */}
-      {step === 'upload' && (
-        <div className="panel p-8 text-center space-y-4">
-          <div className="text-5xl">📁</div>
-          <h2 className="text-lg font-bold">Upload CSV file</h2>
-          <p className="text-sm text-text-secondary max-w-md mx-auto">
-            From Google Sheets: <strong>File → Download → Comma Separated Values (.csv)</strong><br />
-            From Excel: <strong>Save As → CSV (Comma delimited)</strong>
-          </p>
-
-          <div className="max-w-2xl mx-auto p-4 bg-[var(--color-bg-tertiary)] rounded-lg text-left space-y-2">
-            <p className="text-[11px] font-bold text-text-tertiary uppercase">Expected columns (auto-detected, case-insensitive)</p>
-            <p className="text-xs text-text-secondary">
-              <strong>Required:</strong> Name, Account, O/S (or Outstanding)<br />
-              <strong>Optional:</strong> CNIC, Number (phone), Email, EID, Passport, Bank, Sub Product, Bucket / Recovery, Date, DOB, LPD, WOD, CIF, ICA, BANK CORD, CRM Status, Sub Status, Contact / Non Contact, Work / Non Work, Tracing Status, CYBER, Status Code
+      {/* ── Sources ──────────────────────────────────────────────────── */}
+      {step === 'sources' && (
+        <>
+          <section className="panel p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Icon.link className="w-4 h-4 text-[var(--color-accent)]" />
+              <h2 className="text-sm font-bold text-text-primary">Link a Google Sheet</h2>
+            </div>
+            <div className="flex flex-col lg:flex-row gap-2">
+              <div className="relative flex-1">
+                <Icon.sheet className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary" />
+                <input
+                  type="url"
+                  value={sheetUrl}
+                  onChange={e => setSheetUrl(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && !loading && handleLinkSheet()}
+                  placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=0"
+                  aria-label="Google Sheet link"
+                  aria-describedby="sheet-link-hint"
+                  className="w-full h-11 pl-9 pr-3 text-sm rounded-xl font-mono"
+                  disabled={loading}
+                />
+              </div>
+              <input
+                type="text"
+                value={sheetName}
+                onChange={e => setSheetName(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && !loading && handleLinkSheet()}
+                placeholder="Name, e.g. ENBD · May"
+                aria-label="Sheet name"
+                className="lg:w-56 h-11 px-3 text-sm rounded-xl"
+                disabled={loading}
+              />
+              <button onClick={handleLinkSheet} disabled={loading || !linkHint?.ok} className="btn-primary h-11 px-5 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50">
+                {loading ? <><Icon.sync className="w-4 h-4 animate-spin" /> Reading sheet…</> : <>Preview <span aria-hidden="true">→</span></>}
+              </button>
+            </div>
+            <p id="sheet-link-hint" className="text-[11px] min-h-[1rem]">
+              {linkHint ? (
+                <span className={`inline-flex items-center gap-1.5 font-semibold ${linkHint.ok ? 'text-[var(--color-success)]' : 'text-text-tertiary'}`}>
+                  {linkHint.ok && <Icon.check className="w-3.5 h-3.5" />} {linkHint.text}
+                </span>
+              ) : (
+                <span className="text-text-tertiary">Sheet must be shared as <strong className="text-text-secondary">Anyone with the link → Viewer</strong>. Open the tab you want, then copy the address bar.</span>
+              )}
             </p>
-            <div className="pt-2 border-t border-[var(--color-border)] space-y-1">
-              <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">⭐ Per-officer assignment (auto)</p>
-              <p className="text-xs text-text-secondary">
-                Add an <strong>"Officer"</strong> or <strong>"Agent"</strong> column to your sheet with values:<br />
-                <code className="text-[11px] bg-[var(--color-bg-primary)] px-1 rounded">AM</code> (Aleena),
-                <code className="text-[11px] bg-[var(--color-bg-primary)] px-1 rounded ml-1">HI</code> (Hirra),
-                <code className="text-[11px] bg-[var(--color-bg-primary)] px-1 rounded ml-1">MB</code> (Mehar),
-                <code className="text-[11px] bg-[var(--color-bg-primary)] px-1 rounded ml-1">GS</code> (Gulaly),
-                <code className="text-[11px] bg-[var(--color-bg-primary)] px-1 rounded ml-1">MG</code> (Mahreen)
-                <br />Or use full names: <code className="text-[11px] bg-[var(--color-bg-primary)] px-1 rounded">Aleena</code>, <code className="text-[11px] bg-[var(--color-bg-primary)] px-1 rounded ml-1">Hirra</code>, etc.
+          </section>
+
+          {!sourcesLoaded ? (
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              {[0, 1].map(i => <div key={i} className="skeleton h-52 rounded-2xl" />)}
+            </div>
+          ) : sources.length > 0 ? (
+            <section className="space-y-3">
+              <div className="flex items-baseline justify-between">
+                <Eyebrow>Connected sources · {sources.length}</Eyebrow>
+              </div>
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {sources.map(s => (
+                  <SheetSourceCard
+                    key={s.id}
+                    source={s}
+                    officers={officers}
+                    isSyncing={busySourceId === s.id}
+                    isDisabled={!!busySourceId || loading}
+                    onSync={() => handleSync(s)}
+                    onEditMapping={() => showPreview({ kind: 'existingSheet', source: s }, () => sheetSourcesApi.preview(s.url, s.mapping))}
+                    onRemove={() => handleRemove(s)}
+                    onChange={patch => handleSourceChange(s, patch)}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : (
+            <section className="panel p-6">
+              <Eyebrow>How it works</Eyebrow>
+              <ol className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-4">
+                {[
+                  { icon: <Icon.users className="w-5 h-5" />, title: 'Share the sheet', text: 'In Google Sheets: Share → Anyone with the link → Viewer.' },
+                  { icon: <Icon.link className="w-5 h-5" />, title: 'Paste the link', text: 'Columns are detected automatically. Fix any wrong match once.' },
+                  { icon: <Icon.sync className="w-5 h-5" />, title: 'It stays in sync', text: 'New rows become cases on schedule. Duplicates are skipped.' },
+                ].map((s, i) => (
+                  <li key={s.title} className="rounded-xl border border-dashed border-[var(--color-border-strong)] p-4">
+                    <div className="flex items-center gap-2">
+                      <span className="h-9 w-9 rounded-lg bg-[var(--color-accent-glow)] text-[var(--color-accent)] flex items-center justify-center">{s.icon}</span>
+                      <span className="font-mono text-[10px] text-text-tertiary">0{i + 1}</span>
+                    </div>
+                    <p className="mt-3 text-sm font-bold text-text-primary">{s.title}</p>
+                    <p className="mt-1 text-xs text-text-secondary">{s.text}</p>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
+          <label
+            onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            className={`group flex items-center gap-4 rounded-2xl border-2 border-dashed px-6 py-5 cursor-pointer transition-colors ${isDragging ? 'border-[var(--color-accent)] bg-[var(--color-accent-glow)]' : 'border-[var(--color-border-strong)] hover:border-[var(--color-accent)] hover:bg-[var(--color-bg-muted)]'}`}
+          >
+            <span className="h-11 w-11 shrink-0 rounded-xl bg-[var(--color-bg-tertiary)] text-text-secondary group-hover:text-[var(--color-accent)] flex items-center justify-center transition-colors">
+              <Icon.upload className="w-5 h-5" />
+            </span>
+            <span className="flex-1">
+              <span className="block text-sm font-bold text-text-primary">{loading ? 'Reading file…' : 'One-time CSV import'}</span>
+              <span className="block text-xs text-text-secondary">Drop a .csv here or click to browse. Same column detection and duplicate checks. Max 20 MB.</span>
+            </span>
+            <input type="file" accept=".csv,.txt" onChange={handleFile} className="sr-only" disabled={loading} />
+          </label>
+        </>
+      )}
+
+      {/* ── Preview & map ────────────────────────────────────────────── */}
+      {step === 'preview' && preview && target && (
+        <div className="space-y-4 pb-24">
+          <div className="panel p-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="min-w-0">
+              <Eyebrow>{target.kind === 'file' ? 'File' : 'Google Sheet'}</Eyebrow>
+              <p className="text-sm font-bold truncate mt-0.5" title={targetLabel}>{targetLabel}</p>
+            </div>
+            <div>
+              <Eyebrow>Rows</Eyebrow>
+              <p className="text-sm font-bold tabular-nums mt-0.5">{preview.rowCount.toLocaleString()}</p>
+            </div>
+            <div>
+              <Eyebrow>Columns</Eyebrow>
+              <p className="text-sm font-bold tabular-nums mt-0.5">{preview.headers.filter(Boolean).length}</p>
+            </div>
+            <div>
+              <Eyebrow>Status</Eyebrow>
+              <p className={`text-sm font-bold mt-0.5 ${missingRequired.length ? 'text-[var(--color-danger)]' : 'text-[var(--color-success)]'}`}>
+                {missingRequired.length ? `${missingRequired.length} required missing` : 'Ready to import'}
               </p>
             </div>
           </div>
 
-          <label className="btn-primary inline-block px-6 py-3 text-sm cursor-pointer">
-            {loading ? 'Parsing...' : '📤 Choose CSV File'}
-            <input type="file" accept=".csv,.txt" onChange={handleFile} className="hidden" disabled={loading} />
-          </label>
+          <MappingEditor preview={preview} mapping={mapping} onChange={setMapping} />
+          <PreviewTable preview={preview} mapping={mapping} />
 
-          <p className="text-[11px] text-text-tertiary">Max ~5,000 rows per import (large files: split into chunks)</p>
+          <section className="panel p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="space-y-2">
+              <Eyebrow>Assign new cases</Eyebrow>
+              <select value={assignedOfficerId} onChange={e => setAssignedOfficerId(e.target.value)} className="w-full h-10 px-3 text-sm rounded-lg">
+                <option value="">Sheet's Officer / Agent column (else the importer)</option>
+                {officers.map(o => (
+                  <option key={o.id} value={o.id}>{o.agentCode ? `${o.agentCode} · ` : ''}{o.name}</option>
+                ))}
+              </select>
+              <p className="text-[11px] text-text-tertiary">An Officer / Agent column with codes (AM, HI, MB, GS, MG) or names always wins.</p>
+            </div>
+            {target.kind === 'newSheet' && (
+              <div className="space-y-2">
+                <Eyebrow>Keep in sync</Eyebrow>
+                <div className="flex items-center gap-3 h-10">
+                  <Switch checked={autoSync} onChange={setAutoSync} label="Auto-sync new rows" />
+                  <span className="text-sm text-text-primary">Auto-sync every</span>
+                  <select value={intervalMinutes} onChange={e => setIntervalMinutes(Number(e.target.value))} disabled={!autoSync} aria-label="Sync interval" className="h-9 px-2 text-sm rounded-lg disabled:opacity-50">
+                    {SYNC_INTERVALS.map(i => <option key={i.minutes} value={i.minutes}>{i.label}</option>)}
+                  </select>
+                </div>
+                <p className="text-[11px] text-text-tertiary">Runs on the server. Unchanged sheets are skipped instantly.</p>
+              </div>
+            )}
+          </section>
+
+          {/* Sticky action bar keeps the decision in view on long mappings. */}
+          <div className="sticky bottom-4 z-10">
+            <div className="panel-glass rounded-2xl px-4 py-3 flex items-center gap-3 shadow-floating">
+              <p className={`text-xs font-semibold flex-1 ${missingRequired.length ? 'text-[var(--color-danger)]' : 'text-text-secondary'}`}>
+                {missingRequired.length
+                  ? 'Map the required (*) columns to continue.'
+                  : `${Object.keys(mapping).length} fields mapped · accounts already in the CRM will be skipped`}
+              </p>
+              <button onClick={reset} className="btn-secondary px-4 py-2 text-sm">Cancel</button>
+              <button onClick={handleImport} disabled={missingRequired.length > 0} className="btn-accent px-5 py-2 text-sm inline-flex items-center gap-2 disabled:opacity-50">
+                {confirmLabel} <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* ── Step 2: Preview & confirm ───────────────────────────────── */}
-      {step === 'preview' && preview && (
-        <>
-          <div className="panel p-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div>
-                <p className="text-[10px] text-text-secondary uppercase">File</p>
-                <p className="text-sm font-bold truncate">{file?.name}</p>
-              </div>
-              <div>
-                <p className="text-[10px] text-text-secondary uppercase">Rows</p>
-                <p className="text-sm font-bold">{preview.rowCount}</p>
-              </div>
-              <div>
-                <p className="text-[10px] text-text-secondary uppercase">Columns</p>
-                <p className="text-sm font-bold">{preview.headers.length}</p>
-              </div>
-              <div>
-                <p className="text-[10px] text-text-secondary uppercase">Mapped</p>
-                <p className="text-sm font-bold text-emerald-600">{Object.keys(preview.mapping ?? {}).length}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Auto-detected mapping */}
-          <div className="panel p-4">
-            <h3 className="text-sm font-bold mb-3">Auto-detected Field Mapping</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {Object.entries(preview.mapping ?? {}).map(([field, csvCol]) => (
-                <div key={field} className="text-xs flex items-center justify-between p-2 rounded bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800">
-                  <span className="font-bold text-emerald-700 dark:text-emerald-400">{field}</span>
-                  <span className="text-text-secondary">←</span>
-                  <span className="text-text-primary truncate ml-1">{csvCol}</span>
-                </div>
-              ))}
-              {preview.headers.filter(h => !Object.values(preview.mapping ?? {}).includes(h)).map(h => (
-                <div key={h} className="text-xs flex items-center justify-between p-2 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 opacity-60">
-                  <span className="text-text-tertiary line-through">unmapped</span>
-                  <span className="text-text-tertiary">←</span>
-                  <span className="text-text-tertiary truncate ml-1">{h}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Sample preview */}
-          <div className="panel overflow-hidden">
-            <div className="p-3 border-b border-[var(--color-border)]">
-              <h3 className="text-sm font-bold">Preview — first {Math.min(5, preview.sampleRows.length)} rows</h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-[var(--color-bg-tertiary)]">
-                  <tr>
-                    {preview.headers.slice(0, 8).map(h => (
-                      <th key={h} className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary whitespace-nowrap">{h}</th>
-                    ))}
-                    {preview.headers.length > 8 && <th className="text-left py-2 px-3 text-[10px] text-text-tertiary">+{preview.headers.length - 8} more</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {preview.sampleRows.slice(0, 5).map((row, i) => (
-                    <tr key={i} className="border-t border-[var(--color-border)]">
-                      {preview.headers.slice(0, 8).map(h => (
-                        <td key={h} className="py-1.5 px-3 text-text-secondary truncate max-w-[150px]">{row[h] || '—'}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Officer assignment */}
-          <div className="panel p-4 space-y-3">
-            <h3 className="text-sm font-bold">Assign Cases To</h3>
-            <select value={assignedOfficerId} onChange={e => setAssignedOfficerId(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg">
-              <option value="">Unassigned (allocate later from Team Allocation)</option>
-              {officers.map(o => (
-                <option key={o.id} value={o.id}>{o.agentCode ? `${o.agentCode} ` : ''}{o.name}</option>
-              ))}
-            </select>
-            <p className="text-[11px] text-text-tertiary">All {preview.rowCount} cases will be assigned to selected officer. Bulk re-assignment possible later.</p>
-          </div>
-
-          <div className="flex gap-2 justify-end">
-            <button onClick={reset} className="btn-secondary px-5 py-2.5 text-sm">Cancel</button>
-            <button onClick={handleImport} className="btn-primary px-5 py-2.5 text-sm font-bold">
-              Import {preview.rowCount} cases →
-            </button>
-          </div>
-        </>
-      )}
-
-      {/* ── Step 3: Importing ──────────────────────────────────────── */}
       {step === 'importing' && (
-        <div className="panel p-12 text-center space-y-4">
-          <div className="animate-spin w-12 h-12 mx-auto border-4 border-[var(--color-primary)] border-t-transparent rounded-full" />
-          <p className="text-sm font-bold">Importing... please wait</p>
-          <p className="text-xs text-text-tertiary">Creating debtors, loans, and cases. May take 30-60 seconds for large files.</p>
+        <div className="panel p-12 flex flex-col items-center text-center gap-4">
+          <div className="relative h-14 w-14">
+            <div className="absolute inset-0 rounded-full border-4 border-[var(--color-bg-tertiary)]" />
+            <div className="absolute inset-0 rounded-full border-4 border-[var(--color-accent)] border-t-transparent animate-spin" />
+            <Icon.sheet className="absolute inset-0 m-auto w-5 h-5 text-[var(--color-accent)]" />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-text-primary">Importing {targetLabel}…</p>
+            <p className="text-xs text-text-tertiary mt-1">Checking duplicates, creating debtors, loans and cases. Large sheets take up to a minute.</p>
+          </div>
         </div>
       )}
 
-      {/* ── Step 4: Done ───────────────────────────────────────────── */}
       {step === 'done' && result && (
         <>
-          <div className="panel p-8 text-center bg-gradient-to-br from-emerald-50 to-blue-50 dark:from-emerald-900/20 dark:to-blue-900/20">
-            <div className="text-6xl mb-3">✅</div>
-            <h2 className="text-2xl font-bold mb-2">Import Complete</h2>
-            <div className="grid grid-cols-3 gap-4 max-w-md mx-auto mt-4">
-              <div>
-                <p className="text-3xl font-bold text-emerald-600">{result.imported}</p>
-                <p className="text-[11px] text-text-tertiary">Imported</p>
-              </div>
-              <div>
-                <p className="text-3xl font-bold text-amber-600">{result.skipped}</p>
-                <p className="text-[11px] text-text-tertiary">Skipped</p>
-              </div>
-              <div>
-                <p className="text-3xl font-bold text-text-primary">{result.imported + result.skipped}</p>
-                <p className="text-[11px] text-text-tertiary">Total</p>
-              </div>
-            </div>
-          </div>
-
-          {result.byOfficer && result.byOfficer.length > 0 && (
-            <div className="panel">
-              <div className="p-3 border-b border-[var(--color-border)]">
-                <h3 className="text-sm font-bold">Distribution by officer</h3>
-              </div>
-              <div className="p-3 space-y-2">
-                {result.byOfficer.map(o => (
-                  <div key={o.officerId} className="flex items-center justify-between text-sm">
-                    <span className="font-semibold">{o.officerName}</span>
-                    <span className="px-3 py-1 text-xs font-bold rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
-                      {o.count} cases
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {result.errors.length > 0 && (
-            <div className="panel">
-              <div className="p-3 border-b border-[var(--color-border)]">
-                <h3 className="text-sm font-bold">Skipped rows ({result.errors.length})</h3>
-              </div>
-              <div className="max-h-[300px] overflow-y-auto p-3 space-y-1 text-xs">
-                {result.errors.slice(0, 50).map((e, i) => <p key={i} className="text-amber-700 dark:text-amber-400">{e}</p>)}
-                {result.errors.length > 50 && <p className="text-text-tertiary">... and {result.errors.length - 50} more</p>}
-              </div>
-            </div>
-          )}
-
-          <div className="flex gap-2 justify-end">
-            <button onClick={reset} className="btn-primary px-5 py-2.5 text-sm">Import another file</button>
+          <ImportResultView result={result} />
+          <div className="flex justify-end">
+            <button onClick={reset} className="btn-primary px-5 py-2.5 text-sm inline-flex items-center gap-2">
+              <Icon.arrowLeft className="w-4 h-4" /> Back to sources
+            </button>
           </div>
         </>
       )}

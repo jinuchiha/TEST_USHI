@@ -9,12 +9,17 @@ import {
 import { Server, Socket } from 'socket.io';
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { SkipThrottle } from '@nestjs/throttler';
 
 const wsOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173,http://localhost:3000')
   .split(',')
   .map(o => o.trim())
   .filter(Boolean);
 
+// The global ThrottlerGuard is HTTP-only (it reads req/res via switchToHttp); applied to socket
+// messages it would fail or key every client as one tracker. Sockets are JWT-authenticated at
+// handshake (unauthenticated sockets are dropped immediately in handleConnection).
+@SkipThrottle()
 @WebSocketGateway({
   cors: {
     origin: wsOrigins,

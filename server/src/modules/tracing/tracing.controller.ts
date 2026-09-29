@@ -1,11 +1,9 @@
 import { Controller, Get, Post, Patch, Body, Param, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { SkipThrottle } from '@nestjs/throttler';
-import { TracingService } from './tracing.service';
+import { TracingService, TracingActor } from './tracing.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
-@SkipThrottle()
 @ApiTags('Tracing')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
@@ -17,15 +15,17 @@ export class TracingController {
   @ApiOperation({ summary: 'Add a new contact record for a debtor' })
   async addContact(
     @Body() body: { debtorId: string; caseId?: string; type: string; value: string; label?: string; source?: string; notes?: string },
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: TracingActor,
   ) {
-    const data = await this.tracingService.addContact({ ...body, addedBy: userId } as any);
+    await this.tracingService.assertDebtorAccess(body.debtorId, user);
+    const data = await this.tracingService.addContact({ ...body, addedBy: user.id } as any);
     return { data };
   }
 
   @Get('contacts/:debtorId')
   @ApiOperation({ summary: 'Get all contacts for a debtor' })
-  async getContacts(@Param('debtorId') debtorId: string) {
+  async getContacts(@Param('debtorId') debtorId: string, @CurrentUser() user: TracingActor) {
+    await this.tracingService.assertDebtorAccess(debtorId, user);
     const data = await this.tracingService.getContactsByDebtor(debtorId);
     return { data };
   }
@@ -35,7 +35,9 @@ export class TracingController {
   async updateStatus(
     @Param('id') id: string,
     @Body() body: { status: string; notes?: string },
+    @CurrentUser() user: TracingActor,
   ) {
+    await this.tracingService.assertContactAccess(id, user);
     const data = await this.tracingService.updateContactStatus(id, body.status as any, body.notes);
     return { data };
   }
@@ -45,21 +47,25 @@ export class TracingController {
   async logAttempt(
     @Param('id') id: string,
     @Body() body: { success: boolean },
+    @CurrentUser() user: TracingActor,
   ) {
+    await this.tracingService.assertContactAccess(id, user);
     const data = await this.tracingService.logAttempt(id, body.success);
     return { data };
   }
 
   @Get('success-rate/:debtorId')
   @ApiOperation({ summary: 'Get contact success rate for a debtor' })
-  async successRate(@Param('debtorId') debtorId: string) {
+  async successRate(@Param('debtorId') debtorId: string, @CurrentUser() user: TracingActor) {
+    await this.tracingService.assertDebtorAccess(debtorId, user);
     const data = await this.tracingService.getContactSuccessRate(debtorId);
     return { data };
   }
 
   @Get('timeline/:debtorId')
   @ApiOperation({ summary: 'Get tracing timeline for a debtor' })
-  async timeline(@Param('debtorId') debtorId: string) {
+  async timeline(@Param('debtorId') debtorId: string, @CurrentUser() user: TracingActor) {
+    await this.tracingService.assertDebtorAccess(debtorId, user);
     const data = await this.tracingService.getTracingTimeline(debtorId);
     return { data };
   }

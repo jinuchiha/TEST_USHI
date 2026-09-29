@@ -3,10 +3,25 @@ import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
+// cookie-parser is CommonJS (module.exports = fn) and esModuleInterop is off, hence import *.
+import * as cookieParser from 'cookie-parser';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // The API is reached through a local ngrok/cloudflared tunnel, so every socket peer is
+  // 127.0.0.1. Trusting the proxy makes req.ip the real client IP (from X-Forwarded-For),
+  // which is what the ThrottlerGuard keys on — otherwise all users share one rate-limit bucket.
+  // Default 'loopback': X-Forwarded-For is only honoured when the peer is the local tunnel
+  // agent, so a client hitting the port directly cannot spoof its IP. Caveat: if the tunnel
+  // runs elsewhere (other container/host) set TRUST_PROXY to its hop count or subnet, and
+  // never expose the port publicly with TRUST_PROXY=true — clients could then forge XFF.
+  app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
+
+  // Reads the httpOnly refresh-token cookie on /api/auth/refresh and /api/auth/logout.
+  app.use(cookieParser());
 
   const configService = app.get(ConfigService);
 
@@ -61,6 +76,16 @@ async function bootstrap() {
   const port = process.env.PORT || 3000;
   await app.listen(port);
   console.log(`Server running on http://localhost:${port}`);
+}
+
+/** TRUST_PROXY: 'false' | 'true' | hop count ('1') | Express preset/subnets ('loopback'). */
+function parseTrustProxy(raw: string | undefined): boolean | number | string {
+  const value = (raw ?? '').trim();
+  if (!value) return 'loopback';
+  if (value === 'false') return false;
+  if (value === 'true') return true;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value;
 }
 
 bootstrap();

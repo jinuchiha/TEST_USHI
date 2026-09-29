@@ -45,8 +45,9 @@ export class CasesController {
 
   @Get('search')
   @ApiOperation({ summary: 'Search cases' })
-  async search(@Query() filters: CaseFilterDto) {
-    return this.casesService.findAll(filters);
+  async search(@Query() filters: CaseFilterDto, @CurrentUser() user: any) {
+    // Same scoping as GET /api/cases: officers only ever see their own cases.
+    return this.casesService.findAll(filters, user?.id, user?.role);
   }
 
   @Get('flagged-duplicates')

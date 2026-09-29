@@ -1,13 +1,11 @@
 import { Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { SkipThrottle } from '@nestjs/throttler';
 import { SchedulerService } from './scheduler.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Role } from '../../common/enums';
 
-@SkipThrottle()
 @ApiTags('Scheduler')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)

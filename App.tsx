@@ -1,9 +1,9 @@
 
 
 
-import React, { useState, useEffect, useMemo, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, lazy } from 'react';
 import { CASES, COORDINATORS, DEBTORS, LOANS, SIDEBAR_NAV_ITEMS, UNASSIGNED_USER, USERS, ICONS } from './constants';
-import { User, EnrichedCase, Debtor, Loan, Case, Role, HelpRequest, Notification, Action, ActionType, CRMStatus, SubStatus, UpdateCaseResult, NotificationReply, LoginRecord, LogPaymentSubmitData, AllocationLogEntry } from './types';
+import { User, EnrichedCase, Debtor, Loan, Case, Role, HelpRequest, Notification, Action, ActionType, CRMStatus, SubStatus, UpdateCaseResult, NotificationReply, LoginRecord, LogPaymentSubmitData, AllocationLogEntry, NavItem } from './types';
 import Login from './components/auth/Login';
 import Layout from './components/shared/Layout';
 import PlaceholderView from './components/placeholder/PlaceholderView';
@@ -88,6 +88,56 @@ const ImportCenter = lazy(() => import('./components/import/ImportCenter'));
 const DailyFocus = lazy(() => import('./components/daily-focus/DailyFocus'));
 
 
+const ROLE_HOME_VIEW: Partial<Record<Role, string>> = {
+  [Role.MANAGER]: 'dashboard-manager',
+  [Role.ADMIN]: 'dashboard-manager', // Admin == Manager merged
+  [Role.CEO]: 'dashboard-ceo',
+  [Role.FINANCE]: 'dashboard-accountant',
+};
+const homeViewFor = (role: Role) => ROLE_HOME_VIEW[role] ?? 'dashboard-officer';
+
+/** Views a role may open from a URL: its home view plus every sidebar entry (and child) granted to it. */
+function isViewAllowed(view: string, role: Role): boolean {
+  if (view === homeViewFor(role)) return true;
+  const walk = (items: NavItem[]): boolean =>
+    items.some(i => (i.view === view && (!i.roles || i.roles.includes(role))) || (i.children ? walk(i.children) : false));
+  return walk(SIDEBAR_NAV_ITEMS);
+}
+
+/** URL for the current screen: ?caseId=… for a case, ?view=… otherwise (old ?caseId links keep working). */
+function urlFor(view: string, caseId: string | null): string {
+  const params = new URLSearchParams();
+  if (view === 'case-detail' && caseId) params.set('caseId', caseId);
+  else if (view && view !== 'dashboard') params.set('view', view);
+  const query = params.toString();
+  return `${window.location.pathname}${query ? `?${query}` : ''}`;
+}
+
+const CASES_PAGE_SIZE = 1000;
+const CASES_PARALLEL_PAGES = 3;
+
+/**
+ * Load every case the user may see, page by page (server scopes officers to their own cases).
+ * ponytail: the whole portfolio still lives in browser memory for the dashboards; past ~50k cases
+ * move dashboards to server aggregates and lists to server-side paging.
+ */
+async function fetchAllCases(): Promise<{ data: any[]; meta: { total: number } }> {
+  const first = await casesApi.getAll({ page: 1, limit: CASES_PAGE_SIZE });
+  const total: number = first.meta?.total ?? first.data?.length ?? 0;
+  const pages = Math.ceil(total / CASES_PAGE_SIZE);
+  const rest: any[][] = [];
+  for (let p = 2; p <= pages; p += CASES_PARALLEL_PAGES) {
+    const batch = Array.from({ length: Math.min(CASES_PARALLEL_PAGES, pages - p + 1) }, (_, i) =>
+      casesApi.getAll({ page: p + i, limit: CASES_PAGE_SIZE }).then((r: any) => r.data ?? []),
+    );
+    rest.push(...(await Promise.all(batch)));
+  }
+  // Rows can shift between page requests if cases are added meanwhile; de-duplicate by id.
+  const byId = new Map<string, any>();
+  for (const c of [first.data ?? [], ...rest].flat()) byId.set(c.id, c);
+  return { data: Array.from(byId.values()), meta: { total } };
+}
+
 const IDLE_TIMEOUT_MS = 600000; // 10 minutes — officers are on calls for 5-10 min
 const IDLE_WARNING_MS = 480000; // 8 minutes — warn 2 minutes before logout
 
@@ -100,7 +150,7 @@ const App: React.FC = () => {
 
   const [activeView, setActiveView] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('caseId') ? 'case-detail' : 'dashboard';
+    return params.get('caseId') ? 'case-detail' : params.get('view') || 'dashboard';
   });
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -118,10 +168,20 @@ const App: React.FC = () => {
   
   // Global toast notification system
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 2500);
+    // A new toast restarts the timer, so an older timeout cannot hide it early. Errors stay longer to be read.
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), type === 'error' ? 6000 : 2500);
   }, []);
+  /** Optimistic updates roll back via onFail, and the user always sees that the server rejected the change. */
+  const reportFailure = useCallback((what: string, onFail?: () => void) => (err: unknown) => {
+    console.error(`${what} failed`, err);
+    onFail?.();
+    const reason = err instanceof Error && err.message ? ` — ${err.message}` : '';
+    showToast(`${what} failed${reason}`, 'error');
+  }, [showToast]);
 
   const [dataRefreshKey, setDataRefreshKey] = useState(0);
   const [isAddCaseModalOpen, setIsAddCaseModalOpen] = useState(false);
@@ -264,6 +324,40 @@ const App: React.FC = () => {
     };
   }, [currentUser?.id]);
 
+  // ── URL ⇄ screen sync: every screen has a URL, Back/Forward work, links can be shared ──
+  const isApplyingPopRef = useRef(false);
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const fromPop = isApplyingPopRef.current;
+    isApplyingPopRef.current = false;
+    const next = urlFor(activeView, selectedCaseId);
+    const current = window.location.pathname + window.location.search;
+    if (fromPop || next === current) return;
+    // Landing on the bare app URL is not a navigation worth a Back step.
+    if (window.location.search === '') window.history.replaceState(null, '', next);
+    else window.history.pushState(null, '', next);
+  }, [activeView, selectedCaseId, isAuthenticated]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const role = currentUser.role;
+    const onPop = () => {
+      const params = new URLSearchParams(window.location.search);
+      const caseId = params.get('caseId');
+      const view = params.get('view');
+      isApplyingPopRef.current = true;
+      if (caseId) {
+        setSelectedCaseId(caseId);
+        setActiveView('case-detail');
+      } else {
+        setSelectedCaseId(null);
+        setActiveView(view && isViewAllowed(view, role) ? view : homeViewFor(role));
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [currentUser]);
+
   // ── Keyboard shortcuts for case modal ──
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -302,10 +396,10 @@ const App: React.FC = () => {
   useEffect(() => {
     if (isAuthenticated && currentUser) {
       // Load users
-      usersApi.getAll().then(res => setUsers(res.data)).catch(console.error);
+      usersApi.getAll().then(res => setUsers(res.data)).catch(reportFailure('Loading team members'));
 
       // Load cases with enriched data (the API returns joined data)
-      casesApi.getAll({ limit: 5000 }).then(res => {
+      fetchAllCases().then(res => {
         if (res.data) {
           // Map API cases to local format
           const apiCases: Case[] = res.data.map((c: any) => ({
@@ -387,19 +481,13 @@ const App: React.FC = () => {
       // Load notifications
       notificationsApi.getAll().then(res => {
         if (res.data) setNotifications(res.data.map((n: any) => ({ ...n, timestamp: n.createdAt || n.timestamp })));
-      }).catch(console.error);
+      }).catch(console.error); // background refresh: a failed read keeps the current list, no toast spam
 
-      // Respect ?caseId=... deep link — don't override case-detail boot view.
-      const hasCaseIdParam = new URLSearchParams(window.location.search).get('caseId');
-      if (!hasCaseIdParam) {
-        let initialView = 'dashboard-officer';
-        switch(currentUser.role) {
-            case Role.MANAGER: initialView = 'dashboard-manager'; break;
-            case Role.ADMIN: initialView = 'dashboard-manager'; break;  // Admin == Manager merged
-            case Role.CEO: initialView = 'dashboard-ceo'; break;
-            case Role.FINANCE: initialView = 'dashboard-accountant'; break;
-        }
-        setActiveView(initialView);
+      // Respect ?caseId=… and ?view=… deep links; a view the role may not open falls back to its home.
+      const bootParams = new URLSearchParams(window.location.search);
+      const urlView = bootParams.get('view');
+      if (!bootParams.get('caseId') && !(urlView && isViewAllowed(urlView, currentUser.role))) {
+        setActiveView(homeViewFor(currentUser.role));
       }
     }
   }, [isAuthenticated, currentUser?.id, dataRefreshKey]);
@@ -430,7 +518,9 @@ const App: React.FC = () => {
           localStorage.setItem('rv_attendance_v2', JSON.stringify(records));
         }
       }
-    } catch {}
+    } catch (err) {
+      console.error('handleCheckOut: localStorage error', err);
+    }
   }, [currentUser]);
 
   const handleLogout = useCallback(() => {
@@ -626,7 +716,7 @@ const App: React.FC = () => {
             const oldCase = newCases[caseIndex];
             const oldLoan = loanMap.get(oldCase.loanId);
             if (!oldLoan) {
-                setToast({ message: 'Loan not found for this case — cannot log payment.', type: 'error' });
+                showToast('Loan not found for this case — cannot log payment.', 'error');
                 return prevCases;
             }
 
@@ -686,7 +776,10 @@ const App: React.FC = () => {
     const handleVerifyPayment = (caseId: string, actionId: string) => {
         if (!currentUser || currentUser.role !== Role.FINANCE) return;
 
-        actionsApi.verifyPayment(actionId).catch(console.error);
+        const snapshot = cases.find(c => c.id === caseId);
+        actionsApi.verifyPayment(actionId).catch(reportFailure('Payment verification', () => {
+            if (snapshot) setCases(prev => prev.map(c => (c.id === caseId ? snapshot : c)));
+        }));
 
         setCases(prevCases => {
             const newCases = [...prevCases];
@@ -723,11 +816,17 @@ const App: React.FC = () => {
     const caseToUpdate = cases.find(c => c.id === caseId);
     if (!caseToUpdate) return;
 
+    const prevDebtor = debtors.find(d => d.id === caseToUpdate.debtorId);
+    const prevLoan = loans.find(l => l.id === caseToUpdate.loanId);
     if (Object.keys(debtorDetails).length > 0) {
-      debtorsApi.update(caseToUpdate.debtorId, debtorDetails).catch(console.error);
+      debtorsApi.update(caseToUpdate.debtorId, debtorDetails).catch(reportFailure('Saving debtor details', () => {
+        if (prevDebtor) setDebtors(prev => prev.map(d => (d.id === prevDebtor.id ? prevDebtor : d)));
+      }));
     }
     if (Object.keys(loanDetails).length > 0) {
-      loansApi.update(caseToUpdate.loanId, loanDetails).catch(console.error);
+      loansApi.update(caseToUpdate.loanId, loanDetails).catch(reportFailure('Saving loan details', () => {
+        if (prevLoan) setLoans(prev => prev.map(l => (l.id === prevLoan.id ? prevLoan : l)));
+      }));
     }
 
     setDebtors(prev => prev.map(d => d.id === caseToUpdate.debtorId ? {...d, ...debtorDetails} : d));
@@ -738,7 +837,7 @@ const App: React.FC = () => {
   const handleReassign = (caseIds: string[], newOfficerId: string) => {
     if (!currentUser) return;
     if (currentUser.role !== Role.MANAGER && currentUser.role !== Role.ADMIN && currentUser.role !== Role.CEO) {
-      setToast({ message: 'Only Manager / Admin / CEO can reassign cases.', type: 'error' });
+      showToast('Only Manager / Admin / CEO can reassign cases.', 'error');
       return;
     }
     const newOfficer = users.find(u => u.id === newOfficerId);
@@ -747,12 +846,17 @@ const App: React.FC = () => {
     const firstCase = cases.find(c => c.id === caseIds[0]);
     const isInitialAssignment = firstCase && (firstCase.assignedOfficerId === UNASSIGNED_USER.id || firstCase.statusCode === 'UNASSIGNED');
 
-    casesApi.bulkReassign(caseIds, newOfficerId).catch(console.error);
+    const idSet = new Set(caseIds);
+    const snapshots = new Map(cases.filter(c => idSet.has(c.id)).map(c => [c.id, c]));
+    casesApi.bulkReassign(caseIds, newOfficerId).catch(reportFailure(`Reassigning ${caseIds.length} case(s)`, () => {
+      setCases(prev => prev.map(c => snapshots.get(c.id) ?? c));
+      setAllocationLog(prev => prev.filter(entry => !(entry.recipientId === newOfficerId && entry.caseIds === caseIds)));
+    }));
     allocationsApi.allocate({
       recipientId: newOfficerId,
       caseIds,
       type: isInitialAssignment ? 'Initial Assignment' : 'Re-Assignment',
-    }).catch(console.error);
+    }).catch(reportFailure('Recording the allocation log'));
 
     // Update local state immediately (optimistic)
     setCases(prev => prev.map(c => {
@@ -848,7 +952,7 @@ const App: React.FC = () => {
   const handleConfirmWithdrawal = (caseId: string) => {
     if (!currentUser) return;
     if (currentUser.role !== Role.MANAGER && currentUser.role !== Role.ADMIN && currentUser.role !== Role.CEO) {
-      setToast({ message: 'Only Manager / Admin / CEO can confirm withdrawals.', type: 'error' });
+      showToast('Only Manager / Admin / CEO can confirm withdrawals.', 'error');
       return;
     }
     setCases(prev => prev.map(c => c.id === caseId ? {
@@ -977,21 +1081,27 @@ const App: React.FC = () => {
   }, [enrichedCases, showToast]);
 
   const handleDeleteCase = useCallback((caseId: string, reason: string) => {
-    casesApi.delete(caseId, reason).catch(console.error);
+    const deleted = cases.find(c => c.id === caseId);
+    casesApi.delete(caseId, reason).catch(reportFailure('Deleting the case', () => {
+      if (deleted) setCases(prev => (prev.some(c => c.id === caseId) ? prev : [...prev, deleted]));
+    }));
     setCases(prev => prev.filter(c => c.id !== caseId));
     setSelectedCaseId(null);
     setActiveView(prevCaseView);
     showToast('Case deleted', 'success');
-  }, [showToast, prevCaseView]);
+  }, [showToast, reportFailure, prevCaseView, cases]);
 
   const handleRequestHelp = (query: string) => {
     if (!currentUser) return;
-    helpRequestsApi.create(query).catch(console.error);
+    const timestamp = new Date().toISOString();
+    helpRequestsApi.create(query).catch(reportFailure('Sending the help request', () => {
+      setHelpRequests(prev => prev.filter(r => !(r.userId === currentUser.id && r.timestamp === timestamp)));
+    }));
     setHelpRequests(prev => [...prev, {
         userId: currentUser.id,
         userName: currentUser.name,
         userRole: currentUser.role,
-        timestamp: new Date().toISOString(),
+        timestamp,
         query,
         status: 'pending'
     }]);
@@ -1032,9 +1142,12 @@ const App: React.FC = () => {
   };
   
    const handleSendNotification = (recipientId: string, message: string, priority: 'Normal' | 'Urgent', isTask: boolean) => {
-        notificationsApi.create({ recipientId, message, priority, isTask }).catch(console.error);
+        const notificationId = `notif-${Date.now()}`;
+        notificationsApi.create({ recipientId, message, priority, isTask }).catch(reportFailure('Sending the notification', () => {
+            setNotifications(prev => prev.filter(n => n.id !== notificationId));
+        }));
         const newNotification: Notification = {
-            id: `notif-${Date.now()}`,
+            id: notificationId,
             senderId: currentUser!.id,
             senderName: currentUser!.name,
             recipientId,
@@ -1075,16 +1188,27 @@ const App: React.FC = () => {
     
     const handleAddUser = (name: string, role: Role, password: string, target?: number) => {
       usersApi.create({ name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@crm.com`, password, role, target })
-        .then(res => setUsers(prev => [...prev, { ...res.data, password }]))
-        .catch(console.error);
+        .then(res => {
+          setUsers(prev => [...prev, { ...res.data, password }]);
+          showToast(`${name} added`, 'success');
+        })
+        .catch(reportFailure(`Adding ${name}`));
     };
     const handleRemoveUser = (userId: string) => {
-      usersApi.deactivate(userId).catch(console.error);
+      const prevUsers = users;
+      const reassigned = new Map(cases.filter(c => c.assignedOfficerId === userId).map(c => [c.id, c]));
+      usersApi.deactivate(userId).catch(reportFailure('Deactivating the user', () => {
+        setUsers(prevUsers);
+        setCases(prev => prev.map(c => reassigned.get(c.id) ?? c));
+      }));
       setUsers(prev => prev.filter(u => u.id !== userId));
       setCases(prev => prev.map(c => c.assignedOfficerId === userId ? { ...c, assignedOfficerId: UNASSIGNED_USER.id, statusCode: 'UNASSIGNED' } : c));
     };
     const handleUpdateUser = (userId: string, updatedData: Partial<User>) => {
-      usersApi.update(userId, updatedData).catch(console.error);
+      const prevUser = users.find(u => u.id === userId);
+      usersApi.update(userId, updatedData).catch(reportFailure('Saving the user', () => {
+        if (prevUser) setUsers(prev => prev.map(u => (u.id === userId ? prevUser : u)));
+      }));
       setUsers(prev => prev.map(u => u.id === userId ? { ...u, ...updatedData } : u));
     };
     
@@ -1104,7 +1228,7 @@ const App: React.FC = () => {
       case 'payments': return <PaymentsView cases={enrichedCases} currentUser={currentUser!} onVerifyPayment={handleVerifyPayment} />;
       case 'system-audit': return <AdminAuditView loginHistory={loginHistory} users={users} />;
       case 'help-requests': return <HelpRequestsView helpRequests={helpRequests} onResolveHelpRequest={handleResolveHelpRequest} users={users} onAdminReply={handleAdminReply} />;
-      case 'duplicates-review': return <DuplicatesReview currentUser={currentUser!} allCases={enrichedCases} users={users} onSelectCase={handleSelectCase} onCaseDeleted={() => setDataRefreshKey(k => k + 1)} onFlagDuplicate={() => setDataRefreshKey(k => k + 1)} />;
+      case 'duplicates-review': return <DuplicatesReview currentUser={currentUser!} allCases={enrichedCases} users={users} onSelectCase={handleSelectCase} onCaseDeleted={() => setDataRefreshKey(k => k + 1)} />;
       case 'notification-center': return <NotificationCenterView notifications={notifications} users={users} currentUser={currentUser!} />;
       case 'dashboard-officer-summary': return <OfficerSummaryDashboard coordinators={coordinators} cases={enrichedCases} />;
       case 'annual-forecast': return <AnnualForecastReport cases={enrichedCases} coordinators={coordinators} />;
@@ -1150,7 +1274,7 @@ const App: React.FC = () => {
       case 'officer-xp': return <OfficerXP cases={enrichedCases} users={users} currentUser={currentUser!} />;
       case 'family-network': return <FamilyNetwork cases={enrichedCases} currentUser={currentUser!} onSelectCase={handleSelectCase} />;
       case 'crystal-ball': return <CrystalBall cases={enrichedCases} currentUser={currentUser!} onSelectCase={handleSelectCase} />;
-      case 'import-center': return <ImportCenter users={users} currentUser={currentUser!} />;
+      case 'import-center': return <ImportCenter users={users} currentUser={currentUser!} onImported={() => setDataRefreshKey(k => k + 1)} />;
       case 'daily-focus': return <DailyFocus cases={enrichedCases} currentUser={currentUser!} onSelectCase={handleSelectCase} />;
 
       // Placeholder views

@@ -92,9 +92,14 @@ const Login: React.FC<LoginProps> = () => {
     e.preventDefault();
     setError('');
     setLoading(true);
-    const success = await apiLogin(email, password);
+    const result = await apiLogin(email, password);
     setLoading(false);
-    if (!success) setError('Invalid email or password.');
+    if (result === true) return;
+    if (typeof result === 'string') {
+      setError(result);
+    } else {
+      setError('Invalid email or password.');
+    }
   };
 
   return (

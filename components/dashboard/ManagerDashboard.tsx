@@ -125,7 +125,7 @@ interface OfficerRow {
   ptps: number;
   collections: number;
   contactRate: number;
-  dpdReduction: number;
+  dpdReduction: number | null; // null = not tracked (no DPD history source)
 }
 
 const heatColor = (value: number, target: number): string => {
@@ -343,7 +343,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
 
       return {
         id: officer.id, name: officer.name, casesWorked, calls, ptps, collections,
-        contactRate: officerContactRate, dpdReduction: Math.round(Math.random() * 10), // placeholder
+        contactRate: officerContactRate, dpdReduction: null,
       };
     });
 
@@ -739,7 +739,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
                       <td className={`px-3 py-3 text-center rounded ${heatColor(o.ptps, OFFICER_TARGETS.ptps)}`}>{o.ptps}</td>
                       <td className={`px-3 py-3 text-center rounded ${heatColor(o.collections, OFFICER_TARGETS.collections)}`}>{formatCurrency(o.collections, 'AED')}</td>
                       <td className={`px-3 py-3 text-center rounded ${heatColor(o.contactRate, OFFICER_TARGETS.contactRate)}`}>{o.contactRate}%</td>
-                      <td className={`px-3 py-3 text-center rounded ${heatColor(o.dpdReduction, OFFICER_TARGETS.dpdReduction)}`}>{o.dpdReduction} days</td>
+                      <td className={`px-3 py-3 text-center rounded ${o.dpdReduction === null ? 'text-text-tertiary' : heatColor(o.dpdReduction, OFFICER_TARGETS.dpdReduction)}`} title={o.dpdReduction === null ? 'Not tracked yet' : undefined}>{o.dpdReduction === null ? '—' : `${o.dpdReduction} days`}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -34,11 +34,9 @@ const NavItem: React.FC<{
     activeView: string,
     setActiveView: (view: string) => void,
     totalCasesCount?: number,
-}> = ({ item, activeView, setActiveView, totalCasesCount }) => {
-    if (item.isHeading) {
-        return <h3 className="px-4 pt-4 pb-2 text-xs font-bold uppercase text-text-secondary/60 tracking-wider">{item.label}</h3>
-    }
-    
+    onClose?: () => void,
+}> = ({ item, activeView, setActiveView, totalCasesCount, onClose }) => {
+    // Hooks run before any early return (rules of hooks).
     const hasChildren = useMemo(() => item.children && item.children.length > 0, [item.children]);
     const isChildActive = useMemo(() => {
         if (!hasChildren) return false;
@@ -53,6 +51,10 @@ const NavItem: React.FC<{
         }
     }, [isChildActive]);
 
+    if (item.isHeading) {
+        return <h3 className="px-4 pt-4 pb-2 text-xs font-bold uppercase text-text-secondary/60 tracking-wider">{item.label}</h3>
+    }
+
     const isDirectlyActive = activeView === item.view;
     const isActive = isDirectlyActive || isChildActive;
 
@@ -61,6 +63,7 @@ const NavItem: React.FC<{
             setIsOpen(prev => !prev);
         } else if (item.view) {
             setActiveView(item.view);
+            onClose?.();
         }
     };
 
@@ -90,7 +93,7 @@ const NavItem: React.FC<{
                         return (
                              <li key={index}>
                                 <button
-                                    onClick={() => child.view && setActiveView(child.view)}
+                                    onClick={() => { if (child.view) { setActiveView(child.view); onClose?.(); } }}
                                     aria-current={isChildLinkActive ? 'page' : undefined}
                                     className={`w-full text-left px-3 py-1.5 text-[12px] rounded-lg flex items-center transition-colors duration-150 ${
                                         isChildLinkActive
@@ -117,7 +120,8 @@ const Sidebar: React.FC<{
     currentUser: User,
     onRequestHelp: () => void,
     totalCasesCount?: number,
-}> = ({ navItems, activeView, setActiveView, onHomeClick, currentUser, onRequestHelp, totalCasesCount }) => {
+    onClose?: () => void,
+}> = ({ navItems, activeView, setActiveView, onHomeClick, currentUser, onRequestHelp, totalCasesCount, onClose }) => {
     
     const filteredNavItems = useMemo(() => {
         const filterItems = (items: NavItemType[]): NavItemType[] => {
@@ -152,7 +156,7 @@ const Sidebar: React.FC<{
             <nav className="flex-1 py-2 overflow-y-auto">
                 <ul>
                     {filteredNavItems.map((item, index) => (
-                        <NavItem key={index} item={item} activeView={activeView} setActiveView={setActiveView} totalCasesCount={totalCasesCount} />
+                        <NavItem key={index} item={item} activeView={activeView} setActiveView={setActiveView} totalCasesCount={totalCasesCount} onClose={onClose} />
                     ))}
                 </ul>
             </nav>
@@ -397,7 +401,7 @@ const Header: React.FC<{
                         )}
                     </HeaderButton>
                     {showOfficerNotifications && (
-                        <div className="absolute right-0 mt-3 w-96 panel z-50 flex flex-col max-h-[80vh]">
+                        <div className="absolute right-0 mt-3 w-[min(24rem,calc(100vw-1rem))] panel z-50 flex flex-col max-h-[80vh]">
                             <div className="p-4 border-b border-[var(--color-border)]">
                                 <h3 className="font-semibold text-text-primary">Notifications</h3>
                             </div>
@@ -539,6 +543,7 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
           currentUser={currentUser}
           onRequestHelp={() => setIsHelpModalOpen(true)}
           totalCasesCount={totalCasesCount}
+          onClose={() => setIsSidebarOpen(false)}
         />
       </aside>
        <div className="flex-1 flex flex-col overflow-hidden min-w-0">

@@ -1,6 +1,5 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { SkipThrottle } from '@nestjs/throttler';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -11,7 +10,6 @@ import { Case } from '../cases/entities/case.entity';
 import { Action } from '../actions/entities/action.entity';
 import { generateForecast, MonthlyDataPoint } from './engines/forecasting.engine';
 
-@SkipThrottle()
 @ApiTags('AI - Forecasting')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)

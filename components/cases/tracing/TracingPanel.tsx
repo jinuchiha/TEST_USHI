@@ -100,39 +100,29 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
   }, [caseData.id]);
 
   const buildDemoData = () => {
+    // Offline: only contact details actually on the case record. No invented numbers,
+    // attempt counts, verification statuses, references, skip traces or remarks.
     const c: ContactSlot[] = [];
-    // CTD numbers
-    ['00971', '00971'].forEach((code, i) => c.push({ id: `ctd${i}`, category: 'ctd', label: `CTD ${i+1}`, countryCode: code, number: `2555${1911 + i}`, fullValue: `${code}2555${1911+i}`, status: i === 0 ? 'valid' : 'rnr', source: 'Bank Data', attempts: 5-i, lastAttempt: '2026-03-25', notes: '' }));
-    // Home numbers
-    c.push({ id: 'home1', category: 'home', label: 'Home CTD1', countryCode: '0092', number: '3336876637', fullValue: '00923336876637', status: 'valid', source: 'Bank Data', attempts: 2, lastAttempt: '2026-03-20', notes: '' });
     // Mobile
-    caseData.debtor.phones?.forEach((p, i) => c.push({ id: `mob${i}`, category: 'mobile', label: `Mobile ${i+1}`, countryCode: '00971', number: p.replace(/\+971/, ''), fullValue: p, status: i === 0 ? 'valid' : 'unverified', source: 'System', attempts: 3, lastAttempt: '2026-03-26', notes: '' }));
+    caseData.debtor.phones?.forEach((p, i) => c.push({ id: `mob${i}`, category: 'mobile', label: `Mobile ${i+1}`, countryCode: '', number: p, fullValue: p, status: 'unverified', source: 'Case record', attempts: 0, lastAttempt: null, notes: '' }));
     // Emails
-    caseData.debtor.emails?.forEach((e, i) => c.push({ id: `em${i}`, category: 'email', label: 'Email', countryCode: '', number: e, fullValue: e, status: 'valid', source: 'System', attempts: 1, lastAttempt: null, notes: '' }));
+    caseData.debtor.emails?.forEach((e, i) => c.push({ id: `em${i}`, category: 'email', label: 'Email', countryCode: '', number: e, fullValue: e, status: 'unverified', source: 'Case record', attempts: 0, lastAttempt: null, notes: '' }));
     // Address
-    if (caseData.debtor.address) c.push({ id: 'addr1', category: 'address', label: 'UAE Residence', countryCode: '', number: caseData.debtor.address, fullValue: caseData.debtor.address, status: 'valid', source: 'Bank Data', attempts: 0, lastAttempt: null, notes: '' });
+    if (caseData.debtor.address) c.push({ id: 'addr1', category: 'address', label: 'Address', countryCode: '', number: caseData.debtor.address, fullValue: caseData.debtor.address, status: 'unverified', source: 'Case record', attempts: 0, lastAttempt: null, notes: '' });
 
     setContacts(c);
-    setReferences([
-      { id: 'ref1', name: 'RIZWAN', countryCode: '00971', number: '552648258', relation: 'Friend', status: 'unverified' },
-    ]);
-    setSkipTraces([
-      { id: 'sk1', type: 'Social Media', siteName: 'Facebook', url: 'facebook.com', documentFlag: false, notes: 'Old Traced Data', addedBy: currentUser.name, addedAt: '2026-03-20' },
-      { id: 'sk2', type: 'Untraced', siteName: '', url: '', documentFlag: false, notes: 'Untraced', addedBy: currentUser.name, addedAt: '2026-03-22' },
-    ]);
-    setRemarks([
-      { id: 'rm1', date: '2026-03-09', nextFollowUp: '', status: 'NCC', remark: 'Number is not connected try to reach the cm', bucketOrRecovery: 'Recovery', centerName: 'PAKISTAN-3', createdBy: 'HIRA IRSHAB', createdAt: '2026-02-09 14:16:33' },
-    ]);
+    setReferences([]);
+    setSkipTraces([]);
+    setRemarks([]);
   };
 
   const generateAiSuggestions = () => {
     const s: string[] = [];
     if (caseData.contactStatus === 'Non Contact') s.push('Try alternate country codes — debtor may have a Pakistan number active');
     if (caseData.debtor.phones?.length === 1) s.push('Only 1 phone number on file. Run social media trace to find alternate contacts');
-    s.push(`Best time to call based on patterns: 6:00-8:00 PM UAE time`);
+    s.push('General guidance (not case-specific data): evening calls often reach salaried debtors after work hours');
     if (caseData.crmStatus === 'NCC') s.push('Non-contactable case — consider employer tracing via MOL records');
     s.push('Search LinkedIn/Facebook for debtor name to find updated contact info');
-    s.push(`DLQ String: ${Math.floor(1000 + Math.random() * 9000)} — Cross-reference with credit bureau`);
     setAiSuggestions(s);
   };
 
@@ -436,7 +426,7 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
                 }},
                 { label: '🏢 MOL Lookup', desc: 'Employment check', action: () => {
                   const molActive = caseData.subStatus?.includes('MOL-A') || caseData.subStatus?.includes('MOL Active');
-                  setSearchResult({ tool: 'MOL Lookup', result: molActive ? 'MOL Status: ACTIVE — Debtor is employed in UAE' : 'MOL Status: INACTIVE or unknown — may have left employment', matches: molActive ? 1 : 0 });
+                  setSearchResult({ tool: 'MOL Lookup', result: molActive ? 'Case sub-status marks MOL as ACTIVE (not a live MOL registry lookup)' : 'No MOL-active flag on case sub-status (not a live MOL registry lookup)', matches: molActive ? 1 : 0 });
                 }},
                 { label: '🌐 Social Scan', desc: 'Full OSINT dorking', action: () => {
                   const { name, phones, emails, eid, passport, cnic } = caseData.debtor;
@@ -461,7 +451,7 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
                   setSearchResult(null);
                 }},
                 { label: '🏦 Multi-Bank', desc: 'Cross-bank check', action: () => {
-                  const banks = new Set(allCases.filter(c => c.debtor.name === caseData.debtor.name || c.debtor.eid === caseData.debtor.eid).map(c => c.loan?.bank).filter(Boolean));
+                  const banks = new Set(allCases.filter(c => c.debtor.name === caseData.debtor.name || (!!caseData.debtor.eid && c.debtor.eid === caseData.debtor.eid)).map(c => c.loan?.bank).filter(Boolean));
                   setSearchResult({ tool: 'Multi-Bank Check', result: banks.size > 1 ? `Debtor has obligations with ${banks.size} banks: ${Array.from(banks).join(', ')}` : 'Single bank exposure only', matches: banks.size - 1 });
                 }},
               ].map((tool, i) => (

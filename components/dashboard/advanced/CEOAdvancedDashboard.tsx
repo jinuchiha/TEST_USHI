@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../../src/contexts/AuthContext';
 import { apiClient } from '../../../src/api/client';
-import { EnrichedCase, User, Role } from '../../../types';
-import { formatCurrency } from '../../../utils';
+import { EnrichedCase, User, Role, ActionType } from '../../../types';
+import { formatCurrency, convertToAED } from '../../../utils';
 import RecoveryScoreBadge from '../../ai/RecoveryScoreBadge';
 
 interface Props {
@@ -23,14 +23,26 @@ const CEOAdvancedDashboard: React.FC<Props> = ({ allCases, coordinators, onSelec
       apiClient.get<any>('/api/productivity/leaderboard?period=week').then(r => setLeaderboard(r.data || [])).catch(() => {});
       apiClient.get<any>('/api/ai/forecast').then(r => setForecastSummary(r.data)).catch(() => {});
     } else {
-      setAttendanceSnapshot({ totalEmployees: coordinators.length + 4, present: coordinators.length + 2, absent: 1, onLeave: 1, late: 0 });
-      setLeaderboard(coordinators.slice(0, 5).map((c, i) => ({
-        rank: i + 1, officerName: c.name, agentCode: c.agentCode,
-        totalCollected: Math.round(50000 + Math.random() * 100000),
-        casesClosed: Math.floor(3 + Math.random() * 10), score: 90 - i * 12,
-      })));
+      // Offline: no attendance source, so show nothing. Leaderboard is computed from
+      // payments actually recorded on cases in the last 7 days.
+      setAttendanceSnapshot(null);
+      const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const rows = coordinators.map(u => ({
+        officerName: u.name, agentCode: u.agentCode,
+        totalCollected: Math.round(allCases
+          .filter(c => c.assignedOfficerId === u.id)
+          .flatMap(c => (c.history || [])
+            .filter(h => h.type === ActionType.PAYMENT_RECEIVED && h.amountPaid && new Date(h.timestamp).getTime() >= weekAgo)
+            .map(h => convertToAED(h.amountPaid!, c.loan?.currency || 'AED')))
+          .reduce((s, v) => s + v, 0)),
+      }))
+        .filter(r => r.totalCollected > 0)
+        .sort((a, b) => b.totalCollected - a.totalCollected)
+        .slice(0, 5)
+        .map((r, i) => ({ ...r, rank: i + 1 }));
+      setLeaderboard(rows);
     }
-  }, [useApi, coordinators.length]);
+  }, [useApi, coordinators, allCases]);
 
   const activeCases = allCases.filter(c => !['Closed', 'Withdrawn'].includes(c.crmStatus));
   const totalExposure = activeCases.reduce((s, c) => s + (c.loan?.currentBalance || 0), 0);
@@ -130,9 +142,14 @@ const CEOAdvancedDashboard: React.FC<Props> = ({ allCases, coordinators, onSelec
           {forecastSummary && (
             <div className="mt-4 p-3 bg-primary/5 rounded-lg text-center">
               <p className="text-xs text-text-secondary">
-                AI Forecast (30 days): <span className="font-bold text-primary">
-                  {formatCurrency(forecastSummary.annualForecast?.predicted / 12 || 0, 'AED')} ± 8%
+                AI Forecast (monthly avg): <span className="font-bold text-primary">
+                  {formatCurrency(forecastSummary.annualForecast?.predicted / 12 || 0, 'AED')}
                 </span>
+                {forecastSummary.annualForecast?.lower != null && forecastSummary.annualForecast?.upper != null && (
+                  <span className="block text-[10px] text-text-tertiary">
+                    Range: {formatCurrency(forecastSummary.annualForecast.lower / 12, 'AED')} - {formatCurrency(forecastSummary.annualForecast.upper / 12, 'AED')}
+                  </span>
+                )}
               </p>
             </div>
           )}
@@ -142,6 +159,9 @@ const CEOAdvancedDashboard: React.FC<Props> = ({ allCases, coordinators, onSelec
         <div className="panel p-5">
           <h3 className="text-sm font-bold text-text-primary mb-4">Top Performers (This Week)</h3>
           <div className="space-y-2">
+            {leaderboard.length === 0 && (
+              <p className="text-xs text-text-tertiary">No payments recorded this week.</p>
+            )}
             {leaderboard.slice(0, 5).map((o: any) => (
               <div key={o.officerName} className="flex items-center justify-between text-xs p-2 rounded-lg bg-[var(--color-bg-tertiary)]">
                 <div className="flex items-center gap-2">

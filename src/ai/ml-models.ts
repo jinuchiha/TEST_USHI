@@ -472,15 +472,17 @@ export class TimeSeriesCollectionForecast {
   forecast(allCases: EnrichedCase[]): CollectionForecast {
     // Extract monthly collection amounts for past 12 months
     const monthlyTotals = this.extractMonthlyCollections(allCases, 12);
+    // Count real data points before any baseline padding so confidence is not inflated.
+    const realDataPoints = monthlyTotals.filter((v) => v > 0).length;
 
-    // If insufficient data, generate synthetic baseline
+    // If insufficient data, pad with a flat deterministic baseline (no random noise)
     if (monthlyTotals.length < 3) {
       const avgBalance =
         allCases.reduce((s, c) => s + (c.loan.currentBalance || 0), 0) /
         (allCases.length || 1);
       const synthetic = avgBalance * 0.05;
       while (monthlyTotals.length < 12) {
-        monthlyTotals.unshift(synthetic * (0.8 + Math.random() * 0.4));
+        monthlyTotals.unshift(synthetic);
       }
     }
 
@@ -546,8 +548,7 @@ export class TimeSeriesCollectionForecast {
     else trend = 'stable';
 
     // Confidence from data quality
-    const dataPoints = monthlyTotals.filter((v) => v > 0).length;
-    const confidence = clamp(dataPoints / 12, 0.2, 0.95);
+    const confidence = clamp(realDataPoints / 12, 0.2, 0.95);
 
     return {
       forecast: forecastPoints,

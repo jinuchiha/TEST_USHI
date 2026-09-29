@@ -1,6 +1,16 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { User, Role } from '../../types';
 import { apiClient, authApi } from '../api';
+import type { SessionUser } from '../api/client';
+
+const toUser = (u: SessionUser): User => ({
+  id: u.id,
+  name: u.name,
+  role: u.role as Role,
+  agentCode: u.agentCode,
+  target: u.target,
+  dailyTarget: u.dailyTarget,
+});
 
 interface AuthContextType {
   currentUser: User | null;
@@ -25,26 +35,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    apiClient.loadTokens();
-    if (apiClient.getAccessToken()) {
-      authApi.getMe()
-        .then(res => {
-          setCurrentUser({
-            id: res.data.id,
-            name: res.data.name,
-            role: res.data.role as Role,
-            agentCode: res.data.agentCode,
-            target: res.data.target,
-            dailyTarget: res.data.dailyTarget,
-          });
-        })
-        .catch(() => {
-          apiClient.clearTokens();
-        })
-        .finally(() => setIsLoading(false));
-    } else {
-      setIsLoading(false);
-    }
+    // Tokens used to live in localStorage (readable by any XSS). Wipe leftovers once; the
+    // session now comes from the httpOnly refresh cookie and the access token stays in memory.
+    apiClient.purgeLegacyStorage();
+    let cancelled = false;
+    apiClient.refreshSession()
+      .then(session => {
+        if (!cancelled && session) setCurrentUser(toUser(session.user));
+      })
+      .finally(() => { if (!cancelled) setIsLoading(false); });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -55,16 +55,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = useCallback(async (email: string, password: string): Promise<boolean> => {
     try {
+      // The server sets the refresh token as an httpOnly cookie; only the access token is kept.
       const res = await authApi.login(email, password);
-      apiClient.setTokens(res.accessToken, res.refreshToken);
-      setCurrentUser({
-        id: res.user.id,
-        name: res.user.name,
-        role: res.user.role as Role,
-        agentCode: res.user.agentCode,
-        target: res.user.target,
-        dailyTarget: res.user.dailyTarget,
-      });
+      apiClient.setAccessToken(res.accessToken);
+      setCurrentUser(toUser(res.user));
       return true;
     } catch {
       return false;
@@ -72,10 +66,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(() => {
-    const rt = localStorage.getItem('refreshToken');
-    if (rt) authApi.logout(rt).catch(() => {});
-    apiClient.clearTokens();
     setCurrentUser(null);
+    void apiClient.logout();
   }, []);
 
   return (

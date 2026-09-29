@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../../src/contexts/AuthContext';
 import { apiClient } from '../../../src/api/client';
 import { EnrichedCase } from '../../../types';
-import { formatCurrency } from '../../../utils';
+import { formatCurrency, convertToAED } from '../../../utils';
 
 interface Props { allCases: EnrichedCase[]; }
 
@@ -20,31 +20,33 @@ const PortfolioAgingDashboard: React.FC<Props> = ({ allCases }) => {
       apiClient.get<any>('/api/ai/intelligence/write-off-alerts').then(r => setWriteOffAlerts(r.data || [])).catch(() => {});
       apiClient.get<any>('/api/ai/intelligence/portfolio-recommendations').then(r => setRecommendations(r.data || [])).catch(() => {});
     } else {
-      // Demo data
+      // Offline: aging buckets computed from real cases (DPD from last payment date).
+      // No recovery probabilities, age-group insights, write-off alerts or
+      // "historical" recommendations are shown — there is no real source for them.
       const active = allCases.filter(c => !['Closed','Withdrawn'].includes(c.crmStatus));
-      const buckets = [
-        { label: '0-30 Days', caseCount: Math.round(active.length * 0.3), totalBalance: 450000, recoveryProbability: 65, recommendation: 'Focus: Quick resolution through active negotiation' },
-        { label: '31-60 Days', caseCount: Math.round(active.length * 0.25), totalBalance: 380000, recoveryProbability: 45, recommendation: 'Priority: Settlement offers and payment plans' },
-        { label: '61-90 Days', caseCount: Math.round(active.length * 0.2), totalBalance: 290000, recoveryProbability: 30, recommendation: 'Escalate: Consider legal notices' },
-        { label: '91-180 Days', caseCount: Math.round(active.length * 0.15), totalBalance: 210000, recoveryProbability: 18, recommendation: 'Legal: Initiate formal proceedings' },
-        { label: '180+ Days', caseCount: Math.round(active.length * 0.1), totalBalance: 120000, recoveryProbability: 8, recommendation: 'Review: Assess for write-off' },
+      const now = Date.now();
+      const defs = [
+        { label: '0-30 Days', min: 0, max: 30, recommendation: 'Focus: Quick resolution through active negotiation' },
+        { label: '31-60 Days', min: 31, max: 60, recommendation: 'Priority: Settlement offers and payment plans' },
+        { label: '61-90 Days', min: 61, max: 90, recommendation: 'Escalate: Consider legal notices' },
+        { label: '91-180 Days', min: 91, max: 180, recommendation: 'Legal: Initiate formal proceedings' },
+        { label: '180+ Days', min: 181, max: Infinity, recommendation: 'Review: Assess for write-off' },
       ];
-      setAgingData({ buckets, totalExposure: 1450000, totalCases: active.length, recommendations: ['Focus on 0-30 day bucket for highest recovery'] });
-      setDobInsights([
-        { ageGroup: '18-25', caseCount: 8, avgRecoveryScore: 45, preferredChannel: 'WhatsApp / SMS', paymentBehavior: 'Higher digital payment response', recommendation: 'Use WhatsApp with payment links' },
-        { ageGroup: '26-35', caseCount: 22, avgRecoveryScore: 52, preferredChannel: 'Phone + WhatsApp', paymentBehavior: 'Negotiation-oriented', recommendation: 'Offer installment plans via phone' },
-        { ageGroup: '36-45', caseCount: 30, avgRecoveryScore: 48, preferredChannel: 'Phone call', paymentBehavior: 'Prefers formal communication', recommendation: 'Professional phone calls during business hours' },
-        { ageGroup: '46-55', caseCount: 18, avgRecoveryScore: 38, preferredChannel: 'Phone + Email', paymentBehavior: 'Slower decision making', recommendation: 'Patient approach with formal email follow-ups' },
-        { ageGroup: '56+', caseCount: 5, avgRecoveryScore: 30, preferredChannel: 'Phone call', paymentBehavior: 'Traditional preference', recommendation: 'Respectful approach, consider family involvement' },
-      ]);
-      setWriteOffAlerts([
-        { caseId: 'demo-1', debtorName: 'Ahmad K.', daysUntilWriteOff: 5, balance: 85000, urgency: 'critical', recommendation: 'URGENT: Final settlement attempt required' },
-        { caseId: 'demo-2', debtorName: 'Sara M.', daysUntilWriteOff: 22, balance: 45000, urgency: 'high', recommendation: 'Send final legal notice' },
-      ]);
-      setRecommendations([
-        { priority: 'high', category: 'PTP Follow-up', message: '15 cases with active PTP — ensure daily follow-ups', impact: 'Potential recovery of high-probability cases' },
-        { priority: 'medium', category: 'Settlement Strategy', message: 'Offer 30-40% settlement on 90+ day cases', impact: '25% acceptance rate historically' },
-      ]);
+      const withDpd = active.filter(c => c.loan?.lpd).map(c => ({
+        c, dpd: Math.max(0, Math.floor((now - new Date(c.loan.lpd as string).getTime()) / 86400000)),
+      })).filter(x => !isNaN(x.dpd));
+      const buckets = defs.map(d => {
+        const inBucket = withDpd.filter(x => x.dpd >= d.min && x.dpd <= d.max);
+        return {
+          label: d.label, caseCount: inBucket.length,
+          totalBalance: Math.round(inBucket.reduce((s, x) => s + convertToAED(x.c.loan.currentBalance || 0, x.c.loan.currency || 'AED'), 0)),
+          recoveryProbability: null, recommendation: d.recommendation,
+        };
+      });
+      setAgingData({ buckets, totalCases: active.length });
+      setDobInsights([]);
+      setWriteOffAlerts([]);
+      setRecommendations([]);
     }
   }, [useApi, allCases.length]);
 
@@ -65,12 +67,14 @@ const PortfolioAgingDashboard: React.FC<Props> = ({ allCases }) => {
                 <p className="text-xs text-text-tertiary font-medium">{b.label}</p>
                 <p className="text-2xl font-bold text-text-primary mt-1">{b.caseCount}</p>
                 <p className="text-xs text-text-tertiary">{formatCurrency(b.totalBalance, 'AED')}</p>
-                <div className="mt-2 flex items-center justify-center gap-1">
-                  <div className="w-16 h-2 bg-[var(--color-border)] rounded-full overflow-hidden">
-                    <div className={`h-full rounded-full ${probColor(b.recoveryProbability)}`} style={{ width: `${b.recoveryProbability}%` }} />
+                {typeof b.recoveryProbability === 'number' && (
+                  <div className="mt-2 flex items-center justify-center gap-1">
+                    <div className="w-16 h-2 bg-[var(--color-border)] rounded-full overflow-hidden">
+                      <div className={`h-full rounded-full ${probColor(b.recoveryProbability)}`} style={{ width: `${b.recoveryProbability}%` }} />
+                    </div>
+                    <span className="text-[10px] text-text-tertiary">{b.recoveryProbability}%</span>
                   </div>
-                  <span className="text-[10px] text-text-tertiary">{b.recoveryProbability}%</span>
-                </div>
+                )}
                 <p className="text-[10px] text-text-tertiary mt-1">{b.recommendation.split(':')[0]}</p>
               </div>
             ))}

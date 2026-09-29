@@ -14,7 +14,6 @@ function fileFilter(_req: unknown, file: Express.Multer.File, cb: (err: Error | 
   cb(null, true);
 }
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { SkipThrottle } from '@nestjs/throttler';
 import { LegalService } from './legal.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -27,7 +26,6 @@ const storage = diskStorage({
   filename: (_req, file, cb) => cb(null, `${uuidv4()}${extname(file.originalname)}`),
 });
 
-@SkipThrottle()
 @ApiTags('Legal')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)

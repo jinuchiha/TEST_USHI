@@ -7,9 +7,12 @@ import * as bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { UsersService } from '../users/users.service';
 import { RefreshToken } from './entities/refresh-token.entity';
+import { LoginLockout } from './login-lockout';
 
 @Injectable()
 export class AuthService {
+  private readonly lockout = new LoginLockout();
+
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
@@ -19,11 +22,24 @@ export class AuthService {
   ) {}
 
   async validateUser(email: string, password: string) {
+    const lockedMs = this.lockout.lockedFor(email);
+    if (lockedMs > 0) {
+      throw new UnauthorizedException(`Too many failed attempts. Try again in ${Math.ceil(lockedMs / 60_000)} min.`);
+    }
+
     const user = await this.usersService.findByEmail(email);
-    if (!user || !user.isActive) return null;
+    // Unknown emails count too, so the lockout does not reveal which accounts exist.
+    if (!user || !user.isActive) {
+      this.lockout.recordFailure(email);
+      return null;
+    }
 
     const isMatch = await bcrypt.compare(password, user.passwordHash);
-    if (!isMatch) return null;
+    if (!isMatch) {
+      this.lockout.recordFailure(email);
+      return null;
+    }
+    this.lockout.recordSuccess(email);
 
     return {
       id: user.id,
@@ -41,13 +57,13 @@ export class AuthService {
     const accessToken = this.jwtService.sign(payload);
 
     const tokenId = uuidv4();
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 7);
-
     const refreshToken = this.jwtService.sign(
       { sub: user.id, tokenId },
       { expiresIn: (this.configService.get<string>('jwt.refreshExpiry') || '7d') as any },
     );
+    // Derive the DB expiry from the JWT itself so it always matches JWT_REFRESH_EXPIRY
+    // (previously hardcoded to 7 days) and the cookie maxAge set by the controller.
+    const expiresAt = this.getRefreshTokenExpiry(refreshToken);
 
     await this.refreshTokenRepo.save(
       this.refreshTokenRepo.create({ userId: user.id, tokenId, expiresAt }),
@@ -102,7 +118,8 @@ export class AuthService {
     });
   }
 
-  async logout(refreshToken: string) {
+  async logout(refreshToken: string | undefined) {
+    if (!refreshToken) return;
     try {
       const decoded = this.jwtService.verify(refreshToken);
       await this.refreshTokenRepo.update(
@@ -112,6 +129,15 @@ export class AuthService {
     } catch {
       // Token already invalid — no-op
     }
+  }
+
+  /** Expiry of a refresh token signed by this service (from its `exp` claim). */
+  getRefreshTokenExpiry(refreshToken: string): Date {
+    const decoded = this.jwtService.decode<{ exp?: number } | null>(refreshToken);
+    if (decoded?.exp) return new Date(decoded.exp * 1000);
+    const fallback = new Date();
+    fallback.setDate(fallback.getDate() + 7);
+    return fallback;
   }
 
   async pruneExpiredTokens(): Promise<void> {

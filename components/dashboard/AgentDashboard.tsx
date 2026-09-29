@@ -1,7 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { EnrichedCase, User, CRMStatus, ActionType } from '../../types';
 import { formatCurrency, convertToAED } from '../../utils';
-import KpiCard from '../shared/KpiCard';
 import PtpCasesList from './TopPtpCases';
 import { ICONS } from '../../constants';
 import Card from '../shared/Card';
@@ -51,8 +50,8 @@ const Greeting: React.FC<{ name: string }> = ({ name }) => {
 
     return (
         <div>
-            <h1 className="text-base font-bold text-[var(--color-text-primary)]">{getGreeting()}, <span className="text-[var(--color-text-accent)]">{name.split(' ')[0]}</span></h1>
-            <p className="text-xs text-[var(--color-text-tertiary)]">{dateString}</p>
+            <h1 className="text-base font-bold text-white">{getGreeting()}, <span style={{ color: '#F28C28' }}>{name.split(' ')[0]}</span></h1>
+            <p className="text-xs text-white/50">{dateString}</p>
         </div>
     );
 };
@@ -60,9 +59,9 @@ const Greeting: React.FC<{ name: string }> = ({ name }) => {
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
     return (
-      <div className="panel p-2 rounded-md shadow-lg border-border !bg-background">
-        <p className="label text-sm text-text-primary font-bold">{`Day ${label}`}</p>
-        <p className="intro text-sm text-primary">{`Collected : ${formatCurrency(payload[0].value, 'AED')}`}</p>
+      <div style={{ background: '#0D1F3C', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '0.5rem', padding: '8px 12px' }}>
+        <p style={{ fontSize: 12, fontWeight: 700, color: '#e2e8f0' }}>{`Day ${label}`}</p>
+        <p style={{ fontSize: 12, color: '#34d399' }}>{`Collected: ${formatCurrency(payload[0].value, 'AED')}`}</p>
       </div>
     );
   }
@@ -298,9 +297,9 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
     const showEOD = useMemo(() => new Date().getHours() >= 17, []);
 
     return (
-        <div className="p-3 md:p-5 min-h-full space-y-4">
-            {/* === HERO — Clean white card with accent stripe === */}
-            <div className="panel rounded-xl overflow-hidden">
+        <div className="dark p-3 md:p-5 min-h-full space-y-4" style={{ background: 'linear-gradient(180deg, #06111F 0%, #0D1F3C 50%, #06111F 100%)', minHeight: '100vh' }}>
+            {/* === HERO === */}
+            <div className="rounded-xl overflow-hidden border border-white/5" style={{ background: 'rgba(255,255,255,0.04)', backdropFilter: 'blur(12px)' }}>
                 <div className="h-1" style={{ background: 'linear-gradient(90deg, #1B2A4A 0%, #F28C28 50%, #1B2A4A 100%)' }} />
                 <div className="px-5 py-4 flex items-center justify-between">
                     <div className="flex items-center gap-4">
@@ -340,7 +339,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
                             <span className="text-[var(--color-text-tertiary)] font-medium">Daily Target Progress</span>
                             <span className="font-bold" style={{ color: targetProgress >= 100 ? '#16A34A' : '#F28C28' }}>{targetProgress}%</span>
                         </div>
-                        <div className="h-1.5 bg-[var(--color-bg-tertiary)] rounded-full overflow-hidden">
+                        <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
                             <div className="h-full rounded-full animate-progress" style={{ width: `${targetProgress}%`, background: targetProgress >= 100 ? '#16A34A' : targetProgress >= 50 ? '#F28C28' : '#1B2A4A' }} />
                         </div>
                     </div>
@@ -349,7 +348,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
 
             {/* === PTP ALERT BANNER === */}
             {(ptpAlerts.dueToday.length > 0 || ptpAlerts.overdue.length > 0) && (
-                <div className="panel rounded-xl overflow-hidden border-l-4" style={{ borderLeftColor: ptpAlerts.overdue.length > 0 ? '#DC2626' : '#F28C28' }}>
+                <div className="rounded-xl overflow-hidden border-l-4" style={{ borderLeftColor: ptpAlerts.overdue.length > 0 ? '#DC2626' : '#F28C28', background: ptpAlerts.overdue.length > 0 ? 'rgba(220,38,38,0.06)' : 'rgba(242,140,40,0.06)', border: '1px solid', borderColor: ptpAlerts.overdue.length > 0 ? 'rgba(220,38,38,0.2)' : 'rgba(242,140,40,0.2)', borderLeftWidth: '4px' }}>
                     <div className="px-4 py-2.5 flex items-center gap-3 flex-wrap">
                         <svg className={`w-4 h-4 shrink-0 ${ptpAlerts.overdue.length > 0 ? 'text-red-500' : 'text-orange-500'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" /></svg>
                         {ptpAlerts.overdue.length > 0 && (
@@ -372,7 +371,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
             )}
 
             {/* === AI DAILY BRIEF === */}
-            <div className="panel rounded-xl overflow-hidden">
+            <div className="rounded-xl overflow-hidden border border-white/5" style={{ background: 'rgba(242,140,40,0.04)' }}>
                 <div className="px-4 py-3 flex items-start justify-between gap-4">
                     <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-2">
@@ -402,7 +401,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
                     { label: 'Active Cases', value: agentStats.activeAgentCases.length, trend: null, accent: '#A78BFA', bar: '#7C3AED' },
                     { label: 'Contact Rate', value: agentStats.contactRate, trend: null, accent: '#2DD4BF', bar: '#0D9488' },
                 ].map(kpi => (
-                    <div key={kpi.label} className="panel rounded-xl overflow-hidden">
+                    <div key={kpi.label} className="rounded-xl overflow-hidden border border-white/5" style={{ background: 'rgba(255,255,255,0.04)' }}>
                         <div className="h-0.5" style={{ background: kpi.bar }} />
                         <div className="p-3">
                             <p className="text-[10px] text-[var(--color-text-tertiary)] uppercase tracking-wider font-medium">{kpi.label}</p>
@@ -420,7 +419,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
             </div>
 
             {/* === MONTHLY TARGET & DRR TRACKER === */}
-            <div className="panel rounded-xl p-4 border-l-4" style={{ borderLeftColor: 'var(--color-primary)' }}>
+            <div className="rounded-xl p-4 border-l-4 border border-white/5" style={{ borderLeftColor: '#F28C28', background: 'rgba(255,255,255,0.04)' }}>
                 <div className="flex items-center gap-2 mb-4">
                     <svg className="w-4 h-4 text-[var(--color-text-accent)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" /></svg>
                     <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">Monthly Target & DRR Tracker</h3>
@@ -431,26 +430,26 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
 
                 {/* Summary Row */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-                    <div className="text-center p-2.5 rounded-lg bg-[var(--color-bg-tertiary)]">
-                        <p className="text-lg font-bold text-[var(--color-text-primary)]">{monthlyDrrData.totalActive}</p>
-                        <p className="text-[10px] text-[var(--color-text-tertiary)]">Total Active Cases</p>
+                    <div className="text-center p-2.5 rounded-lg" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                        <p className="text-lg font-bold text-white">{monthlyDrrData.totalActive}</p>
+                        <p className="text-[10px] text-white/40">Total Active Cases</p>
                     </div>
-                    <div className="text-center p-2.5 rounded-lg bg-[var(--color-bg-tertiary)]">
-                        <p className="text-lg font-bold text-sky-600">{monthlyDrrData.casesAttempted}</p>
-                        <p className="text-[10px] text-[var(--color-text-tertiary)]">Attempted This Month</p>
+                    <div className="text-center p-2.5 rounded-lg" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                        <p className="text-lg font-bold text-sky-400">{monthlyDrrData.casesAttempted}</p>
+                        <p className="text-[10px] text-white/40">Attempted This Month</p>
                     </div>
-                    <div className="text-center p-2.5 rounded-lg bg-[var(--color-bg-tertiary)]">
-                        <p className={`text-lg font-bold ${monthlyDrrData.remaining > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>{monthlyDrrData.remaining}</p>
-                        <p className="text-[10px] text-[var(--color-text-tertiary)]">Remaining to Attempt</p>
+                    <div className="text-center p-2.5 rounded-lg" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                        <p className={`text-lg font-bold ${monthlyDrrData.remaining > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>{monthlyDrrData.remaining}</p>
+                        <p className="text-[10px] text-white/40">Remaining to Attempt</p>
                     </div>
-                    <div className="text-center p-2.5 rounded-lg bg-[var(--color-bg-tertiary)]">
-                        <p className="text-lg font-bold text-[var(--color-text-accent)]">{monthlyDrrData.workingDaysLeft}</p>
-                        <p className="text-[10px] text-[var(--color-text-tertiary)]">Working Days Left</p>
+                    <div className="text-center p-2.5 rounded-lg" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                        <p className="text-lg font-bold text-orange-400">{monthlyDrrData.workingDaysLeft}</p>
+                        <p className="text-[10px] text-white/40">Working Days Left</p>
                     </div>
                 </div>
 
                 {/* Daily Run Rate (DRR) */}
-                <div className={`rounded-lg p-3 mb-4 border ${monthlyDrrData.requiredDrr > 40 ? 'border-red-400/30 bg-red-500/5' : 'border-[var(--color-border)] bg-[var(--color-bg-tertiary)]'}`}>
+                <div className={`rounded-lg p-3 mb-4 border ${monthlyDrrData.requiredDrr > 40 ? 'border-red-400/30 bg-red-500/5' : 'border-white/10 bg-white/5'}`}>
                     <div className="flex items-center justify-between mb-2">
                         <div className="flex items-center gap-2">
                             <svg className={`w-4 h-4 ${monthlyDrrData.requiredDrr > 40 ? 'text-red-500' : 'text-[#1B2A4A]'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><circle cx="12" cy="12" r="10" /><path strokeLinecap="round" d="M12 8v4l2.5 2.5" /></svg>
@@ -469,7 +468,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
                         }
                     </p>
                     <div className="flex items-center gap-2">
-                        <div className="flex-1 h-2.5 bg-[var(--color-bg-tertiary)] rounded-full overflow-hidden border border-[var(--color-border)]">
+                        <div className="flex-1 h-2.5 bg-white/5 rounded-full overflow-hidden border border-white/10">
                             <div className="h-full rounded-full transition-all" style={{ width: `${monthlyDrrData.attemptPct}%`, background: monthlyDrrData.attemptPct >= 80 ? 'var(--color-success)' : monthlyDrrData.attemptPct >= 50 ? 'var(--color-accent)' : 'var(--color-primary)' }} />
                         </div>
                         <span className="text-[11px] font-bold text-[var(--color-text-primary)] min-w-[40px] text-right">{monthlyDrrData.attemptPct}%</span>
@@ -478,7 +477,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
                 </div>
 
                 {/* Monthly Collection Target vs Actual */}
-                <div className="rounded-lg p-3 border border-[var(--color-border)] bg-[var(--color-bg-tertiary)]">
+                <div className="rounded-lg p-3 border border-white/10 bg-white/5">
                     <div className="flex items-center justify-between mb-2">
                         <div className="flex items-center gap-2">
                             <svg className="w-4 h-4" style={{ color: '#16A34A' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z" /></svg>
@@ -489,7 +488,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
                         </span>
                     </div>
                     <div className="flex items-center gap-2 mb-1">
-                        <div className="flex-1 h-2.5 bg-[var(--color-bg-tertiary)] rounded-full overflow-hidden border border-[var(--color-border)]">
+                        <div className="flex-1 h-2.5 bg-white/5 rounded-full overflow-hidden border border-white/10">
                             <div className="h-full rounded-full transition-all" style={{ width: `${monthlyDrrData.collectionPct}%`, background: monthlyDrrData.collectionPct >= 100 ? 'var(--color-success)' : monthlyDrrData.collectionPct >= 60 ? 'var(--color-accent)' : 'var(--color-primary)' }} />
                         </div>
                         <span className="text-[11px] font-bold text-[var(--color-text-primary)] min-w-[40px] text-right">{monthlyDrrData.collectionPct}%</span>
@@ -508,13 +507,13 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
             {/* === COMMISSION TRACKER + CALLBACKS === */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {/* Commission Tracker */}
-                <div className="panel rounded-lg p-4">
+                <div className="rounded-lg p-4 border border-white/5" style={{ background: 'rgba(255,255,255,0.04)' }}>
                     <div className="flex items-center justify-between mb-3">
                         <div className="flex items-center gap-2">
                             <svg className="w-4 h-4" style={{ color: '#16A34A' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                             <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">Commission Tracker</h3>
                         </div>
-                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${commissionData.unlocked ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
+                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${commissionData.unlocked ? 'bg-emerald-900/40 text-emerald-400' : 'bg-red-900/40 text-red-400'}`}>
                             {commissionData.unlocked ? 'UNLOCKED' : 'LOCKED'}
                         </span>
                     </div>
@@ -530,7 +529,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
                             <p className="text-[11px] text-[var(--color-text-tertiary)]">collected of {formatCurrency(commissionData.threshold, 'AED')}</p>
                         </div>
                     </div>
-                    <div className="h-2.5 bg-[var(--color-bg-tertiary)] rounded-full overflow-hidden">
+                    <div className="h-2.5 bg-white/5 rounded-full overflow-hidden">
                         <div className={`h-full rounded-full transition-all ${commissionData.unlocked ? 'bg-emerald-500' : 'bg-orange-400'}`}
                             style={{ width: `${commissionData.progress}%` }} />
                     </div>
@@ -543,11 +542,11 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
                 </div>
 
                 {/* Callbacks + Upcoming */}
-                <div className="panel rounded-lg p-4">
+                <div className="rounded-lg p-4 border border-white/5" style={{ background: 'rgba(255,255,255,0.04)' }}>
                     <div className="flex items-center gap-2 mb-3">
                         <svg className="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" /></svg>
                         <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">Today's Callbacks</h3>
-                        {myCallbacks.length > 0 && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700 font-bold">{myCallbacks.length}</span>}
+                        {myCallbacks.length > 0 && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-900/40 text-blue-400 font-bold">{myCallbacks.length}</span>}
                     </div>
                     {myCallbacks.length === 0 ? (
                         <div className="text-center py-4">
@@ -560,7 +559,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
                                 const cbTime = new Date(cb.callbackTime);
                                 const isPast = cbTime < new Date();
                                 return (
-                                    <div key={cb.id} className={`flex items-center gap-2 p-2 rounded-lg ${isPast ? 'bg-red-50 border border-red-100' : 'bg-[var(--color-bg-tertiary)]'}`}>
+                                    <div key={cb.id} className={`flex items-center gap-2 p-2 rounded-lg ${isPast ? 'border border-red-800/40 bg-red-900/20' : 'bg-white/5'}`}>
                                         <span className={`inline-block w-2 h-2 rounded-full ${isPast ? 'bg-red-500' : 'bg-blue-500'}`} />
                                         <div className="flex-1 min-w-0">
                                             <p className="text-[11px] font-semibold text-[var(--color-text-primary)] truncate">{cb.debtorName}</p>
@@ -582,7 +581,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
             {/* === MAIN CONTENT: Chart + Bank + PTP === */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
                 {/* Collections Trend — 5 cols */}
-                <div className="lg:col-span-5 panel p-4 rounded-lg">
+                <div className="lg:col-span-5 p-4 rounded-lg border border-white/5" style={{ background: 'rgba(255,255,255,0.04)' }}>
                     <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-2">Monthly Collections</h3>
                     <div style={{ width: '100%', height: 180 }}>
                         <ResponsiveContainer>
@@ -601,14 +600,14 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
                             </AreaChart>
                         </ResponsiveContainer>
                     </div>
-                    <div className="flex justify-between items-center mt-2 pt-2 border-t border-[var(--color-border)]">
+                    <div className="flex justify-between items-center mt-2 pt-2 border-t border-white/10">
                         <span className="text-[11px] text-[var(--color-text-secondary)]">Monthly Total</span>
                         <span className="text-sm font-bold text-emerald-600">{formatCurrency(agentStats.monthlyCollections, 'AED')}</span>
                     </div>
                 </div>
 
                 {/* Portfolio by Bank — 3 cols */}
-                <div className="lg:col-span-3 panel p-4 rounded-lg">
+                <div className="lg:col-span-3 p-4 rounded-lg border border-white/5" style={{ background: 'rgba(255,255,255,0.04)' }}>
                     <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-2">Portfolio by Bank</h3>
                     <div style={{ width: '100%', height: 180 }}>
                         <ResponsiveContainer>
@@ -616,7 +615,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
                                 <Pie data={bankBreakdown} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={35} outerRadius={55} fill="#8884d8" paddingAngle={3}>
                                     {bankBreakdown.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % Number(COLORS.length)]} />)}
                                 </Pie>
-                                <Tooltip contentStyle={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)', borderRadius: '0.5rem', fontSize: '12px' }}/>
+                                <Tooltip contentStyle={{ background: '#0D1F3C', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '0.5rem', fontSize: '12px', color: '#e2e8f0' }}/>
                                 <Legend iconSize={8} wrapperStyle={{fontSize: '10px', color: 'var(--color-text-secondary)'}}/>
                             </PieChart>
                         </ResponsiveContainer>
@@ -625,38 +624,38 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
 
                 {/* PTP Cases — 4 cols */}
                 <div className="lg:col-span-4">
-                    <PtpCasesList ptpCases={agentStats.ptpCases} onSelectCase={onSelectCase} />
+                    <PtpCasesList ptpCases={agentStats.ptpCases} onSelectCase={onSelectCase} cardStyle={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.05)' }} />
                 </div>
             </div>
 
             {/* === END-OF-DAY SUMMARY (shown after 5pm) === */}
             {showEOD && (
-                <div className="panel rounded-lg p-4 border-2 border-dashed border-[var(--color-accent)]/30">
+                <div className="rounded-lg p-4 border-2 border-dashed border-orange-500/30" style={{ background: 'rgba(242,140,40,0.05)' }}>
                     <div className="flex items-center gap-2 mb-3">
                         <span>🌙</span>
                         <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">End of Day Summary</h3>
                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 font-bold ml-auto">EOD</span>
                     </div>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
-                        <div className="text-center p-2 rounded-lg bg-[var(--color-bg-tertiary)]">
-                            <p className="text-lg font-bold text-[var(--color-text-primary)]">{agentStats.doeToday}</p>
-                            <p className="text-[10px] text-[var(--color-text-tertiary)]">Cases Worked</p>
+                        <div className="text-center p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                            <p className="text-lg font-bold text-white">{agentStats.doeToday}</p>
+                            <p className="text-[10px] text-white/40">Cases Worked</p>
                         </div>
-                        <div className="text-center p-2 rounded-lg bg-[var(--color-bg-tertiary)]">
-                            <p className="text-lg font-bold text-sky-600">{agentStats.totalCallsToday}</p>
-                            <p className="text-[10px] text-[var(--color-text-tertiary)]">Calls Made</p>
+                        <div className="text-center p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                            <p className="text-lg font-bold text-sky-400">{agentStats.totalCallsToday}</p>
+                            <p className="text-[10px] text-white/40">Calls Made</p>
                         </div>
-                        <div className="text-center p-2 rounded-lg bg-[var(--color-bg-tertiary)]">
-                            <p className="text-lg font-bold text-amber-600">{agentStats.ptpsSetToday}</p>
-                            <p className="text-[10px] text-[var(--color-text-tertiary)]">PTPs Set</p>
+                        <div className="text-center p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                            <p className="text-lg font-bold text-amber-400">{agentStats.ptpsSetToday}</p>
+                            <p className="text-[10px] text-white/40">PTPs Set</p>
                         </div>
-                        <div className="text-center p-2 rounded-lg bg-[var(--color-bg-tertiary)]">
-                            <p className="text-lg font-bold text-emerald-600">{formatCurrency(agentStats.paidToday, 'AED')}</p>
-                            <p className="text-[10px] text-[var(--color-text-tertiary)]">Collected</p>
+                        <div className="text-center p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                            <p className="text-lg font-bold text-emerald-400">{formatCurrency(agentStats.paidToday, 'AED')}</p>
+                            <p className="text-[10px] text-white/40">Collected</p>
                         </div>
                     </div>
-                    <div className="flex items-center justify-between p-2 rounded-lg bg-[var(--color-bg-tertiary)]">
-                        <p className="text-[11px] text-[var(--color-text-secondary)]">
+                    <div className="flex items-center justify-between p-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                        <p className="text-[11px] text-white/60">
                             📊 Today's commission contribution: <strong className="text-[var(--color-accent)]">{formatCurrency(agentStats.paidToday * COMMISSION_RATE, 'AED')}</strong>
                             {!commissionData.unlocked && <span className="text-[var(--color-text-tertiary)]"> (pending target unlock)</span>}
                         </p>

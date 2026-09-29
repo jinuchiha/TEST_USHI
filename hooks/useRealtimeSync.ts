@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
+import { apiClient, API_BASE } from '../src/api/client';
 
 /**
  * useRealtimeSync
@@ -101,6 +102,7 @@ export function useRealtimeSync({ useApi, userId, onEvent }: UseRealtimeSyncOpti
     if (!useApi) return;
 
     let socket: any;
+    let unsubscribeToken: (() => void) | null = null;
 
     const connectSocket = async () => {
       try {
@@ -112,13 +114,27 @@ export function useRealtimeSync({ useApi, userId, onEvent }: UseRealtimeSyncOpti
           setState(prev => ({ ...prev, isConnected: true })); // Still mark as "connected" for UI
           return;
         }
-        socket = io(`${window.location.origin}/ws`, {
+        // The gateway lives on the API host (cross-site from the Vercel frontend), not on
+        // window.location. The in-memory access token is read on every (re)connect attempt,
+        // so reconnects after a token refresh use the fresh token.
+        socket = io(`${API_BASE}/ws`, {
           transports: ['websocket'],
           withCredentials: true,
           reconnectionAttempts: 5,
           reconnectionDelay: 2000,
+          autoConnect: false,
+          auth: (cb: (data: { token: string | null }) => void) => cb({ token: apiClient.getAccessToken() }),
         });
         socketRef.current = socket;
+
+        // Logout -> drop the socket. New token (login/refresh) while disconnected -> reconnect:
+        // the gateway disconnects sockets whose handshake token has expired, and socket.io does
+        // not auto-reconnect after a server-side disconnect.
+        unsubscribeToken = apiClient.onAccessTokenChange(token => {
+          if (!token) socket.disconnect();
+          else if (!socket.connected) socket.connect();
+        });
+        if (apiClient.getAccessToken()) socket.connect();
 
         socket.on('connect', () => {
           setState(prev => ({ ...prev, isConnected: true }));
@@ -163,6 +179,7 @@ export function useRealtimeSync({ useApi, userId, onEvent }: UseRealtimeSyncOpti
     connectSocket();
 
     return () => {
+      unsubscribeToken?.();
       if (socket) {
         socket.disconnect();
         socketRef.current = null;

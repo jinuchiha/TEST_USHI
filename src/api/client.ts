@@ -1,39 +1,139 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+
+/**
+ * Sent on every request. The server requires it before accepting the httpOnly refresh cookie
+ * (CSRF defence: cross-site forms cannot set custom headers) and uses it to recognise the web
+ * client, which never receives the refresh token in a JSON body.
+ */
+const CSRF_HEADER = { 'X-Requested-With': 'recovantage' } as const;
+
+/** Keys the pre-cookie client stored tokens under; wiped on boot. */
+const LEGACY_TOKEN_KEYS = ['accessToken', 'refreshToken'] as const;
+
+const REFRESH_LOCK_NAME = 'rv-auth-refresh';
+
+/** These answer 401 for bad/absent credentials — never treat that as an expired session. */
+const NO_REFRESH_PATHS = new Set(['/api/auth/login', '/api/auth/refresh', '/api/auth/logout']);
 
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | undefined>;
+  timeoutMs?: number;
 }
 
+export interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  agentCode?: string;
+  target?: number;
+  dailyTarget?: number;
+}
+
+export interface SessionResponse {
+  accessToken: string;
+  user: SessionUser;
+}
+
+type TokenListener = (token: string | null) => void;
+
 class ApiClient {
+  /** Access token lives only in memory — never in localStorage/sessionStorage. */
   private accessToken: string | null = null;
-  private refreshToken: string | null = null;
+  private refreshInFlight: Promise<SessionResponse | null> | null = null;
+  private tokenListeners = new Set<TokenListener>();
   private onAuthError: (() => void) | null = null;
 
-  setTokens(access: string, refresh: string) {
-    this.accessToken = access;
-    this.refreshToken = refresh;
-    localStorage.setItem('accessToken', access);
-    localStorage.setItem('refreshToken', refresh);
-  }
-
-  loadTokens() {
-    this.accessToken = localStorage.getItem('accessToken');
-    this.refreshToken = localStorage.getItem('refreshToken');
+  setAccessToken(token: string | null) {
+    if (token === this.accessToken) return;
+    this.accessToken = token;
+    this.tokenListeners.forEach(listener => listener(token));
   }
 
   clearTokens() {
-    this.accessToken = null;
-    this.refreshToken = null;
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
+    this.setAccessToken(null);
+    this.purgeLegacyStorage();
+  }
+
+  /** One-time cleanup of tokens the old client persisted in localStorage (XSS-readable). */
+  purgeLegacyStorage() {
+    try {
+      LEGACY_TOKEN_KEYS.forEach(key => localStorage.removeItem(key));
+    } catch {
+      // Storage unavailable (private mode / blocked) — nothing to clean.
+    }
   }
 
   getAccessToken() {
     return this.accessToken;
   }
 
+  /** Subscribe to access-token changes (login, refresh, logout). Returns an unsubscribe fn. */
+  onAccessTokenChange(listener: TokenListener): () => void {
+    this.tokenListeners.add(listener);
+    return () => { this.tokenListeners.delete(listener); };
+  }
+
   setOnAuthError(callback: () => void) {
     this.onAuthError = callback;
+  }
+
+  /**
+   * Exchanges the httpOnly refresh cookie for a new access token (the server rotates the cookie).
+   * Concurrent callers share one request; across tabs a Web Lock serialises refreshes so a second
+   * tab sends the already-rotated cookie instead of the revoked one.
+   */
+  refreshSession(): Promise<SessionResponse | null> {
+    if (!this.refreshInFlight) {
+      this.refreshInFlight = this.withRefreshLock(() => this.doRefresh())
+        .finally(() => { this.refreshInFlight = null; });
+    }
+    return this.refreshInFlight;
+  }
+
+  /** Revokes the refresh token server-side and clears the cookie. Best-effort. */
+  async logout(): Promise<void> {
+    try {
+      await fetch(`${API_BASE}/api/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: this.baseHeaders(),
+      });
+    } catch {
+      // Offline / server down: local state is cleared regardless; cookie expires on its own.
+    } finally {
+      this.clearTokens();
+    }
+  }
+
+  private async withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    if (!locks) return fn();
+    return locks.request(REFRESH_LOCK_NAME, fn);
+  }
+
+  private async doRefresh(): Promise<SessionResponse | null> {
+    try {
+      const response = await fetch(`${API_BASE}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: this.baseHeaders(),
+      });
+      if (!response.ok) return null;
+      const data = (await response.json()) as SessionResponse;
+      if (!data?.accessToken) return null;
+      this.setAccessToken(data.accessToken);
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  private baseHeaders(): Record<string, string> {
+    return {
+      ...CSRF_HEADER,
+      ...(import.meta.env.DEV ? { 'ngrok-skip-browser-warning': 'true' } : {}),
+    };
   }
 
   private buildUrl(path: string, params?: Record<string, string | number | undefined>): string {
@@ -48,55 +148,57 @@ class ApiClient {
     return url.toString();
   }
 
-  private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-    const { params, ...fetchOptions } = options;
-    const url = this.buildUrl(path, params);
-
+  private buildHeaders(fetchOptions: RequestInit): Record<string, string> {
     const headers: Record<string, string> = {
       ...(fetchOptions.headers as Record<string, string> || {}),
-      ...(import.meta.env.DEV ? { 'ngrok-skip-browser-warning': 'true' } : {}),
+      ...this.baseHeaders(),
     };
-
     if (this.accessToken) {
       headers['Authorization'] = `Bearer ${this.accessToken}`;
     }
-
     if (!(fetchOptions.body instanceof FormData)) {
       headers['Content-Type'] = 'application/json';
     }
+    return headers;
+  }
 
-    const timeoutMs = fetchOptions.body instanceof FormData ? 120_000 : 30_000;
+  private async send(url: string, fetchOptions: RequestInit, timeoutMs: number): Promise<Response> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    let response: Response;
     try {
-      response = await fetch(url, {
+      return await fetch(url, {
         ...fetchOptions,
-        headers,
+        headers: this.buildHeaders(fetchOptions),
+        credentials: 'include',
         signal: controller.signal,
       });
     } catch (err: any) {
-      clearTimeout(timer);
       if (err.name === 'AbortError') {
         throw new Error('Request timed out — backend may be unreachable. Check that the server and Cloudflare tunnel are running.');
       }
       throw new Error(`Network error — cannot reach server. Check tunnel is running.\n${err.message}`);
+    } finally {
+      clearTimeout(timer);
     }
-    clearTimeout(timer);
+  }
 
-    if (response.status === 401 && this.refreshToken) {
-      const refreshed = await this.tryRefresh();
-      if (refreshed) {
-        headers['Authorization'] = `Bearer ${this.accessToken}`;
-        const retryResponse = await fetch(url, { ...fetchOptions, headers });
-        if (retryResponse.ok) {
-          return retryResponse.json();
-        }
+  private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const { params, timeoutMs: timeoutOverride, ...fetchOptions } = options;
+    const url = this.buildUrl(path, params);
+    const timeoutMs = timeoutOverride ?? (fetchOptions.body instanceof FormData ? 120_000 : 30_000);
+
+    let response = await this.send(url, fetchOptions, timeoutMs);
+
+    if (response.status === 401 && !NO_REFRESH_PATHS.has(path)) {
+      const session = await this.refreshSession();
+      if (session) {
+        response = await this.send(url, fetchOptions, timeoutMs);
       }
-      this.clearTokens();
-      this.onAuthError?.();
-      throw new Error('Authentication failed');
+      if (!session || response.status === 401) {
+        this.clearTokens();
+        this.onAuthError?.();
+        throw new Error('Authentication failed');
+      }
     }
 
     if (!response.ok) {
@@ -106,22 +208,6 @@ class ApiClient {
 
     if (response.status === 204) return {} as T;
     return response.json();
-  }
-
-  private async tryRefresh(): Promise<boolean> {
-    try {
-      const response = await fetch(`${API_BASE}/api/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: this.refreshToken }),
-      });
-      if (response.ok) {
-        const data = await response.json();
-        this.setTokens(data.accessToken, data.refreshToken);
-        return true;
-      }
-    } catch {}
-    return false;
   }
 
   get<T>(path: string, params?: Record<string, string | number | undefined>): Promise<T> {

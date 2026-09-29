@@ -505,7 +505,7 @@ const ProductivityDashboard: React.FC<Props> = ({ currentUser }) => {
 
     const stats: DailyStats = {
       casesWorked: todayCases.length,
-      callsMade: Math.max(todayCases.length, Math.floor(todayCases.length * 1.5)),
+      callsMade: todayCases.reduce((n, c) => n + c.history.filter(h => h.type === 'Soft Call' && h.timestamp.split('T')[0] === today).length, 0),
       ptpsSet: ptps.length,
       amountCollected: collected,
     };
@@ -515,25 +515,11 @@ const ProductivityDashboard: React.FC<Props> = ({ currentUser }) => {
     // Load yesterday's stats for comparison
     const yesterday = getDateNDaysAgo(1);
     const yStats = loadDailyStats(yesterday, currentUser.id);
-    // Seed reasonable yesterday stats if none exist (demo mode)
-    if (yStats.casesWorked === 0 && yStats.callsMade === 0) {
-      const seeded: DailyStats = {
-        casesWorked: Math.floor(Math.random() * 6) + 3,
-        callsMade: Math.floor(Math.random() * 8) + 4,
-        ptpsSet: Math.floor(Math.random() * 3) + 1,
-        amountCollected: Math.floor(Math.random() * 4000) + 1000,
-      };
-      setYesterdayStats(seeded);
-      saveDailyStats(yesterday, currentUser.id, seeded);
-      setYesterdayScore(calculateProductivityScore(
-        Math.floor(Math.random() * 6) + 3, 10, seeded
-      ));
-    } else {
-      setYesterdayStats(yStats);
-      // Estimate yesterday's task completion from stats
-      const yTaskCompletion = Math.min(Math.round(yStats.casesWorked * 1.2), 10);
-      setYesterdayScore(calculateProductivityScore(yTaskCompletion, 10, yStats));
-    }
+    // No invented baseline: if nothing was recorded yesterday, yesterday is zero.
+    setYesterdayStats(yStats);
+    // Estimate yesterday's task completion from stats
+    const yTaskCompletion = Math.min(Math.round(yStats.casesWorked * 1.2), 10);
+    setYesterdayScore(calculateProductivityScore(yTaskCompletion, 10, yStats));
   }, [currentUser.id, today, storageKey]);
 
   // ─── Task Toggle ──────────────────────────────────────────────────────────

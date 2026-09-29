@@ -710,7 +710,7 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
               <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #F28C28, #F5A855)' }} />
               <div className="p-4">
                 <div className="text-[9px] font-black tracking-[0.2em] uppercase mb-2" style={{ color: '#94A3B8' }}>Total Cases</div>
-                <div className="text-3xl font-black text-white leading-none tabular-nums">{filteredCases.length.toLocaleString()}</div>
+                <div className="text-4xl font-black text-white leading-none tabular-nums">{filteredCases.length.toLocaleString()}</div>
                 <div className="text-[9px] mt-1.5" style={{ color: '#94A3B8' }}>active portfolio</div>
               </div>
             </div>
@@ -719,7 +719,7 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
               <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #34D399, #10B981)' }} />
               <div className="p-4">
                 <div className="text-[9px] font-black tracking-[0.2em] uppercase mb-2" style={{ color: '#6EE7B7' }}>Contact</div>
-                <div className="text-3xl font-black leading-none tabular-nums" style={{ color: '#34D399' }}>{contactCount.toLocaleString()}</div>
+                <div className="text-4xl font-black leading-none tabular-nums" style={{ color: '#34D399' }}>{contactCount.toLocaleString()}</div>
                 <div className="flex items-center gap-1.5 mt-1.5">
                   <div className="flex-1 h-1 rounded-full" style={{ background: 'rgba(52,211,153,0.15)' }}>
                     <div className="h-full rounded-full" style={{ background: '#34D399', width: `${filteredCases.length > 0 ? Math.round(contactCount / filteredCases.length * 100) : 0}%`, transition: 'width 0.6s ease' }} />
@@ -733,7 +733,7 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
               <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #60A5FA, #3B82F6)' }} />
               <div className="p-4">
                 <div className="text-[9px] font-black tracking-[0.2em] uppercase mb-2" style={{ color: '#93C5FD' }}>Work</div>
-                <div className="text-3xl font-black leading-none tabular-nums" style={{ color: '#60A5FA' }}>{workCount.toLocaleString()}</div>
+                <div className="text-4xl font-black leading-none tabular-nums" style={{ color: '#60A5FA' }}>{workCount.toLocaleString()}</div>
                 <div className="flex items-center gap-1.5 mt-1.5">
                   <div className="flex-1 h-1 rounded-full" style={{ background: 'rgba(96,165,250,0.15)' }}>
                     <div className="h-full rounded-full" style={{ background: '#60A5FA', width: `${filteredCases.length > 0 ? Math.round(workCount / filteredCases.length * 100) : 0}%`, transition: 'width 0.6s ease' }} />
@@ -785,10 +785,10 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
       </div>
 
       {/* ── CONTENT PANEL ── */}
-      <div className="flex-1 flex flex-col overflow-hidden" style={{ background: 'var(--color-bg-secondary)' }}>
+      <div className="flex-1 flex flex-col overflow-hidden" style={{ background: '#080F1D' }}>
 
         {/* Search + filter toolbar */}
-        <div className="flex items-center gap-3 px-4 py-3 flex-shrink-0" style={{ borderBottom: '1px solid var(--color-border)' }}>
+        <div className="flex items-center gap-3 px-4 py-3 flex-shrink-0" style={{ background: '#080F1D', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
           <div className="relative flex-1 min-w-0">
             <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
               {ICONS.search('h-4 w-4')}
@@ -801,9 +801,17 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
               placeholder="Search name, account, passport, notes..."
               className="block w-full pl-9 pr-4 py-2 text-sm rounded-lg transition focus:outline-none"
               style={{
-                background: 'var(--color-bg-tertiary)',
-                border: '1px solid var(--color-border)',
-                color: 'var(--color-text-primary)',
+                background: 'rgba(255,255,255,0.04)',
+                border: '1px solid rgba(255,255,255,0.08)',
+                color: '#E2E8F0',
+              }}
+              onFocus={e => {
+                e.currentTarget.style.borderColor = '#F28C28';
+                e.currentTarget.style.boxShadow = '0 0 0 3px rgba(242,140,40,0.12)';
+              }}
+              onBlur={e => {
+                e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)';
+                e.currentTarget.style.boxShadow = 'none';
               }}
             />
           </div>
@@ -811,9 +819,10 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
             onClick={() => setIsFilterOpen(!isFilterOpen)}
             className="relative flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg transition-all flex-shrink-0"
             style={{
-              background: isFilterOpen ? 'rgba(242,140,40,0.12)' : 'var(--color-bg-tertiary)',
-              border: `1px solid ${isFilterOpen ? '#F28C28' : 'var(--color-border)'}`,
-              color: isFilterOpen ? '#F28C28' : 'var(--color-text-secondary)',
+              background: isFilterOpen ? 'rgba(242,140,40,0.12)' : 'rgba(255,255,255,0.04)',
+              border: `1px solid ${isFilterOpen ? '#F28C28' : 'rgba(255,255,255,0.08)'}`,
+              color: isFilterOpen ? '#F28C28' : '#94A3B8',
+              boxShadow: isFilterOpen ? '0 0 0 3px rgba(242,140,40,0.12)' : 'none',
             }}
           >
             {ICONS.filter('w-4 h-4')} Filters
@@ -877,7 +886,7 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
                 const isSelected = selectedCaseIds.includes(c.id);
                 const initials = c.debtor.name.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase();
                 const dpd = getDpd(c);
-                const rowBg = isSelected ? 'rgba(242,140,40,0.07)' : idx % 2 === 0 ? 'var(--color-bg-secondary)' : 'var(--color-bg-tertiary)';
+                const rowBg = isSelected ? 'rgba(242,140,40,0.07)' : idx % 2 === 0 ? 'rgba(13,31,60,0.6)' : 'rgba(6,17,31,0.8)';
                 return (
                   <tr
                     key={c.id}
@@ -888,11 +897,11 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
                     aria-label={c.debtor?.name}
                     className="cursor-pointer transition-all duration-100 group"
                     style={{ background: rowBg, borderLeft: isSelected ? '3px solid #F28C28' : '3px solid transparent' }}
-                    onMouseEnter={e => { if (!isSelected) (e.currentTarget as HTMLElement).style.borderLeftColor = '#F28C28'; (e.currentTarget as HTMLElement).style.background = 'rgba(242,140,40,0.04)'; }}
-                    onMouseLeave={e => { if (!isSelected) (e.currentTarget as HTMLElement).style.borderLeftColor = 'transparent'; (e.currentTarget as HTMLElement).style.background = rowBg; }}
+                    onMouseEnter={e => { if (!isSelected) { (e.currentTarget as HTMLElement).style.borderLeftColor = '#F28C28'; (e.currentTarget as HTMLElement).style.background = 'rgba(242,140,40,0.06)'; } }}
+                    onMouseLeave={e => { if (!isSelected) { (e.currentTarget as HTMLElement).style.borderLeftColor = 'transparent'; (e.currentTarget as HTMLElement).style.background = rowBg; } }}
                   >
                     {/* Fix 5: per-row checkbox onChange instead of readOnly */}
-                    <td className="px-4 py-3 w-10" style={{ borderBottom: '1px solid var(--color-border)' }} onClick={e => { e.stopPropagation(); handleToggleSelect(c.id); }}>
+                    <td className="px-4 py-3 w-10" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }} onClick={e => { e.stopPropagation(); handleToggleSelect(c.id); }}>
                       <input
                         type="checkbox"
                         className="rounded"
@@ -902,10 +911,10 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
                       />
                     </td>
                     {/* Fix 3: debtor name as keyboard-reachable anchor */}
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <div className="flex items-center gap-2.5">
                         <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-white text-[10px] font-black"
-                          style={{ background: 'linear-gradient(135deg, #1B2A4A, #2D4470)' }}>
+                          style={{ background: 'linear-gradient(135deg, #1B2A4A 0%, #2D4470 60%, rgba(242,140,40,0.35) 100%)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)' }}>
                           {initials}
                         </div>
                         <div>
@@ -924,23 +933,23 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <div className="font-mono text-[11px] font-semibold" style={{ color: 'var(--color-text-primary)' }}>{c.loan.accountNumber}</div>
                       <div className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>{c.loan.cif || c.debtor.passport || '—'}</div>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <div className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>{c.loan.bank}</div>
                       <div className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>{c.loan.product}{c.loan.bucket ? ` · ${c.loan.bucket}` : ''}</div>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <div className="text-sm font-black" style={{ color: '#EF4444' }}>{formatCurrency(c.loan.currentBalance, c.loan.currency)}</div>
                       <div className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>Orig: {formatCurrency(c.loan.originalAmount, c.loan.currency)}</div>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <span className={`px-2.5 py-1 text-xs font-bold rounded-full ${statusClasses}`}>{c.crmStatus}</span>
                       {c.subStatus && <div className="text-[10px] mt-0.5 truncate max-w-[80px]" style={{ color: 'var(--color-text-tertiary)' }}>{c.subStatus}</div>}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <span className="inline-flex items-center px-2.5 py-1 text-xs font-bold rounded-full"
                         style={c.contactStatus === 'Contact'
                           ? { background: 'rgba(16,185,129,0.15)', color: '#34D399', border: '1px solid rgba(16,185,129,0.25)' }
@@ -950,7 +959,7 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
                         {c.contactStatus === 'Contact' ? 'Contact' : 'Non Contact'}
                       </span>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <span className="inline-flex items-center px-2.5 py-1 text-xs font-bold rounded-full"
                         style={c.workStatus === 'Work'
                           ? { background: 'rgba(59,130,246,0.12)', color: '#60A5FA', border: '1px solid rgba(59,130,246,0.22)' }
@@ -960,30 +969,30 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
                         {c.workStatus === 'Work' ? 'Work' : 'Non Work'}
                       </span>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <div className="font-mono text-[11px]" style={{ color: 'var(--color-text-primary)' }}>{c.debtor.phones?.[0] || '—'}</div>
                     </td>
                     {currentUser.role !== Role.OFFICER && (
-                      <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                      <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                         <div className="text-[11px] font-medium" style={{ color: 'var(--color-text-primary)' }}>{c.officer.name}</div>
                         {c.officer.agentCode && <div className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>{c.officer.agentCode}</div>}
                       </td>
                     )}
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <span className="text-sm font-bold"
                         style={{ color: dpd > 180 ? '#EF4444' : dpd > 90 ? '#F97316' : dpd > 30 ? '#EAB308' : 'var(--color-text-tertiary)' }}>
                         {dpd > 0 ? dpd : '—'}
                       </span>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <div className="text-[11px]" style={{ color: 'var(--color-text-primary)' }}>{formatDate(c.lastActionDate)}</div>
                       <div className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>{c.history[0]?.type || '—'}</div>
                     </td>
-                    <td className="px-4 py-3 max-w-[180px]" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <td className="px-4 py-3 max-w-[180px]" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                       <div className="text-[11px] truncate" style={{ color: 'var(--color-text-secondary)' }}>{c.history[0]?.notes || '—'}</div>
                     </td>
                     {onQuickLog && currentUser.role === Role.OFFICER && (
-                      <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--color-border)' }} onClick={e => e.stopPropagation()}>
+                      <td className="px-4 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }} onClick={e => e.stopPropagation()}>
                         <div className="flex items-center gap-1">
                           <button onClick={() => onQuickLog(c.id, CRMStatus.NCC, SubStatus.RNR, 'Non Contact', 'Non Work', 'Ring no response')}
                             className="px-1.5 py-0.5 text-[9px] font-bold rounded transition hover:brightness-110"
@@ -999,15 +1008,35 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
                     )}
                   </tr>
                 );
-              }) : (
+              }) : cases.length === 0 ? (
                 <tr>
                   <td colSpan={isManager ? 13 : (onQuickLog ? 13 : 12)} className="p-8">
                     <EmptyState
                       icon={ICONS.search('w-16 h-16')}
                       title="No Cases Found"
-                      description="Your search and filter combination did not return any results."
+                      description="There are no cases assigned yet."
                       action={<button onClick={handleClearAllFilters} className="px-4 py-2 text-sm font-bold rounded-xl text-white" style={{ background: '#1B2A4A' }}>Clear Filters</button>}
                     />
+                  </td>
+                </tr>
+              ) : (
+                <tr>
+                  <td colSpan={isManager ? 13 : (onQuickLog ? 13 : 12)} className="p-0">
+                    <div
+                      style={{ background: 'rgba(13,31,60,0.6)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 16 }}
+                      className="mx-4 my-6 p-12 text-center"
+                    >
+                      <div className="text-6xl mb-4">📋</div>
+                      <p className="text-lg font-bold text-white mb-2">No cases match your filters</p>
+                      <p className="text-sm" style={{ color: '#64748B' }}>Try adjusting your filters or clearing the search</p>
+                      <button
+                        onClick={handleClearAllFilters}
+                        className="mt-4 px-5 py-2 text-sm font-bold rounded-xl text-white transition-all hover:brightness-110 active:scale-95"
+                        style={{ background: 'linear-gradient(135deg, #F28C28, #E07820)' }}
+                      >
+                        Clear Filters
+                      </button>
+                    </div>
                   </td>
                 </tr>
               )}
@@ -1016,20 +1045,20 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
         </div>
 
         {/* ── PAGINATION ── */}
-        <div className="flex items-center justify-between px-4 py-3 flex-shrink-0" style={{ borderTop: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
+        <div className="flex items-center justify-between px-4 py-3 flex-shrink-0" style={{ borderTop: '1px solid rgba(255,255,255,0.05)', background: '#080F1D' }}>
           <div className="flex items-center gap-4">
-            <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              <strong style={{ color: 'var(--color-text-primary)' }}>{filteredCases.length > 0 ? (currentPage - 1) * casesPerPage + 1 : 0}</strong>
+            <span className="text-sm" style={{ color: '#94A3B8' }}>
+              <strong style={{ color: '#FFFFFF' }}>{filteredCases.length > 0 ? (currentPage - 1) * casesPerPage + 1 : 0}</strong>
               {' – '}
-              <strong style={{ color: 'var(--color-text-primary)' }}>{Math.min(currentPage * casesPerPage, filteredCases.length)}</strong>
+              <strong style={{ color: '#FFFFFF' }}>{Math.min(currentPage * casesPerPage, filteredCases.length)}</strong>
               {' of '}
-              <strong style={{ color: 'var(--color-text-primary)' }}>{filteredCases.length}</strong>
+              <strong style={{ color: '#FFFFFF' }}>{filteredCases.length}</strong>
             </span>
             <div className="flex items-center gap-2">
-              <label className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Per page:</label>
+              <label className="text-xs" style={{ color: '#64748B' }}>Per page:</label>
               <select value={casesPerPage} onChange={e => setCasesPerPage(Number(e.target.value))}
                 className="text-xs rounded-lg px-2 py-1"
-                style={{ background: 'var(--color-bg-tertiary)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}>
+                style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: '#E2E8F0' }}>
                 <option value={50}>50</option>
                 <option value={70}>70</option>
                 <option value={100}>100</option>
@@ -1038,14 +1067,14 @@ export const OfficerDashboard: React.FC<OfficerDashboardProps> = ({ cases, onSel
           </div>
           <div className="flex items-center gap-2">
             <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1}
-              className="px-3 py-1.5 text-sm font-semibold rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed"
-              style={{ background: 'var(--color-bg-tertiary)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}>
+              className="px-3 py-1.5 text-sm font-semibold rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed hover:bg-white/5"
+              style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: '#E2E8F0' }}>
               ← Prev
             </button>
-            <span className="text-sm px-2" style={{ color: 'var(--color-text-secondary)' }}>{currentPage} / {totalPages}</span>
+            <span className="text-sm px-2" style={{ color: '#94A3B8' }}>{currentPage} / {totalPages}</span>
             <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages || totalPages === 0}
-              className="px-3 py-1.5 text-sm font-semibold rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed"
-              style={{ background: 'var(--color-bg-tertiary)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}>
+              className="px-3 py-1.5 text-sm font-semibold rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed hover:bg-white/5"
+              style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: '#E2E8F0' }}>
               Next →
             </button>
           </div>

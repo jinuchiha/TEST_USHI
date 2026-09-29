@@ -7,7 +7,6 @@ import { diskStorage } from 'multer';
 import { extname } from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
-import { SkipThrottle } from '@nestjs/throttler';
 import { ActionsService } from './actions.service';
 import { CreateActionDto } from './dto/create-action.dto';
 import { LogPaymentDto } from './dto/log-payment.dto';
@@ -44,7 +43,6 @@ const storage = diskStorage({
   },
 });
 
-@SkipThrottle()
 @ApiTags('Actions')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -106,7 +104,6 @@ export class ActionsController {
   }
 }
 
-@SkipThrottle()
 @ApiTags('Actions')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)

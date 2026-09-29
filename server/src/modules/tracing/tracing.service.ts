@@ -1,13 +1,35 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ContactRecord } from './entities/contact-record.entity';
+import { Case } from '../cases/entities/case.entity';
+import { Role } from '../../common/enums';
+
+export interface TracingActor {
+  id: string;
+  role: Role;
+}
 
 @Injectable()
 export class TracingService {
   constructor(
     @InjectRepository(ContactRecord) private contactRepo: Repository<ContactRecord>,
+    @InjectRepository(Case) private casesRepo: Repository<Case>,
   ) {}
+
+  /** Officers may only see or change tracing data of debtors on cases assigned to them. */
+  async assertDebtorAccess(debtorId: string, actor: TracingActor): Promise<void> {
+    if (actor.role !== Role.OFFICER) return;
+    const owns = await this.casesRepo.exist({ where: { debtorId, assignedOfficerId: actor.id } });
+    if (!owns) throw new ForbiddenException('Access denied');
+  }
+
+  async assertContactAccess(contactId: string, actor: TracingActor): Promise<void> {
+    if (actor.role !== Role.OFFICER) return;
+    const contact = await this.contactRepo.findOne({ where: { id: contactId }, select: ['id', 'debtorId'] });
+    if (!contact) throw new NotFoundException('Contact not found');
+    await this.assertDebtorAccess(contact.debtorId, actor);
+  }
 
   async addContact(data: Partial<ContactRecord>): Promise<ContactRecord> {
     return this.contactRepo.save(this.contactRepo.create(data));

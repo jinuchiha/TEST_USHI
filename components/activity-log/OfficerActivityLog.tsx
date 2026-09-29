@@ -44,14 +44,6 @@ const OfficerActivityLog: React.FC<OfficerActivityLogProps> = ({ users, cases, l
     return () => clearInterval(h);
   }, []);
 
-  // Permission check — Manager + Admin + CEO only
-  if (currentUser.role === Role.OFFICER || currentUser.role === Role.FINANCE) {
-    return (
-      <div className="panel p-12 text-center">
-        <p className="text-text-secondary">Access denied. Manager / Admin / CEO only.</p>
-      </div>
-    );
-  }
 
   // ── Daily summaries: combine login history + presence + actions ──────────
   const summaries = useMemo<DailySummary[]>(() => {
@@ -148,6 +140,15 @@ const OfficerActivityLog: React.FC<OfficerActivityLogProps> = ({ users, cases, l
       .map(h => ({ ...h, caseInfo: c })))
       .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   }, [drilldownUserId, cases, filterDate]);
+
+  // Permission check after all hooks (rules of hooks) — Manager + Admin + CEO only
+  if (currentUser.role === Role.OFFICER || currentUser.role === Role.FINANCE) {
+    return (
+      <div className="panel p-12 text-center">
+        <p className="text-text-secondary">Access denied. Manager / Admin / CEO only.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-page-enter">

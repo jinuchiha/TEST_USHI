@@ -343,6 +343,7 @@ const NegotiationSim: React.FC<NegotiationSimProps> = ({ currentUser }) => {
           <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
             <span className="text-3xl">🎭</span>
             AI Negotiation Simulator
+            <span className="text-[10px] px-2 py-1 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 font-semibold uppercase tracking-wide">Simulated — training only, not real debtor data</span>
           </h1>
           <p className="text-sm text-text-secondary mt-1">Practice on AI debtor — different personas, real-time feedback, scoring</p>
         </div>

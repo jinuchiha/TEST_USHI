@@ -277,7 +277,8 @@ function r_similar_cases(c: EnrichedCase, p: CaseProfile, allCases: EnrichedCase
   const lines: string[] = [];
   if (samePhone.length > 0) lines.push(`🔗 ${samePhone.length} other case(s) share a phone number — possible family / fake number / shared account`);
   if (sameAddress.length > 0) lines.push(`🏠 ${sameAddress.length} other case(s) at same address — joint household, leverage point`);
-  lines.push(`🏦 ${sameBank.length} other ${c.loan.bank} cases on team. Highest scoring strategy worked: settlement at ${50 + Math.floor(Math.random() * 20)}% on aged accounts.`);
+  const sameBankPaid = sameBank.filter(x => (x.history || []).some(h => h.type === ActionType.PAYMENT_RECEIVED)).length;
+  lines.push(`🏦 ${sameBank.length} other ${c.loan.bank} cases on team; ${sameBankPaid} have a recorded payment.`);
 
   // Find a similar profile (same bank, similar balance ±20%)
   const similarBalance = sameBank.filter(x => Math.abs(x.loan.currentBalance - c.loan.currentBalance) / c.loan.currentBalance < 0.2);

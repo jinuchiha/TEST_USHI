@@ -1,6 +1,5 @@
 import { Controller, Get, Post, Put, Patch, Delete, Body, Param, UseGuards, Request } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { SkipThrottle } from '@nestjs/throttler';
 import { AutomationService } from './automation.service';
 import { CreateWorkflowRuleDto } from './dto/create-workflow-rule.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -8,7 +7,6 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Role } from '../../common/enums';
 
-@SkipThrottle()
 @ApiTags('Automation')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)

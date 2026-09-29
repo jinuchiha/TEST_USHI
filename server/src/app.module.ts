@@ -41,7 +41,17 @@ import { AppController } from './app.controller';
       isGlobal: true,
       load: [databaseConfig, redisConfig, jwtConfig],
     }),
-    ThrottlerModule.forRoot([{ ttl: 60000, limit: 5 }]),
+    // Global per-IP rate limit (req.ip — see 'trust proxy' in main.ts). Stricter per-route
+    // limits live on the routes themselves (@Throttle on auth login/refresh, CSV/sheet import).
+    // Default 300 req/min/IP; raise THROTTLE_LIMIT if many agents share one office NAT IP.
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => [{
+        name: 'default',
+        ttl: 60_000,
+        limit: Number(configService.get<string>('THROTTLE_LIMIT')) || 300,
+      }],
+    }),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

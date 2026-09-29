@@ -5,6 +5,8 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
+// Health/readiness probes are polled by uptime monitors and the tunnel from a single IP;
+// throttling them would report the API as down under normal load. They are cheap and JWT-guarded.
 @SkipThrottle()
 @ApiTags('Health')
 @UseGuards(JwtAuthGuard)

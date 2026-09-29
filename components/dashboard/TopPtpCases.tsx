@@ -8,6 +8,8 @@ import EmptyState from '../shared/EmptyState';
 interface PtpCasesListProps {
   ptpCases: EnrichedCase[];
   onSelectCase: (caseId: string) => void;
+  cardClassName?: string;
+  cardStyle?: React.CSSProperties;
 }
 
 interface EnrichedPtp {
@@ -39,7 +41,7 @@ const STATUS_STYLE: Record<EnrichedPtp['status'], { label: string; bg: string; c
   unknown: { label: '—', bg: 'var(--color-bg-tertiary)', color: 'var(--color-text-tertiary)' },
 };
 
-const PtpCasesList: React.FC<PtpCasesListProps> = ({ ptpCases, onSelectCase }) => {
+const PtpCasesList: React.FC<PtpCasesListProps> = ({ ptpCases, onSelectCase, cardClassName, cardStyle }) => {
   const enriched = useMemo<EnrichedPtp[]>(() => {
     const list: EnrichedPtp[] = ptpCases.map(c => {
       const ptpAction = c.history.find(h => h.promisedDate);
@@ -66,7 +68,7 @@ const PtpCasesList: React.FC<PtpCasesListProps> = ({ ptpCases, onSelectCase }) =
   }, [ptpCases]);
 
   return (
-    <Card className="!p-0 h-full flex flex-col">
+    <Card className={`!p-0 h-full flex flex-col ${cardClassName || ''}`} style={cardStyle}>
       <div className="p-4 border-b border-border">
         <h3 className="text-lg font-semibold text-text-primary">PTP Cases ({enriched.length})</h3>
         <p className="text-sm text-text-secondary">Sorted by urgency — overdue first</p>

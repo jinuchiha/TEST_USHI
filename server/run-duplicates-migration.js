@@ -1,12 +1,13 @@
 const { Client } = require('pg');
+require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 
 async function main() {
   const client = new Client({
-    host: 'recovery-crm-25401.j77.aws-ap-southeast-1.cockroachlabs.cloud',
-    port: 26257,
-    database: 'recovery_crm',
-    user: 'bakerabi91_gmail_com',
-    password: 'bpTNyzxC8BpYeLJgKJLFLA',
+    host: process.env.DB_HOST,
+    port: Number(process.env.DB_PORT || 26257),
+    database: process.env.DB_NAME,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
     ssl: { rejectUnauthorized: false },
   });
 

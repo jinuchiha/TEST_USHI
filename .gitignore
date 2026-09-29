@@ -30,3 +30,6 @@ server/.env
 .claude/
 
 .vercel
+
+# test coverage reports
+coverage/

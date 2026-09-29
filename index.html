@@ -318,6 +318,7 @@
         border-radius: 0.5rem;
         outline: none;
         font-family: inherit;
+        font-size: 16px; /* prevents iOS Safari auto-zoom on focus */
       }
       input:hover, textarea:hover, select:hover {
         border-color: var(--color-border-strong);
@@ -426,6 +427,12 @@
       @keyframes shimmer {
         0% { background-position: -200% 0; }
         100% { background-position: 200% 0; }
+      }
+      .import-card-error { border-color: var(--color-danger) !important; box-shadow: 0 0 0 3px var(--color-danger-light); }
+      /* Indeterminate progress bar (Import Center sync) */
+      @keyframes importbar {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(300%); }
       }
       @keyframes float {
         0%, 100% { transform: translateY(0); }

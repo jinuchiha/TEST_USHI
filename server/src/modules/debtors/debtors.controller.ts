@@ -2,7 +2,6 @@ import {
   Controller, Get, Post, Patch, Body, Param, Query, UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { SkipThrottle } from '@nestjs/throttler';
 import { DebtorsService } from './debtors.service';
 import { CreateDebtorDto } from './dto/create-debtor.dto';
 import { UpdateDebtorDto } from './dto/update-debtor.dto';
@@ -13,7 +12,6 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/enums';
 
-@SkipThrottle()
 @ApiTags('Debtors')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -22,12 +20,14 @@ export class DebtorsController {
   constructor(private debtorsService: DebtorsService) {}
 
   @Get()
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CEO, Role.FINANCE) // officers read debtors/loans only through their own cases
   @ApiOperation({ summary: 'List debtors with pagination and search' })
   async findAll(@Query() pagination: PaginationDto, @Query('search') search?: string) {
     return this.debtorsService.findAll(pagination, search);
   }
 
   @Get(':id')
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CEO, Role.FINANCE) // officers read debtors/loans only through their own cases
   @ApiOperation({ summary: 'Get debtor by ID with tracing history' })
   async findOne(@Param('id') id: string) {
     const debtor = await this.debtorsService.findById(id);

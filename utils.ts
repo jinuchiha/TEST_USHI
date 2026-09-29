@@ -63,20 +63,10 @@ export const convertToAED = (amount: number, currency: Loan['currency']): number
   return amount * (EXCHANGE_RATES[currency] || 1);
 };
 
-export const getExchangeRateDate = (): string => {
-  return '1 April 2026';
-};
+const EXCHANGE_RATE_DATE = new Date(2026, 3, 1); // April 1 2026 — update when rates refresh
 
-export const formatCurrencyOriginal = (amount: number | null | undefined, currency: string | null | undefined): string => {
-  if (amount === null || typeof amount === 'undefined' || isNaN(amount)) return 'N/A';
-  const finalCurrency = currency || 'AED';
-  const formatted = new Intl.NumberFormat('en-US', {
-    style: 'decimal',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(amount);
-  return `${finalCurrency} ${formatted}`;
-};
+export const getExchangeRateDate = (): string =>
+  EXCHANGE_RATE_DATE.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 export const getAllCurrencies = (): string[] => {
   return Object.keys(EXCHANGE_RATES);
@@ -118,7 +108,7 @@ export const getSubStatusPillClasses = (status: SubStatus | string) => {
     if (lowerStatus.includes('promise') || lowerStatus.includes('negotiation') || lowerStatus.includes('follow up')) {
         return 'pill-primary';
     }
-    if (lowerStatus.includes('issue') || lowerStatus.includes('refuse') || lowerStatus.includes('not intrested') || lowerStatus.includes('return')) {
+    if (lowerStatus.includes('issue') || lowerStatus.includes('refuse') || lowerStatus.includes('not interested') || lowerStatus.includes('return')) {
          return 'pill-danger';
     }
     if (lowerStatus.includes('tracing') || lowerStatus.includes('process') || lowerStatus.includes('mail')) {
@@ -155,7 +145,7 @@ export const exportToCsv = (filename: string, rows: object[], headers: Record<st
     const headerKeys = Object.keys(headers);
     const headerValues = Object.values(headers);
 
-    let csvContent = "data:text/csv;charset=utf-8," + headerValues.map(escapeCsvCell).join(',') + '\r\n';
+    let csvContent = headerValues.map(escapeCsvCell).join(',') + '\r\n';
 
     rows.forEach(row => {
         const rowValues = headerKeys.map(key => {
@@ -165,13 +155,15 @@ export const exportToCsv = (filename: string, rows: object[], headers: Record<st
         csvContent += rowValues.join(',') + '\r\n';
     });
 
-    const encodedUri = encodeURI(csvContent);
+    // Blob, not a data: URI — encodeURI leaves "#" intact, which cut the file off at the first "#" in any cell.
+    const url = URL.createObjectURL(new Blob(["﻿" + csvContent], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", url);
     link.setAttribute("download", `${filename}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
 };
 
 export const fileToBase64 = (file: File): Promise<string> =>

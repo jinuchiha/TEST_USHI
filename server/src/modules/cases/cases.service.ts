@@ -67,7 +67,9 @@ export class CasesService {
       );
     }
 
-    qb.orderBy('case.createdAt', 'DESC');
+    // id tiebreaker: bulk imports share one createdAt, and offset paging needs a total order
+    // or rows repeat/vanish between pages.
+    qb.orderBy('case.createdAt', 'DESC').addOrderBy('case.id', 'DESC');
 
     const [data, total] = await qb.skip((page - 1) * limit).take(limit).getManyAndCount();
 
