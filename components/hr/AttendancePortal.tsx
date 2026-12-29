@@ -214,9 +214,9 @@ function MyAttendance({ currentUser }: { currentUser: User }) {
 
 // ── Leave ────────────────────────────────────────────────────────────────────
 
-type LeaveRequestsProps = { canDecide: boolean; refreshKey: number; onDecided: () => void };
+type LeaveRequestsProps = { canDecide: boolean; viewerId: string; refreshKey: number; onDecided: () => void };
 
-function LeaveRequests({ canDecide, refreshKey, onDecided }: LeaveRequestsProps) {
+function LeaveRequests({ canDecide, viewerId, refreshKey, onDecided }: LeaveRequestsProps) {
   const { showToast, confirm } = useFeedback();
   const [filter, setFilter] = useState<LeaveFilter>('pending');
   const [decidingId, setDecidingId] = useState<string | null>(null);
@@ -295,7 +295,9 @@ function LeaveRequests({ canDecide, refreshKey, onDecided }: LeaveRequestsProps)
                   <td className={TD_CLASS}><span className={`inline-block px-2 py-0.5 text-[11px] ${LEAVE_STATUS_PILL[r.status]}`}>{LEAVE_STATUS_LABEL[r.status]}</span></td>
                   {canDecide && (
                     <td className={`${TD_CLASS} whitespace-nowrap`}>
-                      {r.status === 'pending' ? (
+                      {r.status === 'pending' && r.userId === viewerId ? (
+                        <span className="text-text-tertiary">Your own request</span>
+                      ) : r.status === 'pending' ? (
                         <span className="flex gap-2">
                           <button type="button" disabled={decidingId !== null} onClick={() => decide(r, true)} aria-label={`Approve leave for ${r.user?.name ?? 'employee'}`} className="btn-primary px-2.5 py-1 text-[11px] disabled:opacity-40">Approve</button>
                           <button type="button" disabled={decidingId !== null} onClick={() => decide(r, false)} aria-label={`Reject leave for ${r.user?.name ?? 'employee'}`} className="btn-secondary px-2.5 py-1 text-[11px] disabled:opacity-40">Reject</button>
@@ -460,7 +462,7 @@ function AttendancePortal({ currentUser, allUsers = [] }: Props) {
           <>
             <LeaveBalancePanel balance={balance} year={year} monthKey={monthKey} />
             {canViewTeam
-              ? <LeaveRequests canDecide={canDecideLeave} refreshKey={leaveRefreshKey} onDecided={reloadBalance} />
+              ? <LeaveRequests canDecide={canDecideLeave} viewerId={currentUser.id} refreshKey={leaveRefreshKey} onDecided={reloadBalance} />
               : <p className="text-[12px] text-text-tertiary">Your own requests cannot be listed here yet. Your manager sees and decides them; approved leave appears in the balance above and in your attendance history.</p>}
           </>
         )}

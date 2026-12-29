@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between } from 'typeorm';
 import { Attendance } from './entities/attendance.entity';
@@ -157,6 +157,9 @@ export class HrService {
   async approveLeave(id: string, approverId: string, approved: boolean, notes?: string): Promise<LeaveRequest> {
     const leave = await this.leaveRepo.findOne({ where: { id } });
     if (!leave) throw new NotFoundException('Leave request not found');
+    if (typeof approved !== 'boolean') throw new BadRequestException('approved must be true or false');
+    if (leave.userId === approverId) throw new ForbiddenException('You cannot decide your own leave request');
+    if (leave.status !== 'pending') throw new ConflictException('This leave request has already been decided');
 
     leave.status = approved ? 'approved' : 'rejected';
     leave.approvedBy = approverId;
