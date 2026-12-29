@@ -4,13 +4,16 @@ import Card from '../shared/Card';
 import { ICONS } from '../../constants';
 import { formatCurrency, convertToAED } from '../../utils';
 import Avatar from '../shared/Avatar';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 interface UserManagementViewProps {
   users: User[];
   cases: EnrichedCase[];
   onAddUser: (name: string, role: Role, password: string, target?: number) => void;
   onRemoveUser: (userId: string) => void;
-  onUpdateUser: (userId: string, updatedData: Partial<User>) => void;
+  onUpdateUser: (userId: string, updatedData: Partial<User>) => Promise<boolean>;
   currentUser: User;
 }
 
@@ -125,12 +128,18 @@ const AddUserCard: React.FC<{
   </Card>
 )};
 
+/** Matches the server rule (MinLength(6) in server/src/modules/users/dto/create-user.dto.ts). */
+const MIN_PASSWORD_LENGTH = 6;
+
 const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, onAddUser, onRemoveUser, onUpdateUser, currentUser }) => {
   const [newUserName, setNewUserName] = useState('');
   const [newUserRole, setNewUserRole] = useState<Role>(Role.OFFICER);
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserTarget, setNewUserTarget] = useState('');
   const [isAddingUser, setIsAddingUser] = useState(false);
+  const [resetTarget, setResetTarget] = useState<User | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const { showToast, confirm } = useFeedback();
 
   const canManageUsers = currentUser.role === Role.ADMIN || currentUser.role === Role.CEO;
 
@@ -148,15 +157,30 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
     }
   };
   
-   const handleResetPassword = (user: User) => {
-        const newPassword = prompt(`Enter new password for ${user.name}:`);
-        if (newPassword && newPassword.trim() !== "") {
-            onUpdateUser(user.id, { password: newPassword });
-            alert(`Password for ${user.name} has been updated.`);
-        } else if (newPassword !== null) {
-            alert("Password cannot be empty.");
-        }
-    };
+  const closeResetDialog = () => {
+    setResetTarget(null);
+    setResetPassword('');
+  };
+
+  const handleResetPassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!resetTarget || resetPassword.length < MIN_PASSWORD_LENGTH) return;
+    const target = resetTarget;
+    const password = resetPassword;
+    closeResetDialog();
+    // Success is announced only after the server accepts it; a rejection is reported by the caller.
+    if (await onUpdateUser(target.id, { password })) showToast(`Password changed for ${target.name}.`, 'success');
+  };
+
+  const handleRemoveUser = async (user: User) => {
+    const isConfirmed = await confirm({
+      title: `Remove ${user.name}?`,
+      message: 'All their cases will be unassigned.',
+      confirmText: 'Remove user',
+      isDestructive: true,
+    });
+    if (isConfirmed) onRemoveUser(user.id);
+  };
   
   const userStats = useMemo(() => {
     return users.map(user => {
@@ -187,34 +211,23 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
     });
   }, [users, cases]);
 
-  const TH_CLASS = "px-4 py-3 text-left text-[10px] font-black uppercase tracking-[0.15em] sticky top-0 z-10";
-  const TH_STYLE: React.CSSProperties = { background: '#0A1628', color: 'rgba(255,255,255,0.7)' };
+  const TH_CLASS = "px-4 py-2.5 text-left text-[12px] font-medium text-text-secondary bg-[var(--color-bg-tertiary)] sticky top-0 z-10";
   const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
 
   return (
-    <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
-      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
-        <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
-          <div>
-            <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>ADMIN</p>
-            <h1 className="text-4xl font-black text-white leading-none tracking-tight">User Management</h1>
-            <p className="text-[12px] text-white/60 mt-2">Add, deactivate, and configure officer targets and roles.</p>
-          </div>
-          <div className="flex items-center gap-5">
-            <div className="text-right">
-              <p className="text-[10px] uppercase tracking-wider text-white/50">Total Users</p>
-              <p className="text-2xl font-black text-white">{users.filter(u => u.id !== 'unassigned-user-id').length}</p>
-            </div>
-            <div className="w-px h-9 bg-white/15" />
-            <div className="text-right">
-              <p className="text-[10px] uppercase tracking-wider text-white/50">Active Officers</p>
-              <p className="text-2xl font-black" style={{ color: '#F28C28' }}>{users.filter(u => u.role === Role.OFFICER).length}</p>
-            </div>
-          </div>
+    <div className="min-h-full flex flex-col">
+      <PageHeader
+        eyebrow="Admin"
+        title="Users"
+        meta="Add and remove users, and set roles and officer targets."
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-2 sm:max-w-md`}>
+          <KpiCell label="Total users" value={users.filter(u => u.id !== 'unassigned-user-id').length} />
+          <KpiCell label="Officers" value={users.filter(u => u.role === Role.OFFICER).length} />
         </div>
-      </div>
+      </PageHeader>
 
-      <div className="p-4 md:p-6 flex-1">
+      <div className="flex-1 pt-5">
 
       {canManageUsers && (
         <div className="animate-fade-in-up" style={{ animationDelay: '100ms' }}>
@@ -239,13 +252,13 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
             <div className="overflow-auto flex-grow">
             <table className="min-w-full divide-y divide-border">
                 <thead>
-                <tr style={{ background: '#0A1628' }}>
-                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>User</th>
-                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>Role</th>
-                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>Active Cases</th>
-                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>Monthly Paid (AED)</th>
-                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>Monthly Target (AED)</th>
-                    {canManageUsers && <th scope="col" className={TH_CLASS} style={TH_STYLE}>Actions</th>}
+                <tr>
+                    <th scope="col" className={TH_CLASS}>User</th>
+                    <th scope="col" className={TH_CLASS}>Role</th>
+                    <th scope="col" className={TH_CLASS}>Active cases</th>
+                    <th scope="col" className={TH_CLASS}>Paid this month (AED)</th>
+                    <th scope="col" className={TH_CLASS}>Monthly target (AED)</th>
+                    {canManageUsers && <th scope="col" className={TH_CLASS}>Actions</th>}
                 </tr>
                 </thead>
                 <tbody className="bg-surface divide-y divide-border">
@@ -262,28 +275,24 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
                         </div>
                         </td>
                         <td className={TD_CLASS}>{user.role}</td>
-                        <td className={TD_CLASS}>{user.role === Role.OFFICER ? user.activeCases : 'N/A'}</td>
+                        <td className={TD_CLASS}>{user.role === Role.OFFICER ? user.activeCases : '\u2014'}</td>
                         <td className={`${TD_CLASS} font-semibold text-green-600 dark:text-green-400`}>
-                        {user.role === Role.OFFICER ? formatCurrency(user.monthlyCollectionsAED, 'AED') : 'N/A'}
+                        {user.role === Role.OFFICER ? formatCurrency(user.monthlyCollectionsAED, 'AED') : '\u2014'}
                         </td>
                         <td className={TD_CLASS}>
-                        {user.role === Role.OFFICER ? formatCurrency(user.target, 'AED') : 'N/A'}
+                        {user.role === Role.OFFICER ? formatCurrency(user.target, 'AED') : '\u2014'}
                         </td>
                         {canManageUsers && (
                         <td className={`${TD_CLASS} space-x-2`}>
                             <button 
-                            onClick={() => handleResetPassword(user)}
+                            onClick={() => setResetTarget(user)}
                             className="text-accent hover:text-blue-500 p-1"
                             title="Reset Password"
                             >
                             {ICONS.settings('w-5 h-5')}
                             </button>
                             <button 
-                            onClick={() => {
-                                if(window.confirm(`Are you sure you want to remove ${user.name}? All their cases will be unassigned.`)) {
-                                    onRemoveUser(user.id);
-                                }
-                            }}
+                            onClick={() => handleRemoveUser(user)}
                             disabled={!canRemove}
                             className="text-text-secondary hover:text-danger dark:hover:text-danger p-1 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-text-secondary"
                             title={canRemove ? "Remove User" : "This user cannot be removed (last admin or yourself)."}
@@ -301,6 +310,38 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
         </Card>
       </div>
       </div>
+      {resetTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={closeResetDialog}>
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reset-password-title"
+            onSubmit={handleResetPassword}
+            onClick={event => event.stopPropagation()}
+            onKeyDown={event => { if (event.key === 'Escape') closeResetDialog(); }}
+            className="w-full max-w-sm rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-5"
+          >
+            <h2 id="reset-password-title" className="text-[15px] font-semibold text-text-primary">Reset password for {resetTarget.name}</h2>
+            <label htmlFor="reset-password-input" className="mt-4 block text-[12px] text-text-tertiary">New password</label>
+            <input
+              id="reset-password-input"
+              type="password"
+              autoFocus
+              autoComplete="new-password"
+              minLength={MIN_PASSWORD_LENGTH}
+              required
+              value={resetPassword}
+              onChange={event => setResetPassword(event.target.value)}
+              className="mt-1 h-9 w-full rounded-md px-3 text-[13px]"
+            />
+            <p className="mt-1 text-[12px] text-text-tertiary">At least {MIN_PASSWORD_LENGTH} characters.</p>
+            <div className="mt-5 flex justify-end gap-2">
+              <HeaderButton type="button" onClick={closeResetDialog}>Cancel</HeaderButton>
+              <HeaderButton primary type="submit" disabled={resetPassword.length < MIN_PASSWORD_LENGTH}>Reset password</HeaderButton>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

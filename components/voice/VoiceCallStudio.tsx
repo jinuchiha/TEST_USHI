@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
 import { ICONS } from '../../constants';
 import { formatCurrency } from '../../utils';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type Sentiment = 'positive' | 'neutral' | 'negative' | 'hostile';
@@ -109,6 +110,7 @@ interface VoiceCallStudioProps {
 const VoiceCallStudio: React.FC<VoiceCallStudioProps> = ({ cases, currentUser, onSelectCase }) => {
   const [records, setRecords] = useState<CallRecord[]>(load);
   const [selectedCaseId, setSelectedCaseId] = useState('');
+  const { showToast, confirm } = useFeedback();
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
 
   // Recording
@@ -181,7 +183,7 @@ const VoiceCallStudio: React.FC<VoiceCallStudioProps> = ({ cases, currentUser, o
       setRecordingTime(0);
       timerRef.current = window.setInterval(() => setRecordingTime(t => t + 1), 1000);
     } catch (err) {
-      alert('Mic access denied or unavailable. Use file upload instead.');
+      showToast('Microphone access was denied or is unavailable. Upload an audio file instead.', 'error');
     }
   };
 
@@ -198,7 +200,7 @@ const VoiceCallStudio: React.FC<VoiceCallStudioProps> = ({ cases, currentUser, o
   const toggleLiveTranscript = () => {
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
-      alert('Live transcription not supported in this browser. Use Chrome/Edge.');
+      showToast('Live transcription is not supported in this browser. Use Chrome or Edge.', 'error');
       return;
     }
     if (liveTranscriptOn) {
@@ -241,7 +243,7 @@ const VoiceCallStudio: React.FC<VoiceCallStudioProps> = ({ cases, currentUser, o
   };
 
   const saveCall = () => {
-    if (!selectedCaseId || !transcript.trim()) { alert('Pick a case and enter/record transcript first.'); return; }
+    if (!selectedCaseId || !transcript.trim()) { showToast('Pick a case and enter or record a transcript first.', 'error'); return; }
     const a = analyze(transcript);
     const rec: CallRecord = {
       id: genId(),
@@ -266,11 +268,11 @@ const VoiceCallStudio: React.FC<VoiceCallStudioProps> = ({ cases, currentUser, o
     save(updated);
     // Reset
     setTranscript(''); setAudioDataUrl(undefined); setDuration(0); setOutcome('answered');
-    alert('Call saved with AI analysis.');
+    showToast('Call saved and analysed.', 'success');
   };
 
-  const deleteRecord = (id: string) => {
-    if (!confirm('Delete this call record?')) return;
+  const deleteRecord = async (id: string) => {
+    if (!(await confirm({ title: 'Delete this call record?', message: 'The recording and transcript are removed. This cannot be undone.', confirmText: 'Delete', isDestructive: true }))) return;
     const updated = records.filter(r => r.id !== id);
     setRecords(updated);
     save(updated);

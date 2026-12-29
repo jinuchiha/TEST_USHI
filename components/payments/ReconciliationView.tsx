@@ -3,6 +3,10 @@ import { Role, type User } from '../../types';
 import { reconciliationApi, type BankStatement, type LineStatus, type StatementDetail, type StatementLine, type StatementSummary } from '../../src/api';
 import { Icon, Eyebrow, formatAmount } from '../import/importUi';
 import { ConfirmDialog, LineRow, MissingPayments, SummaryStrip, money } from './ReconciliationParts';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const TH_CLASS = 'px-4 py-2.5 text-left text-xs font-medium text-text-secondary bg-[var(--color-bg-tertiary)]';
 
 interface ReconciliationViewProps {
   currentUser: User;
@@ -66,7 +70,7 @@ const ReconciliationView: React.FC<ReconciliationViewProps> = ({ currentUser, on
 
   if (!canView) {
     return (
-      <div className="panel p-12 text-center">
+      <div className={`${PANEL_CLASS} p-12 text-center`}>
         <p className="text-text-secondary">Only Finance / Manager / Admin / CEO can reconcile payments.</p>
       </div>
     );
@@ -174,49 +178,41 @@ const ReconciliationView: React.FC<ReconciliationViewProps> = ({ currentUser, on
   const pendingAuto = detail?.summary.autoMatched ?? 0;
 
   return (
-    <div className="space-y-6 animate-page-enter">
-      <header className="relative overflow-hidden rounded-2xl bg-[var(--color-sidebar-bg)] px-6 py-6 text-white shadow-floating">
-        <div className="pointer-events-none absolute inset-0 opacity-[0.15] bg-[radial-gradient(circle,rgba(255,255,255,0.5)_1px,transparent_1px)] [background-size:18px_18px]" aria-hidden="true" />
-        <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[var(--color-accent)] opacity-25 blur-3xl" aria-hidden="true" />
-        <div className="relative flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--color-accent-light)]">Finance operations</p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight">Payment Reconciliation</h1>
-            <p className="mt-1 text-sm text-white/60 max-w-xl">
-              Upload the collection account statement. Credits are matched to payments officers logged; a loan balance only drops when Finance confirms.
-            </p>
-          </div>
-          {detail && (
-            <button onClick={() => { setDetail(null); setBanner(null); }} className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold hover:bg-white/10">
-              <Icon.arrowLeft className="w-4 h-4" /> All statements
-            </button>
-          )}
-        </div>
-      </header>
+    <div className="min-h-full space-y-5">
+      <PageHeader
+        eyebrow="Finance operations"
+        title="Payment reconciliation"
+        meta="Upload the collection account statement. Credits are matched to payments officers logged; a loan balance only drops when Finance confirms."
+        actions={detail ? (
+          <HeaderButton onClick={() => { setDetail(null); setBanner(null); }}>
+            <Icon.arrowLeft className="w-4 h-4" /> All statements
+          </HeaderButton>
+        ) : undefined}
+      />
 
       {banner && (
-        <div role={banner.tone === 'error' ? 'alert' : 'status'} className={`flex items-start gap-3 rounded-xl border px-4 py-3 ${banner.tone === 'error' ? 'border-[var(--color-danger)]/30 bg-[var(--color-danger-light)] text-[var(--color-danger)]' : 'border-[var(--color-info)]/30 bg-[var(--color-info-light)] text-[var(--color-info)]'}`}>
+        <div role={banner.tone === 'error' ? 'alert' : 'status'} className={`flex items-start gap-3 rounded-lg border border-transparent px-4 py-3 ${banner.tone === 'error' ? 'bg-[var(--color-danger-light)] text-[var(--color-danger)]' : 'bg-[var(--color-info-light)] text-[var(--color-info)]'}`}>
           {banner.tone === 'error' ? <Icon.alert className="w-4 h-4 mt-0.5 shrink-0" /> : <Icon.check className="w-4 h-4 mt-0.5 shrink-0" />}
-          <p className="text-xs font-semibold flex-1">{banner.text}</p>
+          <p className="text-xs font-medium flex-1">{banner.text}</p>
           <button onClick={() => setBanner(null)} aria-label="Dismiss" className="opacity-70 hover:opacity-100"><Icon.x className="w-4 h-4" /></button>
         </div>
       )}
 
       {!detail && (
         <>
-          <section className="panel p-5 space-y-4">
+          <section className={`${PANEL_CLASS} p-5 space-y-4`}>
             <div className="flex items-center gap-2">
-              <Icon.upload className="w-4 h-4 text-[var(--color-accent)]" />
-              <h2 className="text-sm font-bold text-text-primary">Upload a bank statement</h2>
+              <Icon.upload className="w-4 h-4 text-text-tertiary" />
+              <h2 className="text-sm font-semibold text-text-primary">Upload a bank statement</h2>
             </div>
-            <label className={`flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[var(--color-border-strong)] px-6 py-8 text-center cursor-pointer hover:border-[var(--color-accent)] ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
+            <label className={`flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--color-border-strong)] px-6 py-8 text-center cursor-pointer hover:border-[var(--color-accent)] ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
               <Icon.sheet className="w-6 h-6 text-text-tertiary" />
-              <span className="text-sm font-semibold text-text-primary">{uploading ? 'Matching…' : 'Choose statement CSV'}</span>
+              <span className="text-sm font-medium text-text-primary">{uploading ? 'Matching…' : 'Choose statement CSV'}</span>
               <span className="text-[11px] text-text-tertiary">Date, Credit (or Amount), Reference / Narration, optional Account no. · up to 20 MB</span>
               <input type="file" accept=".csv,.txt" className="sr-only" aria-label="Bank statement CSV" onChange={handleFile} disabled={uploading} />
             </label>
             <details className="text-xs">
-              <summary className="cursor-pointer font-semibold text-text-secondary">Column names (only if auto-detect misses them)</summary>
+              <summary className="cursor-pointer font-medium text-text-secondary">Column names (only if auto-detect misses them)</summary>
               <div className="mt-3 grid grid-cols-2 md:grid-cols-3 gap-2">
                 {MAPPING_FIELDS.map(f => (
                   <label key={f.key} className="flex flex-col gap-1">
@@ -226,7 +222,7 @@ const ReconciliationView: React.FC<ReconciliationViewProps> = ({ currentUser, on
                       onChange={e => setMapping(m => ({ ...m, [f.key]: e.target.value }))}
                       placeholder="header in the file"
                       aria-label={`${f.label} column`}
-                      className="h-9 rounded-lg px-2 text-xs"
+                      className="h-9 rounded-md px-2 text-xs"
                     />
                   </label>
                 ))}
@@ -234,8 +230,8 @@ const ReconciliationView: React.FC<ReconciliationViewProps> = ({ currentUser, on
             </details>
           </section>
 
-          <section className="panel p-5">
-            <h2 className="text-sm font-bold text-text-primary mb-3">Statements</h2>
+          <section className={`${PANEL_CLASS} p-5`}>
+            <h2 className="text-sm font-semibold text-text-primary mb-3">Statements</h2>
             {!loaded ? (
               <p className="text-xs text-text-tertiary">Loading…</p>
             ) : !statements.length ? (
@@ -244,19 +240,19 @@ const ReconciliationView: React.FC<ReconciliationViewProps> = ({ currentUser, on
               <ul className="divide-y divide-[var(--color-border)]">
                 {statements.map(s => (
                   <li key={s.id}>
-                    <button type="button" onClick={() => openStatement(s.id)} className="w-full flex items-center justify-between gap-4 py-3 text-left hover:bg-[var(--color-bg-muted)] rounded-lg px-2">
+                    <button type="button" onClick={() => openStatement(s.id)} className="w-full flex items-center justify-between gap-4 py-3 text-left hover:bg-[var(--color-bg-tertiary)] rounded-md px-2">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-text-primary truncate">{s.fileName}</p>
+                        <p className="text-sm font-medium text-text-primary truncate">{s.fileName}</p>
                         <p className="text-[11px] text-text-tertiary">
                           {s.periodFrom ?? '?'} → {s.periodTo ?? '?'} · {s.summary.lines} lines · uploaded by {s.uploadedByName ?? 'unknown'} {new Date(s.createdAt).toLocaleDateString()}
                         </p>
                       </div>
-                      <div className="flex items-center gap-3 text-[11px] font-semibold whitespace-nowrap">
+                      <div className="flex items-center gap-3 text-[11px] whitespace-nowrap">
                         {s.summary.autoMatched > 0 && <span className="text-[var(--color-info)]">{s.summary.autoMatched} to confirm</span>}
                         {s.summary.suggested > 0 && <span className="text-[var(--color-warning)]">{s.summary.suggested} suggested</span>}
                         {s.summary.unmatched > 0 && <span className="text-[var(--color-danger)]">{s.summary.unmatched} unmatched</span>}
                         <span className="text-[var(--color-success)]">{s.summary.confirmed} confirmed</span>
-                        <span className="tabular-nums text-text-primary">{formatAmount(s.creditTotal)}</span>
+                        <span className="font-mono text-text-primary">{formatAmount(s.creditTotal)}</span>
                       </div>
                     </button>
                   </li>
@@ -272,13 +268,13 @@ const ReconciliationView: React.FC<ReconciliationViewProps> = ({ currentUser, on
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
               <Eyebrow>Statement</Eyebrow>
-              <h2 className="text-lg font-bold text-text-primary">{detail.statement.fileName}</h2>
+              <h2 className="text-lg font-semibold text-text-primary">{detail.statement.fileName}</h2>
               <p className="text-[11px] text-text-tertiary">
                 {detail.statement.periodFrom ?? '?'} → {detail.statement.periodTo ?? '?'} · {detail.statement.skippedRows} debit/blank rows skipped
               </p>
             </div>
             {canConfirm && pendingAuto > 0 && (
-              <button onClick={() => setAskConfirmAll(true)} className="btn-accent px-4 py-2 text-xs inline-flex items-center gap-2">
+              <button onClick={() => setAskConfirmAll(true)} className="btn-primary px-4 py-2 text-xs inline-flex items-center gap-2">
                 <Icon.check className="w-4 h-4" /> Confirm all auto-matched ({pendingAuto}, {money(detail.summary.autoMatchedAmount, currency)})
               </button>
             )}
@@ -290,15 +286,15 @@ const ReconciliationView: React.FC<ReconciliationViewProps> = ({ currentUser, on
             <p className="text-xs text-text-tertiary">Read-only: only Finance can confirm lines, because confirming verifies the payment and reduces the loan balance.</p>
           )}
 
-          <section className="panel p-0 overflow-hidden">
-            <div className="flex flex-wrap gap-1 border-b border-[var(--color-border)] px-3 py-2" role="group" aria-label="Filter lines">
+          <section className={`${PANEL_CLASS} overflow-hidden`}>
+            <div className="flex flex-wrap gap-5 border-b border-[var(--color-border)] px-4 pt-2" role="group" aria-label="Filter lines">
               {FILTERS.map(f => (
                 <button
                   key={f.key}
                   type="button"
                   aria-pressed={filter === f.key}
                   onClick={() => setFilter(f.key)}
-                  className={`rounded-full px-3 py-1 text-[11px] font-semibold ${filter === f.key ? 'bg-[var(--color-accent)] text-white' : 'text-text-secondary hover:bg-[var(--color-bg-muted)]'}`}
+                  className={`-mb-px border-b-2 pb-2 pt-1 text-[13px] ${filter === f.key ? 'border-[var(--color-accent)] font-medium text-text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}
                 >
                   {f.label}
                 </button>
@@ -307,14 +303,14 @@ const ReconciliationView: React.FC<ReconciliationViewProps> = ({ currentUser, on
             <div className="overflow-x-auto">
               <table className="w-full text-left">
                 <thead>
-                  <tr className="text-[10px] uppercase tracking-wider text-text-tertiary">
-                    <th className="px-3 py-2">#</th>
-                    <th className="px-3 py-2">Date</th>
-                    <th className="px-3 py-2 text-right">Amount</th>
-                    <th className="px-3 py-2">Reference</th>
-                    <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2">Match</th>
-                    <th className="px-3 py-2"><span className="sr-only">Actions</span></th>
+                  <tr>
+                    <th scope="col" className={TH_CLASS}>No.</th>
+                    <th scope="col" className={TH_CLASS}>Date</th>
+                    <th scope="col" className={`${TH_CLASS} !text-right`}>Amount</th>
+                    <th scope="col" className={TH_CLASS}>Reference</th>
+                    <th scope="col" className={TH_CLASS}>Status</th>
+                    <th scope="col" className={TH_CLASS}>Match</th>
+                    <th scope="col" className={TH_CLASS}><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -335,8 +331,8 @@ const ReconciliationView: React.FC<ReconciliationViewProps> = ({ currentUser, on
             </div>
           </section>
 
-          <section className="panel p-5">
-            <h2 className="text-sm font-bold text-text-primary">Logged payments missing from this statement</h2>
+          <section className={`${PANEL_CLASS} p-5`}>
+            <h2 className="text-sm font-semibold text-text-primary">Logged payments missing from this statement</h2>
             <p className="text-[11px] text-text-tertiary mb-3">Unverified payments officers logged between {detail.statement.periodFrom ?? '?'} and {detail.statement.periodTo ?? '?'} that no line accounts for.</p>
             <MissingPayments payments={detail.missingPayments} currency={currency} />
           </section>

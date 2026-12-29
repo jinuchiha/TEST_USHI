@@ -3,8 +3,7 @@
 import React, { useMemo } from 'react';
 import { EnrichedCase, CRMStatus, ActionType } from '../../types';
 import { formatCurrency, convertToAED } from '../../utils';
-import { ICONS } from '../../constants';
-import KpiCard from '../shared/KpiCard';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 interface DashboardMetricsGridProps {
     allCases: EnrichedCase[];
@@ -53,31 +52,15 @@ const DashboardMetricsGrid: React.FC<DashboardMetricsGridProps> = ({ allCases })
 
     }, [allCases]);
     
-    const financialMetrics = [
-        { title:"Total O/S Portfolio", value:formatCurrency(stats.totalOutstanding, 'AED'), icon:ICONS.wallet('w-6 h-6 text-primary'), iconBg:"bg-primary/10", valueColor:"text-primary" },
-        { title:"Monthly Collections", value:formatCurrency(stats.monthlyCollections, 'AED'), icon:ICONS.recovered('w-6 h-6 text-accent'), iconBg:"bg-accent/10", valueColor:"text-accent" },
-        { title:"Total Recovered (All Time)", value:formatCurrency(stats.totalRecoveredAllTime, 'AED'), icon:ICONS.globe('w-6 h-6 text-green-500'), iconBg:"bg-green-500/10", valueColor:"text-green-500" },
-        { title:"PTP Amount", value:formatCurrency(stats.ptpAmount, 'AED'), icon:ICONS.calendar('w-6 h-6 text-warning'), iconBg:"bg-warning/10", valueColor:"text-warning" },
-    ];
-
-    const caseMetrics = [
-        { title:"Active Cases", value:stats.activeCases.toLocaleString(), icon:ICONS.case('w-6 h-6 text-danger'), iconBg:"bg-danger/10", valueColor:"text-danger" },
-        { title:"Workable Cases", value:stats.workableCases.toLocaleString(), icon:ICONS.clients('w-6 h-6 text-sky-500'), iconBg:"bg-sky-500/10", valueColor:"text-sky-500" },
-        { title:"Contactable Cases", value:stats.contactableCases.toLocaleString(), icon:ICONS.phone('w-6 h-6 text-teal-500'), iconBg:"bg-teal-500/10", valueColor:"text-teal-500" },
-    ];
-
     return (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4">
-            {financialMetrics.map((metric, index) => (
-                <div key={index} className="lg:col-span-3 animate-fade-in-up" style={{ animationDelay: `${index * 50}ms` }}>
-                    <KpiCard {...metric} />
-                </div>
-            ))}
-            {caseMetrics.map((metric, index) => (
-                <div key={index} className="lg:col-span-4 animate-fade-in-up" style={{ animationDelay: `${(financialMetrics.length + index) * 50}ms` }}>
-                    <KpiCard {...metric} />
-                </div>
-            ))}
+        <div className={`${KPI_GRID_CLASS} grid-cols-2 md:grid-cols-4 xl:grid-cols-7`}>
+            <KpiCell label="Outstanding" value={formatCurrency(stats.totalOutstanding, 'AED')} />
+            <KpiCell label="Collected this month" value={formatCurrency(stats.monthlyCollections, 'AED')} />
+            <KpiCell label="Recovered, all time" value={formatCurrency(stats.totalRecoveredAllTime, 'AED')} />
+            <KpiCell label="Promised (PTP)" value={formatCurrency(stats.ptpAmount, 'AED')} />
+            <KpiCell label="Active cases" value={stats.activeCases.toLocaleString()} />
+            <KpiCell label="Workable" value={stats.workableCases.toLocaleString()} />
+            <KpiCell label="Contactable" value={stats.contactableCases.toLocaleString()} />
         </div>
     );
 };

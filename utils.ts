@@ -173,3 +173,7 @@ export const fileToBase64 = (file: File): Promise<string> =>
     reader.onload = () => resolve(reader.result as string);
     reader.onerror = error => reject(error);
   });
+const AXIS_NUMBER_FORMAT = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+
+/** Chart axis tick: 1500 -> "1.5K", 0 -> "0". Never prints float noise such as "0.004k". */
+export const formatAxisNumber = (value: number): string => AXIS_NUMBER_FORMAT.format(value);

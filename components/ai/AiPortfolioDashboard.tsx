@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '../../src/contexts/AuthContext';
 import { aiApi, PortfolioInsights } from '../../src/api';
 import RecoveryScoreBadge from './RecoveryScoreBadge';
 import { EnrichedCase } from '../../types';
@@ -14,27 +13,31 @@ const AiPortfolioDashboard: React.FC<AiPortfolioDashboardProps> = ({
   allCases,
   onSelectCase,
 }) => {
-  const { useApi } = useAuth();
   const [insights, setInsights] = useState<PortfolioInsights | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
 
   useEffect(() => {
-    if (useApi) {
-      setLoading(true);
-      aiApi.getPortfolioInsights()
-        .then(r => setInsights(r.data))
-        .catch(console.error)
-        .finally(() => setLoading(false));
-    } else {
-      // Generate demo insights from local data
-      setInsights(generateDemoInsights(allCases));
-    }
-  }, [useApi, allCases.length]);
+    let isCurrent = true;
+    setLoading(true);
+    setHasError(false);
+    aiApi.getPortfolioInsights()
+      .then(r => { if (isCurrent) setInsights(r.data); })
+      .catch(() => { if (isCurrent) setHasError(true); })
+      .finally(() => { if (isCurrent) setLoading(false); });
+    return () => { isCurrent = false; };
+  }, [allCases.length]);
 
   if (loading) {
-    return <div className="text-center text-text-secondary py-8">Loading AI Portfolio Insights...</div>;
+    return <div className="py-8 text-center text-sm text-text-secondary">Loading portfolio insights</div>;
   }
-  if (!insights) return null;
+  if (hasError || !insights) {
+    return (
+      <div role="alert" className="panel p-6 text-sm text-text-secondary">
+        Portfolio insights could not be loaded. Nothing is shown rather than an estimate.
+      </div>
+    );
+  }
 
   const recoveryPct = insights.totalExposure > 0
     ? Math.round((insights.predictedRecovery / insights.totalExposure) * 100)
@@ -124,44 +127,5 @@ const AiPortfolioDashboard: React.FC<AiPortfolioDashboardProps> = ({
     </div>
   );
 };
-
-function generateDemoInsights(cases: EnrichedCase[]): PortfolioInsights {
-  const activeCases = cases.filter(c => c.crmStatus !== 'Closed' && c.crmStatus !== 'Withdrawn');
-  const totalExposure = activeCases.reduce((sum, c) => sum + (c.loan?.currentBalance || 0), 0);
-
-  // Simple scoring for demo
-  const statusScores: Record<string, number> = {
-    'PTP': 75, 'UNDER NEGO': 65, 'FIP': 55, 'WIP': 50, 'CB': 40,
-    'DXB': 35, 'UTR': 25, 'NCC': 20, 'NITP': 15, 'Dispute': 30,
-    'NIP': 10, 'Expire': 10,
-  };
-
-  let predictedRecovery = 0;
-  const distribution = { veryHigh: 0, high: 0, medium: 0, low: 0, veryLow: 0 };
-  const scored = activeCases.map(c => {
-    const score = Math.max(5, Math.min(95,
-      (statusScores[c.crmStatus] || 35) +
-      (c.contactStatus === 'Contact' ? 10 : -10) +
-      (c.workStatus === 'Work' ? 5 : 0)
-    ));
-    predictedRecovery += (c.loan?.currentBalance || 0) * score / 100;
-
-    if (score >= 80) distribution.veryLow++;
-    else if (score >= 60) distribution.low++;
-    else if (score >= 40) distribution.medium++;
-    else if (score >= 20) distribution.high++;
-    else distribution.veryHigh++;
-
-    return { caseId: c.id, debtorName: c.debtor?.name || 'Unknown', score, balance: c.loan?.currentBalance || 0 };
-  });
-
-  return {
-    totalExposure: Math.round(totalExposure),
-    predictedRecovery: Math.round(predictedRecovery),
-    highRiskCount: distribution.veryHigh + distribution.high,
-    topOpportunities: scored.sort((a, b) => b.score - a.score).slice(0, 10),
-    riskDistribution: distribution,
-  };
-}
 
 export default AiPortfolioDashboard;

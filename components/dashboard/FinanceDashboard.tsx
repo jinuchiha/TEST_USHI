@@ -1,11 +1,13 @@
 import React, { useMemo, useState, useCallback } from 'react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { EnrichedCase, User, ActionType, Role } from '../../types';
-import { formatCurrency, convertToAED, formatDate } from '../../utils';
+import { formatCurrency, convertToAED, formatDate, formatAxisNumber } from '../../utils';
 import Card from '../shared/Card';
-import KpiCard from '../shared/KpiCard';
 import { ICONS } from '../../constants';
 import OfficerCollectionsSummary from './OfficerCollectionsSummary';
+import { PageHeader } from '../shared/PageHeader';
+import { TabBar, type TabItem } from '../shared/TabBar';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 interface AccountantDashboardProps {
   allCases: EnrichedCase[];
@@ -17,6 +19,13 @@ interface AccountantDashboardProps {
 type PaidFilter = 'this_month' | 'last_month' | 'all_time';
 type SortColumn = 'bank' | 'casesPaid' | 'totalAED' | 'pendingVerify' | 'verified';
 type SortDir = 'asc' | 'desc';
+type FinanceTab = 'paid' | 'reconciliation' | 'commission';
+
+const FINANCE_TABS: readonly TabItem<FinanceTab>[] = [
+  { id: 'paid', label: 'Paid accounts' },
+  { id: 'reconciliation', label: 'Reconciliation' },
+  { id: 'commission', label: 'Commission' },
+];
 
 interface CommissionVerified {
   [officerId: string]: { amount: number; verifiedAt: string };
@@ -156,7 +165,7 @@ const AccountantDashboard: React.FC<AccountantDashboardProps> = ({ allCases, coo
   const [bankConfirmed, setBankConfirmed] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem('rv_bank_confirmed') || '[]')); } catch { return new Set(); }
   });
-  const [activeTab, setActiveTab] = useState<'paid' | 'reconciliation' | 'commission'>('paid');
+  const [activeTab, setActiveTab] = useState<FinanceTab>('paid');
 
   // -- All payments extraction --
   const { allPayments, monthOptions } = useMemo(() => {
@@ -356,48 +365,44 @@ const AccountantDashboard: React.FC<AccountantDashboardProps> = ({ allCases, coo
   );
 
   return (
-    <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
-      {/* Dark navy header */}
-      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
-        <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
-          <div>
-            <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>FINANCE</p>
-            <h1 className="text-4xl font-black text-white leading-none tracking-tight">Finance Portal</h1>
-            <p className="text-[12px] text-white/60 mt-2">Payment verification, reconciliation, and commission management.</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <select value={selectedOfficerId} onChange={e => setSelectedOfficerId(e.target.value)}
-              className="block pl-3 pr-8 py-2 text-sm rounded-lg font-medium"
-              style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: 'white' }}>
-              <option value="all" style={{ color: '#0D1F3C' }}>All Officers</option>
-              {coordinators.map(c => <option key={c.id} value={c.id} style={{ color: '#0D1F3C' }}>{c.name}</option>)}
+    <div className="min-h-full flex flex-col">
+      <PageHeader
+        eyebrow="Finance"
+        title="Payments and commission"
+        meta="Verify payments, reconcile them against the bank, and settle officer commission."
+        actions={
+          <>
+            <label htmlFor="finance-officer" className="sr-only">Officer</label>
+            <select id="finance-officer" value={selectedOfficerId} onChange={e => setSelectedOfficerId(e.target.value)}
+              className="h-9 rounded-md px-2.5 text-[13px]">
+              <option value="all">All officers</option>
+              {coordinators.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            <select value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)}
-              className="block pl-3 pr-8 py-2 text-sm rounded-lg font-medium"
-              style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: 'white' }}>
-              {monthOptions.map(m => <option key={m} value={m} style={{ color: '#0D1F3C' }}>{new Date(m + '-02').toLocaleString('default', { month: 'long', year: 'numeric' })}</option>)}
+            <label htmlFor="finance-month" className="sr-only">Month</label>
+            <select id="finance-month" value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)}
+              className="h-9 rounded-md px-2.5 text-[13px]">
+              {monthOptions.map(m => <option key={m} value={m}>{new Date(m + '-02').toLocaleString('default', { month: 'long', year: 'numeric' })}</option>)}
             </select>
-          </div>
+          </>
+        }
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-1 sm:grid-cols-3`}>
+          <KpiCell label="Paid cases" value={paidCases.length.toLocaleString()} />
+          <KpiCell label="Collected this month" value={formatCurrency(financeStats.totalMonthlyCollectionsAED, 'AED')} />
+          <KpiCell label="Pending verification" value={financeStats.paymentsToReconcile.toLocaleString()} tone={financeStats.paymentsToReconcile > 0 ? 'warn' : undefined} />
+          <KpiCell label="Verified this month" value={financeStats.verifiedThisMonth.toLocaleString()} />
+          <KpiCell label="Outstanding" value={formatCurrency(financeStats.totalOutstanding, 'AED')} />
+          <KpiCell label="Average payment" value={formatCurrency(financeStats.averagePayment, 'AED')} />
+          <KpiCell label="Largest payment" value={formatCurrency(financeStats.largestPayment, 'AED')} />
+          <KpiCell label="Collection rate" value={`${financeStats.collectionRate.toFixed(1)}%`} />
+          <KpiCell label="Commission due" value={formatCurrency(financeStats.commissionPayable, 'AED')} />
         </div>
-      </div>
+      </PageHeader>
 
-      <div className="flex-1 pt-4 pb-4">
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-9 gap-4 mb-6 px-4 md:px-2">
-        <div className="animate-fade-in-up" style={{ animationDelay: '25ms' }}><KpiCard title="Paid Cases" value={paidCases.length.toLocaleString()} icon={ICONS.case('w-6 h-6 text-primary')} valueColor="text-primary" /></div>
-        <div className="animate-fade-in-up" style={{ animationDelay: '50ms' }}><KpiCard title="Collected (Month)" value={formatCurrency(financeStats.totalMonthlyCollectionsAED, 'AED')} icon={ICONS.recovered('w-6 h-6 text-accent')} valueColor="text-accent" /></div>
-        <div className="animate-fade-in-up" style={{ animationDelay: '100ms' }}><KpiCard title="Pending Verify" value={financeStats.paymentsToReconcile.toLocaleString()} icon={ICONS.info('w-6 h-6 text-warning')} valueColor="text-warning" /></div>
-        <div className="animate-fade-in-up" style={{ animationDelay: '150ms' }}><KpiCard title="Verified (Month)" value={financeStats.verifiedThisMonth.toLocaleString()} icon={ICONS.success('w-6 h-6 text-success')} valueColor="text-success" /></div>
-        <div className="animate-fade-in-up" style={{ animationDelay: '200ms' }}><KpiCard title="Total Outstanding" value={formatCurrency(financeStats.totalOutstanding, 'AED')} icon={ICONS.wallet('w-6 h-6 text-primary')} valueColor="text-text-primary" /></div>
-        <div className="animate-fade-in-up" style={{ animationDelay: '250ms' }}><KpiCard title="Avg. Payment" value={formatCurrency(financeStats.averagePayment, 'AED')} icon={ICONS.money('w-6 h-6 text-primary')} valueColor="text-primary" /></div>
-        <div className="animate-fade-in-up" style={{ animationDelay: '300ms' }}><KpiCard title="Largest Payment" value={formatCurrency(financeStats.largestPayment, 'AED')} icon={ICONS.bolt('w-6 h-6 text-accent')} valueColor="text-accent" /></div>
-        <div className="animate-fade-in-up" style={{ animationDelay: '350ms' }}><KpiCard title="Collection Rate" value={`${financeStats.collectionRate.toFixed(1)}%`} icon={ICONS.performance('w-6 h-6 text-success')} valueColor="text-success" /></div>
-        <div className="animate-fade-in-up" style={{ animationDelay: '400ms' }}><KpiCard title="Commission Due" value={formatCurrency(financeStats.commissionPayable, 'AED')} icon={ICONS.payment('w-6 h-6 text-warning')} valueColor="text-warning" /></div>
-      </div>
+      <div className="flex-1 pt-5">
 
       {/* Chart + Officer Summary */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 px-4 md:px-2 mb-6">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
         <div className="xl:col-span-2 animate-fade-in-up" style={{ animationDelay: '450ms' }}>
           <Card className="p-4 h-full flex flex-col">
             <h3 className="text-lg font-semibold text-text-primary mb-4">Collections by Bank ({new Date(selectedMonth + '-02').toLocaleString('default', { month: 'long', year: 'numeric' })})</h3>
@@ -406,7 +411,7 @@ const AccountantDashboard: React.FC<AccountantDashboardProps> = ({ allCases, coo
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={financeStats.bankChartData} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
-                    <XAxis type="number" stroke="var(--color-text-secondary)" className="text-xs" tickFormatter={(val) => `${val / 1000}k`} />
+                    <XAxis type="number" stroke="var(--color-text-secondary)" className="text-xs" tickFormatter={formatAxisNumber} />
                     <YAxis type="category" dataKey="name" stroke="var(--color-text-secondary)" className="text-xs" width={80} />
                     <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(34, 211, 238, 0.1)' }} />
                     <Bar dataKey="total" fill="var(--color-primary)" name="Collected (AED)" barSize={20} />
@@ -424,24 +429,13 @@ const AccountantDashboard: React.FC<AccountantDashboardProps> = ({ allCases, coo
       </div>
 
       {/* Tab Navigation */}
-      <div className="px-4 md:px-2 mb-4 animate-fade-in-up" style={{ animationDelay: '550ms' }}>
-        <div className="flex gap-1 p-1 rounded-lg" style={{ backgroundColor: 'var(--color-surface-muted)' }}>
-          {([['paid', 'Paid Accounts'], ['reconciliation', 'Reconciliation'], ['commission', 'Commission']] as const).map(([key, label]) => (
-            <button key={key} onClick={() => setActiveTab(key)}
-              className={`flex-1 py-2.5 px-4 rounded-md text-sm font-semibold transition-all ${activeTab === key ? 'shadow-sm' : ''}`}
-              style={{
-                backgroundColor: activeTab === key ? 'var(--color-surface)' : 'transparent',
-                color: activeTab === key ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-              }}>
-              {label}
-            </button>
-          ))}
-        </div>
+      <div className="mb-4 border-b border-[var(--color-border)]">
+        <TabBar<FinanceTab> label="Finance sections" tabs={FINANCE_TABS} active={activeTab} onChange={setActiveTab} />
       </div>
 
       {/* -- TAB: Paid Accounts -- */}
       {activeTab === 'paid' && (
-        <div className="px-4 md:px-2 animate-fade-in-up">
+        <div className="animate-fade-in-up">
           <Card className="!p-0">
             <div className="p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3" style={{ borderBottom: '1px solid var(--color-border)' }}>
               <div>
@@ -510,7 +504,7 @@ const AccountantDashboard: React.FC<AccountantDashboardProps> = ({ allCases, coo
 
       {/* -- TAB: Reconciliation (Bank Table + Payment Table) -- */}
       {activeTab === 'reconciliation' && (
-        <div className="px-4 md:px-2 space-y-6 animate-fade-in-up">
+        <div className="space-y-6 animate-fade-in-up">
           {/* Bank-wise Collection Table */}
           <Card className="!p-0">
             <div className="p-4" style={{ borderBottom: '1px solid var(--color-border)' }}>
@@ -669,7 +663,7 @@ const AccountantDashboard: React.FC<AccountantDashboardProps> = ({ allCases, coo
 
       {/* -- TAB: Commission Verification -- */}
       {activeTab === 'commission' && (
-        <div className="px-4 md:px-2 animate-fade-in-up">
+        <div className="animate-fade-in-up">
           <Card className="!p-0">
             <div className="p-4" style={{ borderBottom: '1px solid var(--color-border)' }}>
               <h3 className="text-lg font-semibold text-text-primary">Commission Verification Panel</h3>

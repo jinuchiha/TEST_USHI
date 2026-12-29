@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useCallback } from 'react';
 import { EnrichedCase, User, ActionType, CRMStatus, Role } from '../../types';
-import { formatCurrency, convertToAED, EXCHANGE_RATES, formatDate, exportToCsv } from '../../utils';
+import { formatCurrency, convertToAED, EXCHANGE_RATES, formatDate, exportToCsv, formatAxisNumber } from '../../utils';
 import Card from '../shared/Card';
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
@@ -9,6 +9,9 @@ import {
 import { ICONS } from '../../constants';
 import { usePortfolioSummary } from '../../hooks/usePortfolioSummary';
 import SummarySourceBadge from './SummarySourceBadge';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { TabBar, type TabItem } from '../shared/TabBar';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -18,6 +21,8 @@ interface ManagerDashboardProps {
   allCases: EnrichedCase[];
   coordinators: User[];
   onOpenSendNotificationModal: () => void;
+  /** Opens the import screen. Offered from the empty state when no cases exist yet. */
+  onOpenImport?: () => void;
 }
 
 type TabId = 'overview' | 'officers' | 'banks' | 'forecast' | 'alerts' | 'attendance';
@@ -77,45 +82,8 @@ const ChartTooltip = ({ active, payload, label }: any) => {
 };
 
 // ---------------------------------------------------------------------------
-// Section: KPI Strip (inline, not using DashboardMetricsGrid)
+// KPI cells come from shared/KpiCell
 // ---------------------------------------------------------------------------
-
-interface KpiMiniProps {
-  label: string;
-  value: string | number;
-  sub?: string;
-  color?: string;
-  /** Server number still loading: show the client-side value greyed out. */
-  pending?: boolean;
-}
-
-const KpiMini: React.FC<KpiMiniProps> = ({ label, value, sub, color, pending }) => {
-  const hexColor = color === 'text-danger' ? '#EF4444'
-    : color === 'text-accent' ? '#F28C28'
-    : color === 'text-success' ? '#34D399'
-    : color === 'text-warning' ? '#FBBF24'
-    : color === 'text-primary' ? '#60A5FA'
-    : color === 'text-sky-400' ? '#38BDF8'
-    : color === 'text-teal-400' ? '#2DD4BF'
-    : color === 'text-green-400' ? '#4ADE80'
-    : color === 'text-orange-400' ? '#FB923C'
-    : color === 'text-emerald-400' ? '#34D399'
-    : color === 'text-violet-400' ? '#A78BFA'
-    : color === 'text-emerald-500' ? '#10B981'
-    : color === 'text-amber-500' ? '#F59E0B'
-    : color === 'text-red-500' ? '#EF4444'
-    : color === 'text-blue-500' ? '#3B82F6'
-    : 'var(--color-text-primary)';
-  return (
-    <div className="rounded-xl p-3.5 flex flex-col justify-between min-w-0" aria-busy={pending || undefined}
-      style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)', opacity: pending ? 0.55 : 1, transition: 'opacity 0.2s' }}>
-      {/* Fix 9: use CSS variable for label color so it's legible in light mode */}
-      <p className="text-[9px] font-black tracking-widest uppercase truncate" style={{ color: 'var(--color-text-tertiary)' }}>{label}</p>
-      <p className="text-xl font-black mt-1.5 truncate" style={{ color: hexColor }}>{value}</p>
-      {sub && <p className="text-[9px] mt-0.5 truncate" style={{ color: 'var(--color-text-tertiary)' }}>{sub}</p>}
-    </div>
-  );
-};
 
 // ---------------------------------------------------------------------------
 // Section: Officer Performance Matrix
@@ -145,7 +113,7 @@ const OFFICER_TARGETS = { casesWorked: 30, calls: 60, ptps: 8, collections: 2000
 // Main Component
 // ---------------------------------------------------------------------------
 
-const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinators, onOpenSendNotificationModal }) => {
+const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinators, onOpenSendNotificationModal, onOpenImport }) => {
   const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7));
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [selectedOfficerId, setSelectedOfficerId] = useState<string | null>(null);
@@ -524,16 +492,18 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
   // Tabs
   // -----------------------------------------------------------------------
 
-  const tabs: { id: TabId; label: string }[] = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'officers', label: 'Team Performance' },
-    { id: 'banks', label: 'Bank Portfolio' },
-    { id: 'forecast', label: 'Forecast' },
-    { id: 'alerts', label: 'Alerts' },
-    { id: 'attendance', label: 'Live Attendance' },
-  ];
-
   const alertCount = computed.ptpBreachesToday.length + computed.zeroActivityOfficers.length + computed.highValueCases.length + computed.legalDeadlineCases.length;
+
+  const hasNoCases = !kpiPending && kpi.totalCases === 0 && allCases.length === 0;
+
+  const tabs: TabItem<TabId>[] = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'officers', label: 'Team performance' },
+    { id: 'banks', label: 'Bank portfolio' },
+    { id: 'forecast', label: 'Forecast' },
+    { id: 'alerts', label: 'Alerts', count: alertCount, isAlert: true },
+    { id: 'attendance', label: 'Live attendance' },
+  ];
 
   // -----------------------------------------------------------------------
   // Render
@@ -541,88 +511,61 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
 
   return (
     <div className="min-h-full flex flex-col">
-
-      {/* ── DARK NAVY HEADER ── */}
-      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
-        <div className="px-6 pt-5 pb-0">
-
-          {/* Title + actions */}
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-3">
-            <div>
-              <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>Operations</p>
-              <h1 className="text-4xl font-black text-white leading-none tracking-tight">Command Center</h1>
-              <SummarySourceBadge isLoading={kpiPending} isEstimate={!server && !!summary.error} className="mt-1.5" />
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <button onClick={handleDownloadReport}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl transition-all hover:bg-white/10"
-                style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: 'rgba(255,255,255,0.8)' }}>
-                {ICONS.download('w-4 h-4')} Report
-              </button>
-              <button onClick={onOpenSendNotificationModal}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm font-bold rounded-xl transition-all hover:brightness-110"
-                style={{ background: 'linear-gradient(135deg, #F28C28, #E07820)', color: '#fff' }}>
-                {ICONS.bell('w-4 h-4')} Notify Team
-              </button>
-              <input
-                type="month" id="mgr-month" value={selectedMonth}
-                onChange={e => setSelectedMonth(e.target.value)}
-                className="rounded-xl px-3 py-2 text-sm font-semibold"
-                style={{ background: 'rgba(255,255,255,0.10)', border: '1px solid rgba(255,255,255,0.18)', color: '#fff' }}
-              />
-            </div>
-          </div>
-
-          {/* ── KPI STRIP ROW 1 ── */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-2">
-            <KpiMini label="Total Cases" value={kpi.totalCases.toLocaleString()} color="text-text-primary" pending={kpiPending} />
-            <KpiMini label="Active Cases" value={kpi.activeCases.toLocaleString()} color="text-primary" pending={kpiPending} />
-            <KpiMini label="Total Outstanding" value={formatCurrency(kpi.totalOutstandingAED, 'AED')} color="text-danger" pending={kpiPending} />
-            <KpiMini label="Monthly Collection" value={formatCurrency(kpi.monthlyCollectionAED, 'AED')} color="text-accent" pending={kpiPending}
-              sub={kpi.monthlyVerifiedAED !== null ? `verified ${formatCurrency(kpi.monthlyVerifiedAED, 'AED')}` : undefined} />
-            <KpiMini label="Collection Rate" value={`${kpi.collectionRate}%`} color="text-success" pending={kpiPending} />
-            <KpiMini label="Recovery Rate" value={`${kpi.recoveryRate}%`} color="text-warning" pending={kpiPending} />
-          </div>
-          {/* ── KPI STRIP ROW 2 ── */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-4">
-            <KpiMini label="Contact Rate" value={`${kpi.contactRate}%`} color="text-sky-400" pending={kpiPending} />
-            <KpiMini label="PTP Conversion" value={`${kpi.ptpConversion}%`} color="text-teal-400" pending={kpiPending} />
-            <KpiMini label="Closed This Month" value={kpi.closedThisMonth.toLocaleString()} color="text-green-400" pending={kpiPending} />
-            <KpiMini label="Avg DPD" value={`${computed.avgDpd}d`} color="text-orange-400" />
-            <KpiMini label="Officers Online" value={computed.officersOnline} sub={`of ${coordinators.length}`} color="text-emerald-400" />
-            <KpiMini label="Pending PTPs" value={kpi.pendingPtps} color="text-violet-400" pending={kpiPending} />
-          </div>
-
-          {/* ── TABS (flush-bottom, same style as cases view) ── */}
-          <div className="flex items-end gap-0.5 overflow-x-auto">
-            {tabs.map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className="flex items-center gap-1.5 px-5 py-2.5 text-sm font-bold whitespace-nowrap rounded-t-xl transition-all"
-                style={activeTab === tab.id
-                  ? { background: 'var(--color-bg-secondary)', color: '#F28C28', borderTop: '2px solid #F28C28', borderLeft: '1px solid rgba(255,255,255,0.08)', borderRight: '1px solid rgba(255,255,255,0.08)', marginBottom: '-1px' }
-                  : { background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.40)', border: '1px solid transparent' }
-                }
-              >
-                {tab.label}
-                {tab.id === 'alerts' && alertCount > 0 && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-black rounded-full text-white" style={{ background: '#EF4444' }}>{alertCount}</span>
-                )}
-              </button>
-            ))}
-          </div>
+      <PageHeader
+        eyebrow="Operations"
+        title="Team overview"
+        meta={<SummarySourceBadge isLoading={kpiPending} isEstimate={!server && !!summary.error} />}
+        actions={
+          <>
+            <label htmlFor="mgr-month" className="sr-only">Month</label>
+            <input
+              type="month" id="mgr-month" value={selectedMonth}
+              onChange={e => setSelectedMonth(e.target.value)}
+              className="h-9 rounded-md px-2.5 font-mono text-[13px]"
+            />
+            <HeaderButton onClick={handleDownloadReport}>{ICONS.download('w-4 h-4')} Report</HeaderButton>
+            <HeaderButton primary onClick={onOpenSendNotificationModal}>{ICONS.bell('w-4 h-4')} Notify team</HeaderButton>
+          </>
+        }
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6`}>
+          <KpiCell label="Total cases" value={kpi.totalCases.toLocaleString()} pending={kpiPending} />
+          <KpiCell label="Active cases" value={kpi.activeCases.toLocaleString()} pending={kpiPending} />
+          <KpiCell label="Outstanding" value={formatCurrency(kpi.totalOutstandingAED, 'AED')} pending={kpiPending} />
+          <KpiCell label="Collected this month" value={formatCurrency(kpi.monthlyCollectionAED, 'AED')} pending={kpiPending}
+            sub={kpi.monthlyVerifiedAED !== null ? `verified ${formatCurrency(kpi.monthlyVerifiedAED, 'AED')}` : undefined} />
+          <KpiCell label="Collection rate" value={`${kpi.collectionRate}%`} pending={kpiPending} />
+          <KpiCell label="Recovery rate" value={`${kpi.recoveryRate}%`} pending={kpiPending} />
+          <KpiCell label="Contact rate" value={`${kpi.contactRate}%`} pending={kpiPending} />
+          <KpiCell label="PTP conversion" value={`${kpi.ptpConversion}%`} pending={kpiPending} />
+          <KpiCell label="Closed this month" value={kpi.closedThisMonth.toLocaleString()} pending={kpiPending} />
+          <KpiCell label="Average DPD" value={`${computed.avgDpd}d`} />
+          <KpiCell label="Officers online" value={computed.officersOnline} sub={`of ${coordinators.length}`} />
+          <KpiCell label="Pending PTPs" value={kpi.pendingPtps} pending={kpiPending} />
         </div>
-      </div>
+        <TabBar<TabId> label="Dashboard sections" tabs={tabs} active={activeTab} onChange={setActiveTab} />
+      </PageHeader>
 
       {/* ── CONTENT ── */}
-      <div className="flex-1 p-4 md:p-6" style={{ background: 'var(--color-bg-primary)' }}>
+      <div className="flex-1 pt-5">
 
       {/* ================================================================ */}
       {/* TAB: Overview */}
       {/* ================================================================ */}
-      {activeTab === 'overview' && (
-        <div className="space-y-6 animate-fade-in-up" style={{ animationDelay: '150ms' }}>
+      {activeTab === 'overview' && hasNoCases && (
+        <section aria-labelledby="no-cases-title" className="rounded-lg border border-dashed border-[var(--color-border-strong)] px-6 py-14 text-center">
+          <h2 id="no-cases-title" className="text-[19px] font-semibold text-text-primary">No cases yet</h2>
+          <p className="mx-auto mt-2 max-w-[46ch] text-sm leading-relaxed text-text-secondary">
+            Collections, promises and team activity appear here as soon as cases are in the system.
+            Import them from each agent&rsquo;s Google Sheet or a spreadsheet file.
+          </p>
+          {onOpenImport && (
+            <HeaderButton primary onClick={onOpenImport} className="mt-5">{ICONS.upload('w-4 h-4')} Import cases</HeaderButton>
+          )}
+        </section>
+      )}
+      {activeTab === 'overview' && !hasNoCases && (
+        <div className="space-y-6 animate-fade-in-up">
           {/* Recovery Trend Chart */}
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
             <div className="xl:col-span-2">
@@ -648,7 +591,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
                       {/* Fix 8: SVG attribute strings use hardcoded hex, not CSS vars */}
                       <CartesianGrid strokeDasharray="3 3" stroke="#1E3A5F" vertical={false} />
                       <XAxis dataKey="name" className="text-xs" stroke="#94A3B8" tickLine={false} axisLine={false} />
-                      <YAxis className="text-xs" stroke="#94A3B8" tickFormatter={v => `${(v / 1000).toFixed(0)}k`} tickLine={false} axisLine={false} />
+                      <YAxis className="text-xs" stroke="#94A3B8" tickFormatter={formatAxisNumber} tickLine={false} axisLine={false} />
                       <Tooltip content={<ChartTooltip />} />
                       <ReferenceLine y={computed.dailyTarget} stroke="#FBBF24" strokeDasharray="6 3" label={{ value: 'Target', position: 'right', fill: '#FBBF24', fontSize: 10 }} />
                       <Area type="monotone" dataKey="Recovery" stroke="#F28C28" strokeWidth={2} fillOpacity={1} fill="url(#mgrRecGrad)" name="Daily Recovery" />
@@ -940,7 +883,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
                   {/* Fix 8: SVG attribute strings use hardcoded hex, not CSS vars */}
                   <CartesianGrid strokeDasharray="3 3" stroke="#1E3A5F" vertical={false} />
                   <XAxis dataKey="name" className="text-xs" stroke="#94A3B8" tickLine={false} axisLine={false} />
-                  <YAxis className="text-xs" stroke="#94A3B8" tickFormatter={v => `${(v / 1000).toFixed(0)}k`} tickLine={false} axisLine={false} />
+                  <YAxis className="text-xs" stroke="#94A3B8" tickFormatter={formatAxisNumber} tickLine={false} axisLine={false} />
                   <Tooltip content={<ChartTooltip />} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
                   <Area type="monotone" dataKey="Upper" stroke="none" fill="#F28C28" fillOpacity={0.08} name="Upper Band" />
@@ -1160,12 +1103,12 @@ const LiveAttendanceSection: React.FC<{ coordinators: User[] }> = ({ coordinator
   return (
     <>
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-        <KpiMini label="Total Officers" value={coordinators.length} />
-        <KpiMini label="Present Today" value={presentCount} color="text-emerald-500" sub={`${Math.round((presentCount / coordinators.length) * 100)}%`} />
-        <KpiMini label="Late Today" value={lateCount} color="text-amber-500" />
-        <KpiMini label="Absent" value={absentCount} color="text-red-500" />
-        <KpiMini label="Online Now" value={onlineNow} color="text-blue-500" sub={`${onLeave} on leave`} />
+      <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-5`}>
+        <KpiCell label="Total officers" value={coordinators.length} />
+        <KpiCell label="Present today" value={presentCount} sub={coordinators.length > 0 ? `${Math.round((presentCount / coordinators.length) * 100)}%` : undefined} />
+        <KpiCell label="Late today" value={lateCount} tone={lateCount > 0 ? 'warn' : undefined} />
+        <KpiCell label="Absent" value={absentCount} tone={absentCount > 0 ? 'bad' : undefined} />
+        <KpiCell label="Online now" value={onlineNow} sub={`${onLeave} on leave`} />
       </div>
 
       {/* Attendance Table */}

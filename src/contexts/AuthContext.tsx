@@ -30,6 +30,17 @@ export const useAuth = () => {
   return ctx;
 };
 
+/** Debtor and case data cached by App.tsx for offline fallback. It is personal data, so it must not outlive the session. */
+const CASE_CACHE_KEYS = ['rv_api_cases', 'rv_api_debtors', 'rv_api_loans', 'rv_api_cache_ts'];
+
+const clearCachedCaseData = (): void => {
+  try {
+    CASE_CACHE_KEYS.forEach(key => localStorage.removeItem(key));
+  } catch {
+    // Storage blocked (private mode): nothing was cached, so nothing to clear.
+  }
+};
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -49,6 +60,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     apiClient.setOnAuthError(() => {
+      clearCachedCaseData();
       setCurrentUser(null);
     });
   }, []);
@@ -58,6 +70,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // The server sets the refresh token as an httpOnly cookie; only the access token is kept.
       const res = await authApi.login(email, password);
       apiClient.setAccessToken(res.accessToken);
+      clearCachedCaseData(); // never show one user's offline cache to the next
       setCurrentUser(toUser(res.user));
       return true;
     } catch {
@@ -66,6 +79,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(() => {
+    clearCachedCaseData();
     setCurrentUser(null);
     void apiClient.logout();
   }, []);

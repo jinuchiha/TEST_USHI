@@ -1,0 +1,158 @@
+/* ============================================================
+   RecoVantage design tokens: the single source of truth for colour,
+   type, radius, elevation and motion.
+
+   Direction: a banker's ledger, not a SaaS template. Warm paper surfaces,
+   ink navy, ONE burnt-orange accent, hairline borders, small radii,
+   near-flat elevation. Semantic colours are used only for state.
+   Do not add colours anywhere else.
+   ============================================================ */
+
+:root {
+  /* Type */
+  --font-ui: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* Radius: small and consistent */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 9px;
+
+  /* Motion: quick and quiet on a work surface */
+  --dur-fast: 110ms;
+  --dur-base: 150ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Layering scale */
+  --z-dropdown: 40;
+  --z-overlay: 60;
+  --z-toast: 80;
+
+  /* Surfaces: warm paper */
+  --color-bg-primary: #F5F3EE;
+  --color-bg-secondary: #FDFCFA;
+  --color-bg-tertiary: #ECE9E1;
+  --color-bg-muted: #F0EDE6;
+  --color-bg-input: #FFFFFF;
+  --color-bg-elevated: #FFFFFF;
+
+  /* Rail */
+  --color-sidebar-bg: #101A2E;
+  --color-sidebar-text: #A3AEC2;
+  --color-sidebar-text-active: #FFFFFF;
+  --color-sidebar-active: #E8873A;
+  --color-sidebar-hover: rgba(255, 255, 255, 0.06);
+
+  /* Ink. Each tone is >= 4.5:1 on --color-bg-primary. */
+  --color-text-primary: #131820;
+  --color-text-secondary: #464C58;
+  --color-text-tertiary: #686D77;
+  --color-text-accent: #16233F;
+
+  /* Hairlines */
+  --color-border: #E1DDD3;
+  --color-border-strong: #C9C4B7;
+
+  /* Brand */
+  --color-primary: #16233F;
+  --color-primary-dark: #0E1729;
+  --color-primary-light: #24365C;
+  --color-primary-glow: rgba(22, 35, 63, 0.10);
+
+  /* The one accent. --color-accent is a FILL: white text on it is 4.9:1. */
+  --color-accent: #C2540F;
+  --color-accent-dark: #A0440A;
+  --color-accent-light: #E8873A;
+  --color-accent-glow: rgba(194, 84, 15, 0.16);
+
+  /* Legacy gradient names, flattened: no decorative gradients. */
+  --gradient-start: #16233F;
+  --gradient-mid: #16233F;
+  --gradient-end: #16233F;
+  --gradient-accent: var(--color-accent);
+  --gradient-primary: var(--color-primary);
+  --gradient-vibrant: var(--color-primary);
+
+  /* State */
+  --color-success: #1B7A4B;
+  --color-success-light: #E1F1E8;
+  --color-danger: #BC3324;
+  --color-danger-light: #F8E4E0;
+  --color-warning: #94610B;
+  --color-warning-light: #F8ECD2;
+  --color-info: #2A5DA6;
+  --color-info-light: #E2EBF7;
+
+  --glass-bg: rgba(253, 252, 250, 0.92);
+  --glass-bg-solid: #FDFCFA;
+  --glass-border: var(--color-border);
+  --glass-blur: 10px;
+
+  /* Elevation: border first, shadow barely there, tinted with ink */
+  --shadow-sm: 0 1px 0 rgba(19, 24, 32, 0.03);
+  --shadow-md: 0 2px 6px -2px rgba(19, 24, 32, 0.10);
+  --shadow-lg: 0 10px 28px -10px rgba(19, 24, 32, 0.22), 0 0 0 1px rgba(19, 24, 32, 0.04);
+  --shadow-xl: 0 24px 56px -16px rgba(19, 24, 32, 0.30), 0 0 0 1px rgba(19, 24, 32, 0.05);
+  --shadow-glow: var(--shadow-md);
+  --shadow-glow-accent: var(--shadow-md);
+}
+
+.dark {
+  --color-bg-primary: #0B0E14;
+  --color-bg-secondary: #11151D;
+  --color-bg-tertiary: #1A1F2A;
+  --color-bg-muted: #0E1219;
+  --color-bg-input: #161B25;
+  --color-bg-elevated: #171C26;
+
+  --color-sidebar-bg: #07090E;
+  --color-sidebar-text: #8E97A8;
+  --color-sidebar-text-active: #FFFFFF;
+  --color-sidebar-active: #E8873A;
+  --color-sidebar-hover: rgba(255, 255, 255, 0.06);
+
+  /* Each tone is >= 4.5:1 on --color-bg-secondary. */
+  --color-text-primary: #ECEAE4;
+  --color-text-secondary: #A9ADB7;
+  --color-text-tertiary: #838894;
+  --color-text-accent: #EFA363;
+
+  --color-border: #222834;
+  --color-border-strong: #343C4C;
+
+  /* In dark the "primary" tone is the warm one: navy would vanish on navy. */
+  --color-primary: #EFA363;
+  --color-primary-dark: #E8873A;
+  --color-primary-light: #F4B783;
+  --color-primary-glow: rgba(232, 135, 58, 0.16);
+
+  --color-accent: #E8873A;
+  --color-accent-dark: #C2540F;
+  --color-accent-light: #F4B783;
+  --color-accent-glow: rgba(232, 135, 58, 0.20);
+
+  --gradient-start: #EFA363;
+  --gradient-mid: #EFA363;
+  --gradient-end: #EFA363;
+
+  --color-success: #4CC38A;
+  --color-success-light: rgba(76, 195, 138, 0.13);
+  --color-danger: #F0796B;
+  --color-danger-light: rgba(240, 121, 107, 0.13);
+  --color-warning: #E6B450;
+  --color-warning-light: rgba(230, 180, 80, 0.13);
+  --color-info: #74A7EC;
+  --color-info-light: rgba(116, 167, 236, 0.13);
+
+  --glass-bg: rgba(17, 21, 29, 0.92);
+  --glass-bg-solid: #11151D;
+  --glass-border: var(--color-border);
+
+  --shadow-sm: 0 1px 0 rgba(0, 0, 0, 0.30);
+  --shadow-md: 0 2px 8px -2px rgba(0, 0, 0, 0.50);
+  --shadow-lg: 0 12px 32px -10px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-xl: 0 24px 56px -16px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-glow: var(--shadow-md);
+  --shadow-glow-accent: var(--shadow-md);
+}

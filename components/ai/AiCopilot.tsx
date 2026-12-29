@@ -41,8 +41,9 @@ const AiCopilot: React.FC<Props> = ({ allCases, coordinators, onSelectCase, curr
   if (!isOpen) {
     return (
       <button onClick={() => { setIsOpen(true); setTimeout(() => inputRef.current?.focus(), 100); }}
-        className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-[var(--color-text-tertiary)] text-xs hover:border-[var(--color-accent)] transition">
-        <span>🧠</span> AI Assistant <span className="text-[10px] px-1 py-0.5 rounded bg-[var(--color-bg-tertiary)] ml-1">Ctrl+K</span>
+        aria-label="Ask about cases (Ctrl+K)"
+        className="no-print fixed bottom-4 right-4 z-40 hidden h-9 sm:flex items-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-[13px] font-medium text-text-secondary shadow-raised hover:text-text-primary">
+        Ask <kbd className="font-mono text-[11px] text-text-tertiary">Ctrl K</kbd>
       </button>
     );
   }
@@ -53,9 +54,8 @@ const AiCopilot: React.FC<Props> = ({ allCases, coordinators, onSelectCase, curr
         <div className="rounded-2xl overflow-hidden shadow-2xl border border-[var(--color-border)]" style={{ background: 'var(--color-bg-secondary)' }}>
 
           {/* Header */}
-          <div className="px-5 py-3 flex items-center gap-3 border-b border-[var(--color-border)]" style={{ background: '#1B2A4A' }}>
-            <span className="text-lg">🧠</span>
-            <div>
+          <div className="px-5 py-3 flex items-center gap-3 border-b border-[var(--color-border)]" style={{ background: 'var(--color-sidebar-bg)' }}>
+                        <div>
               <p className="text-sm font-bold text-white">RecoVantage AI</p>
               <p className="text-[10px] text-blue-200/50">Ask anything about your cases, portfolio, or officers</p>
             </div>
@@ -68,7 +68,7 @@ const AiCopilot: React.FC<Props> = ({ allCases, coordinators, onSelectCase, curr
               <div key={i} className="space-y-2">
                 {/* User query */}
                 <div className="flex justify-end">
-                  <div className="px-3 py-2 rounded-xl text-xs text-white max-w-[80%]" style={{ background: '#1B2A4A' }}>
+                  <div className="px-3 py-2 rounded-xl text-xs text-white max-w-[80%]" style={{ background: 'var(--color-sidebar-bg)' }}>
                     {entry.query}
                   </div>
                 </div>

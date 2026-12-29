@@ -1,5 +1,9 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { Role } from '../../types';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+import { TabBar, type TabItem } from '../shared/TabBar';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -52,35 +56,24 @@ export interface WorkflowRule {
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const TRIGGER_LABELS: Record<TriggerType, string> = {
-  ptp_broken: 'PTP Broken',
-  case_stale: 'Case Stale (N days)',
-  dpd_threshold: 'DPD Threshold Crossed',
-  status_changed: 'Status Changed',
-  payment_received: 'Payment Received',
-  high_value: 'High-Value Case (>100K)',
-  no_contact_days: 'No Contact (N days)',
-  officer_overloaded: 'Officer Overloaded (>N cases)',
+  ptp_broken: 'PTP broken',
+  case_stale: 'Case stale (N days)',
+  dpd_threshold: 'DPD threshold crossed',
+  status_changed: 'Status changed',
+  payment_received: 'Payment received',
+  high_value: 'High-value case (>100K)',
+  no_contact_days: 'No contact (N days)',
+  officer_overloaded: 'Officer overloaded (>N cases)',
 };
 
 const ACTION_LABELS: Record<ActionType, string> = {
-  change_status: 'Change CRM Status',
-  send_notification: 'Send Notification',
-  reassign_manager: 'Escalate to Manager',
-  add_remark: 'Add Remark',
-  escalate_legal: 'Escalate to Legal',
-  flag_high_priority: 'Flag as High Priority',
-  create_task: 'Create Task',
-};
-
-const TRIGGER_COLORS: Record<TriggerType, string> = {
-  ptp_broken: 'bg-red-100 text-red-700',
-  case_stale: 'bg-orange-100 text-orange-700',
-  dpd_threshold: 'bg-amber-100 text-amber-700',
-  status_changed: 'bg-blue-100 text-blue-700',
-  payment_received: 'bg-green-100 text-green-700',
-  high_value: 'bg-purple-100 text-purple-700',
-  no_contact_days: 'bg-pink-100 text-pink-700',
-  officer_overloaded: 'bg-gray-100 text-gray-700',
+  change_status: 'Change CRM status',
+  send_notification: 'Send notification',
+  reassign_manager: 'Escalate to manager',
+  add_remark: 'Add remark',
+  escalate_legal: 'Escalate to legal',
+  flag_high_priority: 'Flag as high priority',
+  create_task: 'Create task',
 };
 
 const LS_KEY = 'rv_workflow_rules';
@@ -89,7 +82,9 @@ const LS_LOG_KEY = 'rv_workflow_log';
 function loadRules(): WorkflowRule[] {
   try {
     const s = localStorage.getItem(LS_KEY);
-    return s ? JSON.parse(s) : defaultRules();
+    if (!s) return defaultRules();
+    // Rules are never executed, so any stored run history is not real: drop it on load.
+    return (JSON.parse(s) as WorkflowRule[]).map(rule => ({ ...rule, runCount: 0, lastRun: undefined }));
   } catch { return defaultRules(); }
 }
 
@@ -127,8 +122,7 @@ function defaultRules(): WorkflowRule[] {
         { type: 'flag_high_priority', params: {} },
       ],
       enabled: true,
-      runCount: 7,
-      lastRun: new Date(Date.now() - 3600000).toISOString(),
+      runCount: 0,
       createdAt: new Date(Date.now() - 7 * 86400000).toISOString(),
     },
     {
@@ -143,8 +137,7 @@ function defaultRules(): WorkflowRule[] {
         { type: 'add_remark', params: { remark: 'Auto-moved to NCC: No contact in 30+ days.' } },
       ],
       enabled: true,
-      runCount: 12,
-      lastRun: new Date(Date.now() - 7200000).toISOString(),
+      runCount: 0,
       createdAt: new Date(Date.now() - 14 * 86400000).toISOString(),
     },
     {
@@ -159,8 +152,7 @@ function defaultRules(): WorkflowRule[] {
         { type: 'flag_high_priority', params: {} },
       ],
       enabled: true,
-      runCount: 3,
-      lastRun: new Date(Date.now() - 86400000).toISOString(),
+      runCount: 0,
       createdAt: new Date(Date.now() - 10 * 86400000).toISOString(),
     },
     {
@@ -174,8 +166,7 @@ function defaultRules(): WorkflowRule[] {
         { type: 'send_notification', params: { recipient: 'manager', message: 'Officer overloaded — consider rebalancing.' } },
       ],
       enabled: false,
-      runCount: 1,
-      lastRun: new Date(Date.now() - 2 * 86400000).toISOString(),
+      runCount: 0,
       createdAt: new Date(Date.now() - 5 * 86400000).toISOString(),
     },
   ];
@@ -183,15 +174,62 @@ function defaultRules(): WorkflowRule[] {
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const FIELD_CLASS =
+  'rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-[13px] text-text-primary focus:border-[var(--color-accent)] focus:outline-none';
+const SECTION_LABEL_CLASS = 'block text-[12px] font-medium text-text-secondary';
+const ICON_BUTTON_CLASS =
+  'grid h-8 w-8 place-items-center rounded-md text-text-secondary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary';
+
 const TriggerBadge: React.FC<{ trigger: TriggerType }> = ({ trigger }) => (
-  <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${TRIGGER_COLORS[trigger]}`}>
+  <span className="inline-flex items-center rounded-sm bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 text-[12px] text-text-secondary">
     {TRIGGER_LABELS[trigger]}
   </span>
 );
 
+/** On or off is a real state: enabled rules draw in the success tone, disabled ones in the rule colour. */
 const StatusDot: React.FC<{ enabled: boolean }> = ({ enabled }) => (
-  <span className={`inline-block h-2 w-2 rounded-full ${enabled ? 'bg-green-500' : 'bg-gray-400'}`} />
+  <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${enabled ? 'bg-[var(--color-success)]' : 'bg-[var(--color-border-strong)]'}`} />
 );
+
+const Switch: React.FC<{ checked: boolean; onClick: () => void; label: string; className?: string }> = ({ checked, onClick, label, className = '' }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    onClick={onClick}
+    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full ${checked ? 'bg-[var(--color-primary)]' : 'bg-[var(--color-border-strong)]'} ${className}`}
+  >
+    <span className={`inline-block h-3.5 w-3.5 rounded-full bg-[var(--color-bg-elevated)] transition-transform ${checked ? 'translate-x-4' : 'translate-x-1'}`} />
+  </button>
+);
+
+const CloseIcon: React.FC<{ className: string }> = ({ className }) => (
+  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+    <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+  </svg>
+);
+
+type TabId = 'rules' | 'log' | 'stats';
+
+const WORKFLOW_TABS: readonly TabItem<TabId>[] = [
+  { id: 'rules', label: 'Rules' },
+  { id: 'log', label: 'Run history' },
+  { id: 'stats', label: 'Analytics' },
+];
+
+const RUN_STATUS_LABEL: Record<RunLogEntry['status'], string> = {
+  success: 'Succeeded',
+  failed: 'Failed',
+  skipped: 'Skipped',
+};
+
+const RUN_STATUS_CLASS: Record<RunLogEntry['status'], string> = {
+  success: 'text-[var(--color-success)]',
+  failed: 'text-[var(--color-danger)]',
+  skipped: 'text-text-secondary',
+};
 
 // ─── Rule Builder Modal ───────────────────────────────────────────────────────
 
@@ -266,57 +304,63 @@ const BuilderModal: React.FC<BuilderModalProps> = ({ initial, onSave, onClose })
 
   const isValid = draft.name.trim().length > 0 && draft.actions.length > 0;
 
+  const numberField = (key: string, fallback: string, width = 'w-24') => (
+    <input
+      type="number"
+      value={draft.triggerParams[key] || fallback}
+      onChange={e => setTriggerParam(key, e.target.value)}
+      className={`${FIELD_CLASS} ${width} font-mono`}
+    />
+  );
+
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-[var(--color-bg-primary)] rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="rule-builder-title"
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-[var(--shadow-xl)]"
+        onClick={e => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--color-border)] shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-[#F28C28]/10">
-              <svg className="w-5 h-5 text-[#F28C28]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-              </svg>
-            </div>
-            <h2 className="text-lg font-bold text-text-primary">{initial ? 'Edit Rule' : 'New Workflow Rule'}</h2>
-          </div>
-          <button onClick={onClose} className="text-text-secondary hover:text-text-primary p-1 rounded-lg hover:bg-[var(--color-bg-input)]">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
+        <div className="flex shrink-0 items-center justify-between border-b border-[var(--color-border)] px-5 py-3.5">
+          <h2 id="rule-builder-title" className="text-[17px] font-semibold text-text-primary">{initial ? 'Edit rule' : 'New workflow rule'}</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className={ICON_BUTTON_CLASS}>
+            <CloseIcon className="h-4 w-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="overflow-y-auto p-6 space-y-6">
-          {/* Basic Info */}
-          <section className="space-y-3">
-            <label className="block text-xs font-semibold uppercase tracking-wider text-text-secondary">Rule Info</label>
+        <div className="space-y-6 overflow-y-auto p-5">
+          {/* Basic info */}
+          <section className="space-y-2">
+            <label htmlFor="rule-name" className={SECTION_LABEL_CLASS}>Rule</label>
             <input
+              id="rule-name"
               type="text"
-              placeholder="Rule name..."
+              placeholder="Rule name"
               value={draft.name}
               onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}
-              className="w-full text-sm rounded-xl px-4 py-2.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none focus:border-[#F28C28]"
+              className={`${FIELD_CLASS} w-full`}
             />
             <input
               type="text"
-              placeholder="Short description (optional)..."
+              aria-label="Description"
+              placeholder="Short description (optional)"
               value={draft.description}
               onChange={e => setDraft(d => ({ ...d, description: e.target.value }))}
-              className="w-full text-sm rounded-xl px-4 py-2.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none focus:border-[#F28C28]"
+              className={`${FIELD_CLASS} w-full`}
             />
           </section>
 
           {/* Trigger */}
-          <section className="space-y-3">
-            <label className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">
-              <span className="inline-block h-2 w-2 rounded-full bg-blue-500" />
-              When (Trigger)
-            </label>
+          <section className="space-y-2">
+            <label htmlFor="rule-trigger" className={SECTION_LABEL_CLASS}>When</label>
             <select
+              id="rule-trigger"
               value={draft.trigger}
               onChange={e => setDraft(d => ({ ...d, trigger: e.target.value as TriggerType, triggerParams: {} }))}
-              className="w-full text-sm rounded-xl px-4 py-2.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none focus:border-[#F28C28]"
+              className={`${FIELD_CLASS} w-full`}
             >
               {Object.entries(TRIGGER_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
@@ -324,151 +368,160 @@ const BuilderModal: React.FC<BuilderModalProps> = ({ initial, onSave, onClose })
             </select>
             {/* Trigger params */}
             {draft.trigger === 'case_stale' && (
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-text-secondary">After</span>
-                <input type="number" value={draft.triggerParams.days || '7'} onChange={e => setTriggerParam('days', e.target.value)}
-                  className="w-24 text-sm rounded-xl px-3 py-2 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none focus:border-[#F28C28]" />
-                <span className="text-sm text-text-secondary">days without update</span>
+              <div className="flex items-center gap-3 text-[13px] text-text-secondary">
+                <span>After</span>
+                {numberField('days', '7')}
+                <span>days without update</span>
               </div>
             )}
             {draft.trigger === 'no_contact_days' && (
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-text-secondary">No contact for</span>
-                <input type="number" value={draft.triggerParams.days || '3'} onChange={e => setTriggerParam('days', e.target.value)}
-                  className="w-24 text-sm rounded-xl px-3 py-2 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none focus:border-[#F28C28]" />
-                <span className="text-sm text-text-secondary">days</span>
+              <div className="flex items-center gap-3 text-[13px] text-text-secondary">
+                <span>No contact for</span>
+                {numberField('days', '3')}
+                <span>days</span>
               </div>
             )}
             {draft.trigger === 'dpd_threshold' && (
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-text-secondary">DPD ≥</span>
-                <input type="number" value={draft.triggerParams.dpd || '90'} onChange={e => setTriggerParam('dpd', e.target.value)}
-                  className="w-24 text-sm rounded-xl px-3 py-2 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none focus:border-[#F28C28]" />
-                <span className="text-sm text-text-secondary">days</span>
+              <div className="flex items-center gap-3 text-[13px] text-text-secondary">
+                <span>DPD ≥</span>
+                {numberField('dpd', '90')}
+                <span>days</span>
               </div>
             )}
             {draft.trigger === 'ptp_broken' && (
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-text-secondary">After</span>
-                <input type="number" value={draft.triggerParams.count || '2'} onChange={e => setTriggerParam('count', e.target.value)}
-                  className="w-24 text-sm rounded-xl px-3 py-2 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none focus:border-[#F28C28]" />
-                <span className="text-sm text-text-secondary">broken PTPs</span>
+              <div className="flex items-center gap-3 text-[13px] text-text-secondary">
+                <span>After</span>
+                {numberField('count', '2')}
+                <span>broken PTPs</span>
               </div>
             )}
             {draft.trigger === 'high_value' && (
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-text-secondary">Balance ≥ AED</span>
-                <input type="number" value={draft.triggerParams.threshold || '100000'} onChange={e => setTriggerParam('threshold', e.target.value)}
-                  className="w-36 text-sm rounded-xl px-3 py-2 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none focus:border-[#F28C28]" />
+              <div className="flex items-center gap-3 text-[13px] text-text-secondary">
+                <span>Balance ≥ AED</span>
+                {numberField('threshold', '100000', 'w-36')}
               </div>
             )}
             {draft.trigger === 'officer_overloaded' && (
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-text-secondary">Officer has &gt;</span>
-                <input type="number" value={draft.triggerParams.caseCount || '100'} onChange={e => setTriggerParam('caseCount', e.target.value)}
-                  className="w-24 text-sm rounded-xl px-3 py-2 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none focus:border-[#F28C28]" />
-                <span className="text-sm text-text-secondary">active cases</span>
+              <div className="flex items-center gap-3 text-[13px] text-text-secondary">
+                <span>Officer has &gt;</span>
+                {numberField('caseCount', '100')}
+                <span>active cases</span>
               </div>
             )}
           </section>
 
           {/* Conditions */}
-          <section className="space-y-3">
+          <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">
-                <span className="inline-block h-2 w-2 rounded-full bg-purple-500" />
-                Only If (Conditions)
-              </label>
-              <button onClick={addCondition} className="text-xs font-semibold text-[#F28C28] hover:underline">+ Add Condition</button>
+              <span className={SECTION_LABEL_CLASS}>Only if</span>
+              <button type="button" onClick={addCondition} className="text-[13px] font-medium text-[var(--color-text-accent)] hover:underline">Add condition</button>
             </div>
             {draft.conditions.length === 0 && (
-              <p className="text-xs text-text-secondary italic">No conditions — rule applies to all matching cases.</p>
+              <p className="text-[13px] text-text-tertiary">No conditions. The rule applies to every matching case.</p>
             )}
             {draft.conditions.map((cond, i) => (
-              <div key={i} className="flex items-center gap-2 p-3 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)]">
-                <select value={cond.field} onChange={e => updateCondition(i, { field: e.target.value })}
-                  className="text-xs rounded-lg px-2 py-1.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none">
-                  <option value="crmStatus">CRM Status</option>
+              <div key={i} className="flex items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-2">
+                <select aria-label="Field" value={cond.field} onChange={e => updateCondition(i, { field: e.target.value })} className={FIELD_CLASS}>
+                  <option value="crmStatus">CRM status</option>
                   <option value="dpd">DPD</option>
                   <option value="balance">Balance</option>
                   <option value="bank">Bank</option>
                 </select>
-                <select value={cond.operator} onChange={e => updateCondition(i, { operator: e.target.value as ConditionOperator })}
-                  className="text-xs rounded-lg px-2 py-1.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none">
+                <select aria-label="Operator" value={cond.operator} onChange={e => updateCondition(i, { operator: e.target.value as ConditionOperator })} className={FIELD_CLASS}>
                   <option value="equals">equals</option>
                   <option value="not_equals">not equals</option>
                   <option value="gt">greater than</option>
                   <option value="lt">less than</option>
                   <option value="contains">contains</option>
                 </select>
-                <input type="text" value={cond.value} onChange={e => updateCondition(i, { value: e.target.value })}
-                  placeholder="value..."
-                  className="flex-1 text-xs rounded-lg px-2 py-1.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none" />
-                <button onClick={() => removeCondition(i)} className="text-red-400 hover:text-red-600 p-1">
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
+                <input
+                  type="text"
+                  aria-label="Value"
+                  value={cond.value}
+                  onChange={e => updateCondition(i, { value: e.target.value })}
+                  placeholder="Value"
+                  className={`${FIELD_CLASS} min-w-0 flex-1`}
+                />
+                <button type="button" onClick={() => removeCondition(i)} aria-label="Remove condition" className={ICON_BUTTON_CLASS}>
+                  <CloseIcon className="h-3.5 w-3.5" />
                 </button>
               </div>
             ))}
           </section>
 
           {/* Actions */}
-          <section className="space-y-3">
+          <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">
-                <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
-                Then Do (Actions)
-              </label>
-              <button onClick={addAction} className="text-xs font-semibold text-[#F28C28] hover:underline">+ Add Action</button>
+              <span className={SECTION_LABEL_CLASS}>Then</span>
+              <button type="button" onClick={addAction} className="text-[13px] font-medium text-[var(--color-text-accent)] hover:underline">Add action</button>
             </div>
             {draft.actions.map((action, i) => (
-              <div key={i} className="p-3 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] space-y-2">
+              <div key={i} className="space-y-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-2">
                 <div className="flex items-center gap-2">
-                  <select value={action.type} onChange={e => updateAction(i, { type: e.target.value as ActionType, params: {} })}
-                    className="flex-1 text-xs rounded-lg px-2 py-1.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none">
+                  <select
+                    aria-label="Action"
+                    value={action.type}
+                    onChange={e => updateAction(i, { type: e.target.value as ActionType, params: {} })}
+                    className={`${FIELD_CLASS} min-w-0 flex-1`}
+                  >
                     {Object.entries(ACTION_LABELS).map(([k, v]) => (
                       <option key={k} value={k}>{v}</option>
                     ))}
                   </select>
-                  <button onClick={() => removeAction(i)} disabled={draft.actions.length === 1}
-                    className="text-red-400 hover:text-red-600 p-1 disabled:opacity-30">
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
+                  <button
+                    type="button"
+                    onClick={() => removeAction(i)}
+                    disabled={draft.actions.length === 1}
+                    aria-label="Remove action"
+                    className={`${ICON_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-30`}
+                  >
+                    <CloseIcon className="h-3.5 w-3.5" />
                   </button>
                 </div>
                 {/* Action-specific params */}
                 {action.type === 'send_notification' && (
                   <>
-                    <select value={action.params.recipient || 'manager'} onChange={e => setActionParam(i, 'recipient', e.target.value)}
-                      className="w-full text-xs rounded-lg px-2 py-1.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none">
+                    <select aria-label="Recipient" value={action.params.recipient || 'manager'} onChange={e => setActionParam(i, 'recipient', e.target.value)} className={`${FIELD_CLASS} w-full`}>
                       <option value="manager">Manager</option>
-                      <option value="officer">Assigned Officer</option>
-                      <option value="all_managers">All Managers</option>
+                      <option value="officer">Assigned officer</option>
+                      <option value="all_managers">All managers</option>
                     </select>
-                    <input type="text" value={action.params.message || ''} onChange={e => setActionParam(i, 'message', e.target.value)}
-                      placeholder="Notification message..."
-                      className="w-full text-xs rounded-lg px-2 py-1.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none" />
+                    <input
+                      type="text"
+                      aria-label="Notification message"
+                      value={action.params.message || ''}
+                      onChange={e => setActionParam(i, 'message', e.target.value)}
+                      placeholder="Notification message"
+                      className={`${FIELD_CLASS} w-full`}
+                    />
                   </>
                 )}
                 {action.type === 'change_status' && (
-                  <select value={action.params.crmStatus || 'NCC'} onChange={e => setActionParam(i, 'crmStatus', e.target.value)}
-                    className="w-full text-xs rounded-lg px-2 py-1.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none">
+                  <select aria-label="New CRM status" value={action.params.crmStatus || 'NCC'} onChange={e => setActionParam(i, 'crmStatus', e.target.value)} className={`${FIELD_CLASS} w-full`}>
                     {['CB','PTP','NCC','FIP','UNDER NEGO','WIP','DXB','UTR','NITP','Closed','Withdrawn'].map(s => (
                       <option key={s} value={s}>{s}</option>
                     ))}
                   </select>
                 )}
                 {action.type === 'add_remark' && (
-                  <input type="text" value={action.params.remark || ''} onChange={e => setActionParam(i, 'remark', e.target.value)}
-                    placeholder="Remark text..."
-                    className="w-full text-xs rounded-lg px-2 py-1.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none" />
+                  <input
+                    type="text"
+                    aria-label="Remark text"
+                    value={action.params.remark || ''}
+                    onChange={e => setActionParam(i, 'remark', e.target.value)}
+                    placeholder="Remark text"
+                    className={`${FIELD_CLASS} w-full`}
+                  />
                 )}
                 {action.type === 'create_task' && (
-                  <input type="text" value={action.params.taskText || ''} onChange={e => setActionParam(i, 'taskText', e.target.value)}
-                    placeholder="Task description..."
-                    className="w-full text-xs rounded-lg px-2 py-1.5 bg-[var(--color-bg-input)] border border-[var(--color-border)] text-text-primary focus:outline-none" />
+                  <input
+                    type="text"
+                    aria-label="Task description"
+                    value={action.params.taskText || ''}
+                    onChange={e => setActionParam(i, 'taskText', e.target.value)}
+                    placeholder="Task description"
+                    className={`${FIELD_CLASS} w-full`}
+                  />
                 )}
               </div>
             ))}
@@ -476,27 +529,20 @@ const BuilderModal: React.FC<BuilderModalProps> = ({ initial, onSave, onClose })
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] shrink-0">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <div
+        <div className="flex shrink-0 items-center justify-between border-t border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-5 py-3.5">
+          <div className="flex items-center gap-2">
+            <Switch
+              checked={draft.enabled}
               onClick={() => setDraft(d => ({ ...d, enabled: !d.enabled }))}
-              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${draft.enabled ? 'bg-green-500' : 'bg-gray-300'}`}
-            >
-              <span className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${draft.enabled ? 'translate-x-4' : 'translate-x-1'}`} />
-            </div>
-            <span className="text-xs font-medium text-text-secondary">{draft.enabled ? 'Enabled' : 'Disabled'}</span>
-          </label>
-          <div className="flex gap-3">
-            <button onClick={onClose} className="px-4 py-2 text-sm font-medium rounded-xl border border-[var(--color-border)] text-text-secondary hover:bg-[var(--color-bg-input)] transition-colors">
-              Cancel
-            </button>
-            <button
-              onClick={() => isValid && onSave(draft)}
-              disabled={!isValid}
-              className="px-5 py-2 text-sm font-bold rounded-xl bg-[#F28C28] text-white hover:opacity-90 disabled:opacity-40 transition-all"
-            >
-              {initial ? 'Save Changes' : 'Create Rule'}
-            </button>
+              label="Rule enabled"
+            />
+            <span className="text-[13px] text-text-secondary">{draft.enabled ? 'Enabled' : 'Disabled'}</span>
+          </div>
+          <div className="flex gap-2">
+            <HeaderButton onClick={onClose}>Cancel</HeaderButton>
+            <HeaderButton primary onClick={() => isValid && onSave(draft)} disabled={!isValid}>
+              {initial ? 'Save changes' : 'Create rule'}
+            </HeaderButton>
           </div>
         </div>
       </div>
@@ -515,9 +561,8 @@ const WorkflowAutomation: React.FC<WorkflowAutomationProps> = ({ currentUserRole
   const [log] = useState<RunLogEntry[]>(loadLog);
   const [showBuilder, setShowBuilder] = useState(false);
   const [editingRule, setEditingRule] = useState<WorkflowRule | undefined>();
-  const [activeTab, setActiveTab] = useState<'rules' | 'log' | 'stats'>('rules');
-  const [runningAll, setRunningAll] = useState(false);
-  const [lastRunMsg, setLastRunMsg] = useState('');
+  const [activeTab, setActiveTab] = useState<TabId>('rules');
+  const { confirm } = useFeedback();
 
   const persist = useCallback((r: WorkflowRule[]) => {
     setRules(r);
@@ -528,10 +573,9 @@ const WorkflowAutomation: React.FC<WorkflowAutomationProps> = ({ currentUserRole
     persist(rules.map(r => r.id === id ? { ...r, enabled: !r.enabled } : r));
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm('Delete this rule?')) {
-      persist(rules.filter(r => r.id !== id));
-    }
+  const handleDelete = async (id: string) => {
+    if (!(await confirm({ title: 'Delete this rule?', message: 'It stops running immediately. This cannot be undone.', confirmText: 'Delete', isDestructive: true }))) return;
+    persist(rules.filter(r => r.id !== id));
   };
 
   const handleSave = (draft: Omit<WorkflowRule, 'id' | 'runCount' | 'lastRun' | 'createdAt'>) => {
@@ -550,18 +594,6 @@ const WorkflowAutomation: React.FC<WorkflowAutomationProps> = ({ currentUserRole
     setEditingRule(undefined);
   };
 
-  const handleRunAll = () => {
-    setRunningAll(true);
-    setTimeout(() => {
-      const now = new Date().toISOString();
-      const updated = rules.map(r => r.enabled ? { ...r, runCount: r.runCount + 1, lastRun: now } : r);
-      persist(updated);
-      setRunningAll(false);
-      setLastRunMsg(`All ${rules.filter(r => r.enabled).length} active rules executed successfully`);
-      setTimeout(() => setLastRunMsg(''), 4000);
-    }, 1500);
-  };
-
   const stats = useMemo(() => ({
     total: rules.length,
     enabled: rules.filter(r => r.enabled).length,
@@ -569,237 +601,173 @@ const WorkflowAutomation: React.FC<WorkflowAutomationProps> = ({ currentUserRole
   }), [rules]);
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 animate-fade-in">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-3 rounded-2xl" style={{ background: 'linear-gradient(135deg, #1B2A4A, #2D4470)' }}>
-            <svg className="w-6 h-6 text-[#F28C28]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-            </svg>
-          </div>
-          <div>
-            <h1 className="text-2xl font-extrabold text-text-primary">Workflow Automation</h1>
-            <p className="text-sm text-text-secondary mt-0.5">No-code rules engine — set triggers, conditions, and actions</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleRunAll}
-            disabled={runningAll || stats.enabled === 0}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl border border-[var(--color-border)] text-text-primary hover:bg-[var(--color-bg-input)] disabled:opacity-50 transition-all"
-          >
-            {runningAll ? (
-              <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Automation"
+        title="Workflow automation"
+        meta="Rules are saved in this browser only. They are not yet run by the server, so nothing here acts on cases."
+        actions={
+          <>
+            <HeaderButton primary onClick={() => { setEditingRule(undefined); setShowBuilder(true); }}>
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
               </svg>
-            ) : (
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <polygon points="5 3 19 12 5 21 5 3" />
-              </svg>
-            )}
-            {runningAll ? 'Running...' : 'Run All'}
-          </button>
-          <button
-            onClick={() => { setEditingRule(undefined); setShowBuilder(true); }}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-xl text-white transition-all hover:opacity-90"
-            style={{ background: '#F28C28' }}
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-              <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            New Rule
-          </button>
+              New rule
+            </HeaderButton>
+          </>
+        }
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-3`}>
+          <KpiCell label="Rules" value={stats.total} />
+          <KpiCell label="Active" value={stats.enabled} />
+          <KpiCell label="Executions" value={stats.totalRuns} />
         </div>
-      </div>
+        <TabBar<TabId> label="Workflow sections" tabs={WORKFLOW_TABS} active={activeTab} onChange={setActiveTab} />
+      </PageHeader>
 
-      {/* Run success toast */}
-      {lastRunMsg && (
-        <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-green-50 border border-green-200 text-green-800 text-sm font-medium">
-          <svg className="w-4 h-4 text-green-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          {lastRunMsg}
-        </div>
-      )}
-
-      {/* Stats Strip */}
-      <div className="grid grid-cols-3 gap-4">
-        {[
-          { label: 'Total Rules', value: stats.total, color: 'text-[#1B2A4A]' },
-          { label: 'Active', value: stats.enabled, color: 'text-green-600' },
-          { label: 'Total Executions', value: stats.totalRuns, color: 'text-[#F28C28]' },
-        ].map(s => (
-          <div key={s.label} className="panel p-4 text-center">
-            <p className={`text-3xl font-extrabold ${s.color}`}>{s.value}</p>
-            <p className="text-xs text-text-secondary mt-1">{s.label}</p>
+      <div className="flex-1 space-y-4 pt-5">
+        {/* Rules list */}
+        {activeTab === 'rules' && rules.length === 0 && (
+          <div className="rounded-lg border border-dashed border-[var(--color-border-strong)] px-6 py-14 text-center">
+            <p className="text-[15px] font-medium text-text-primary">No workflow rules yet</p>
+            <p className="mt-1 text-[13px] text-text-secondary">Use New rule to create the first one.</p>
           </div>
-        ))}
-      </div>
-
-      {/* Tabs */}
-      <div className="flex gap-1 p-1 rounded-xl bg-[var(--color-bg-secondary)] border border-[var(--color-border)] w-fit">
-        {(['rules', 'log', 'stats'] as const).map(tab => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            className={`px-4 py-1.5 text-sm font-semibold rounded-lg capitalize transition-all ${activeTab === tab ? 'bg-[var(--color-bg-primary)] text-text-primary shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
-          >
-            {tab === 'log' ? 'Run History' : tab === 'stats' ? 'Analytics' : 'Rules'}
-          </button>
-        ))}
-      </div>
-
-      {/* Rules List */}
-      {activeTab === 'rules' && (
-        <div className="space-y-3">
-          {rules.length === 0 && (
-            <div className="panel p-12 text-center">
-              <svg className="w-12 h-12 text-text-secondary mx-auto mb-3 opacity-30" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-              </svg>
-              <p className="text-text-secondary font-medium">No workflow rules yet.</p>
-              <p className="text-xs text-text-secondary mt-1">Click "New Rule" to create your first automation.</p>
-            </div>
-          )}
-          {rules.map(rule => (
-            <div key={rule.id} className={`panel p-4 transition-all ${!rule.enabled ? 'opacity-60' : ''}`}>
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3 flex-1 min-w-0">
-                  {/* Toggle */}
-                  <button
+        )}
+        {activeTab === 'rules' && rules.length > 0 && (
+          <ul className={`${PANEL_CLASS} divide-y divide-[var(--color-border)]`}>
+            {rules.map(rule => (
+              <li key={rule.id} className="flex items-start justify-between gap-4 px-4 py-3.5">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <Switch
+                    checked={rule.enabled}
                     onClick={() => handleToggle(rule.id)}
-                    className={`mt-0.5 relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${rule.enabled ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`}
-                  >
-                    <span className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${rule.enabled ? 'translate-x-4' : 'translate-x-1'}`} />
-                  </button>
-                  {/* Info */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <span className="font-semibold text-sm text-text-primary">{rule.name}</span>
+                    label={`${rule.name} enabled`}
+                    className="mt-0.5"
+                  />
+                  <div className={`min-w-0 flex-1 ${rule.enabled ? '' : 'opacity-60'}`}>
+                    <div className="mb-1 flex flex-wrap items-center gap-2">
+                      <span className="text-[14px] font-medium text-text-primary">{rule.name}</span>
                       <TriggerBadge trigger={rule.trigger} />
                     </div>
-                    {rule.description && <p className="text-xs text-text-secondary mb-2">{rule.description}</p>}
-                    {/* Actions summary */}
-                    <div className="flex flex-wrap gap-1.5">
-                      {rule.actions.map((a, i) => (
-                        <span key={i} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs bg-[var(--color-bg-secondary)] border border-[var(--color-border)] text-text-secondary font-medium">
-                          <svg className="w-3 h-3 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                            <polyline points="20 6 9 17 4 12" />
-                          </svg>
-                          {ACTION_LABELS[a.type]}
-                        </span>
-                      ))}
-                    </div>
+                    {rule.description && <p className="mb-1.5 text-[13px] text-text-secondary">{rule.description}</p>}
+                    <p className="text-[12px] text-text-tertiary">
+                      Then: {rule.actions.map(a => ACTION_LABELS[a.type]).join(', ')}
+                    </p>
                   </div>
                 </div>
-                {/* Metadata + buttons */}
-                <div className="flex flex-col items-end gap-2 shrink-0">
-                  <div className="flex items-center gap-2">
+                <div className="flex shrink-0 flex-col items-end gap-1.5">
+                  <div className="flex items-center gap-1">
                     <button
+                      type="button"
                       onClick={() => { setEditingRule(rule); setShowBuilder(true); }}
-                      className="p-1.5 rounded-lg text-text-secondary hover:text-[#1B2A4A] hover:bg-[var(--color-bg-input)] transition-colors"
+                      className={ICON_BUTTON_CLASS}
                       title="Edit"
+                      aria-label={`Edit ${rule.name}`}
                     >
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
                         <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
                         <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
                       </svg>
                     </button>
                     <button
+                      type="button"
                       onClick={() => handleDelete(rule.id)}
-                      className="p-1.5 rounded-lg text-text-secondary hover:text-red-600 hover:bg-red-50 transition-colors"
+                      className={`${ICON_BUTTON_CLASS} hover:text-[var(--color-danger)]`}
                       title="Delete"
+                      aria-label={`Delete ${rule.name}`}
                     >
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
                         <polyline points="3 6 5 6 21 6" />
                         <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
                       </svg>
                     </button>
                   </div>
-                  <div className="text-right">
-                    <p className="text-xs text-text-secondary">
-                      Ran <span className="font-semibold text-text-primary">{rule.runCount}</span> times
-                    </p>
+                  <div className="text-right text-[12px] text-text-tertiary">
+                    <p>Ran <span className="font-mono text-text-primary">{rule.runCount}</span> times</p>
                     {rule.lastRun && (
-                      <p className="text-xs text-text-secondary">
-                        Last: {new Date(rule.lastRun).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                      <p>
+                        Last: <span className="font-mono">{new Date(rule.lastRun).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                       </p>
                     )}
                   </div>
                 </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+              </li>
+            ))}
+          </ul>
+        )}
 
-      {/* Run Log */}
-      {activeTab === 'log' && (
-        <div className="panel overflow-hidden">
-          <div className="p-4 border-b border-[var(--color-border)]">
-            <h3 className="font-semibold text-text-primary text-sm">Recent Executions</h3>
-          </div>
-          {log.length === 0 ? (
-            <div className="p-12 text-center">
-              <p className="text-text-secondary text-sm">No execution history yet. Click "Run All" to execute your rules.</p>
+        {/* Run log */}
+        {activeTab === 'log' && (
+          <section className={`${PANEL_CLASS} overflow-hidden`} aria-labelledby="run-history-title">
+            <div className="border-b border-[var(--color-border)] px-4 py-3">
+              <h2 id="run-history-title" className="text-[15px] font-semibold text-text-primary">Recent executions</h2>
             </div>
-          ) : (
-            <div className="divide-y divide-[var(--color-border)]">
-              {log.slice(0, 20).map(entry => (
-                <div key={entry.id} className="flex items-center gap-4 p-4">
-                  <div className={`h-2 w-2 rounded-full shrink-0 ${entry.status === 'success' ? 'bg-green-500' : entry.status === 'failed' ? 'bg-red-500' : 'bg-yellow-500'}`} />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-text-primary">{entry.ruleName}</p>
-                    <p className="text-xs text-text-secondary truncate">{entry.detail}</p>
+            {log.length === 0 ? (
+              <p className="px-4 py-12 text-center text-[13px] text-text-secondary">No execution history yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-[13px]">
+                  <thead className="bg-[var(--color-bg-tertiary)] text-[12px] text-text-tertiary">
+                    <tr>
+                      <th scope="col" className="px-4 py-2 text-left font-medium">Rule</th>
+                      <th scope="col" className="px-4 py-2 text-left font-medium">Result</th>
+                      <th scope="col" className="px-4 py-2 text-right font-medium">Cases</th>
+                      <th scope="col" className="px-4 py-2 text-right font-medium">Triggered</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--color-border)]">
+                    {log.slice(0, 20).map(entry => (
+                      <tr key={entry.id}>
+                        <td className="max-w-[28rem] px-4 py-2.5">
+                          <p className="text-text-primary">{entry.ruleName}</p>
+                          <p className="truncate text-[12px] text-text-secondary">{entry.detail}</p>
+                        </td>
+                        <td className={`px-4 py-2.5 ${RUN_STATUS_CLASS[entry.status]}`}>{RUN_STATUS_LABEL[entry.status]}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-text-primary">{entry.casesAffected}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono text-[12px] text-text-secondary">{new Date(entry.triggeredAt).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Analytics */}
+        {activeTab === 'stats' && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <section className={`${PANEL_CLASS} space-y-3 p-4`} aria-labelledby="by-trigger-title">
+              <h2 id="by-trigger-title" className="text-[15px] font-semibold text-text-primary">Rules by trigger</h2>
+              {(Object.keys(TRIGGER_LABELS) as TriggerType[]).map(k => {
+                const count = rules.filter(r => r.trigger === k).length;
+                if (count === 0) return null;
+                return (
+                  <div key={k} className="flex items-center gap-3">
+                    <span className="w-44 shrink-0 truncate text-[13px] text-text-secondary">{TRIGGER_LABELS[k]}</span>
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-[var(--color-bg-tertiary)]">
+                      <div className="h-full bg-[var(--color-primary)]" style={{ width: `${(count / rules.length) * 100}%` }} />
+                    </div>
+                    <span className="w-6 text-right font-mono text-[13px] text-text-primary">{count}</span>
                   </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-xs text-text-secondary">{new Date(entry.triggeredAt).toLocaleString()}</p>
-                    <p className="text-xs font-semibold text-text-primary">{entry.casesAffected} cases</p>
+                );
+              })}
+            </section>
+            <section className={`${PANEL_CLASS} space-y-3 p-4`} aria-labelledby="top-rules-title">
+              <h2 id="top-rules-title" className="text-[15px] font-semibold text-text-primary">Most executed rules</h2>
+              {[...rules].sort((a, b) => b.runCount - a.runCount).slice(0, 5).map(r => (
+                <div key={r.id} className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <StatusDot enabled={r.enabled} />
+                    <span className="truncate text-[13px] text-text-primary">{r.name}</span>
                   </div>
+                  <span className="shrink-0 font-mono text-[13px] text-text-primary">{r.runCount}</span>
                 </div>
               ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Analytics */}
-      {activeTab === 'stats' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="panel p-5 space-y-4">
-            <h3 className="font-semibold text-text-primary text-sm">Rules by Trigger Type</h3>
-            {Object.entries(TRIGGER_LABELS).map(([k, label]) => {
-              const count = rules.filter(r => r.trigger === k).length;
-              if (count === 0) return null;
-              return (
-                <div key={k} className="flex items-center gap-3">
-                  <TriggerBadge trigger={k as TriggerType} />
-                  <div className="flex-1 bg-[var(--color-bg-secondary)] rounded-full h-2">
-                    <div
-                      className="h-2 rounded-full bg-[#F28C28] transition-all"
-                      style={{ width: `${(count / rules.length) * 100}%` }}
-                    />
-                  </div>
-                  <span className="text-xs font-semibold text-text-primary w-6 text-right">{count}</span>
-                </div>
-              );
-            })}
+            </section>
           </div>
-          <div className="panel p-5 space-y-4">
-            <h3 className="font-semibold text-text-primary text-sm">Top Rules by Executions</h3>
-            {[...rules].sort((a, b) => b.runCount - a.runCount).slice(0, 5).map(r => (
-              <div key={r.id} className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  <StatusDot enabled={r.enabled} />
-                  <span className="text-sm text-text-primary truncate">{r.name}</span>
-                </div>
-                <span className="text-sm font-bold text-[#F28C28] shrink-0">{r.runCount}×</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Builder Modal */}
       {showBuilder && (

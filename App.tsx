@@ -19,6 +19,7 @@ import AiCopilot from './components/ai/AiCopilot';
 import AttendancePopup from './components/hr/AttendancePopup';
 import { getStatusPillClasses, getSubStatusPillClasses, formatCurrency } from './utils';
 import { useAuth } from './src/contexts/AuthContext';
+import { useFeedback } from './src/contexts/FeedbackContext';
 import { apiClient, casesApi, usersApi, notificationsApi, helpRequestsApi, allocationsApi, actionsApi, debtorsApi, loansApi, importApi } from './src/api';
 import { useRealtimeSync } from './hooks/useRealtimeSync';
 // Lazy-loaded view components — only loaded when navigated to
@@ -168,15 +169,10 @@ const App: React.FC = () => {
   const [loans, setLoans] = useState<Loan[]>(LOANS);
   const [cases, setCases] = useState<Case[]>(CASES);
   
-  // Global toast notification system
-  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
-    setToast({ message, type });
-    // A new toast restarts the timer, so an older timeout cannot hide it early. Errors stay longer to be read.
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), type === 'error' ? 6000 : 2500);
-  }, []);
+  // Toasts live in FeedbackProvider so any screen can raise one.
+  const { showToast, reset: resetFeedback } = useFeedback();
+  // A dialog or toast opened by one session must never be answered by the next one.
+  useEffect(() => { if (!currentUser) resetFeedback(); }, [currentUser, resetFeedback]);
   /** Optimistic updates roll back via onFail, and the user always sees that the server rejected the change. */
   const reportFailure = useCallback((what: string, onFail?: () => void) => (err: unknown) => {
     console.error(`${what} failed`, err);
@@ -1225,18 +1221,20 @@ const App: React.FC = () => {
       setUsers(prev => prev.filter(u => u.id !== userId));
       setCases(prev => prev.map(c => c.assignedOfficerId === userId ? { ...c, assignedOfficerId: UNASSIGNED_USER.id, statusCode: 'UNASSIGNED' } : c));
     };
-    const handleUpdateUser = (userId: string, updatedData: Partial<User>) => {
+    /** Resolves true once the server accepted the change, false if it was rejected (and rolled back). */
+    const handleUpdateUser = (userId: string, updatedData: Partial<User>): Promise<boolean> => {
       const prevUser = users.find(u => u.id === userId);
-      usersApi.update(userId, updatedData).catch(reportFailure('Saving the user', () => {
+      const onFailure = reportFailure('Saving the user', () => {
         if (prevUser) setUsers(prev => prev.map(u => (u.id === userId ? prevUser : u)));
-      }));
+      });
       setUsers(prev => prev.map(u => u.id === userId ? { ...u, ...updatedData } : u));
+      return usersApi.update(userId, updatedData).then(() => true, (error: unknown) => { onFailure(error); return false; });
     };
     
     const renderView = () => {
     switch (activeView) {
       case 'dashboard-officer': return <AgentDashboard currentUser={currentUser!} allCases={enrichedCases} onSelectCase={handleSelectCase} />;
-      case 'dashboard-manager': return <ManagerDashboard allCases={enrichedCases} coordinators={coordinators} onOpenSendNotificationModal={() => setIsSendNotificationModalOpen(true)} />;
+      case 'dashboard-manager': return <ManagerDashboard allCases={enrichedCases} coordinators={coordinators} onOpenSendNotificationModal={() => setIsSendNotificationModalOpen(true)} onOpenImport={() => setActiveView('import-center')} />;
       case 'dashboard-ceo': return <CEODashboard allCases={enrichedCases} coordinators={coordinators} onOpenSendNotificationModal={() => setIsSendNotificationModalOpen(true)} />;
       case 'dashboard-accountant': return <FinanceDashboard allCases={enrichedCases} coordinators={coordinators} onVerifyPayment={handleVerifyPayment} currentUser={currentUser!} />;
       case 'cases': return <OfficerDashboard cases={enrichedCases} onSelectCase={handleSelectCase} currentUser={currentUser!} onAddCase={() => setIsAddCaseModalOpen(true)} onImportCases={() => setIsImportCasesModalOpen(true)} filters={navFilters} clearFilters={clearFilters} coordinators={coordinators} onBulkInactive={handleBulkInactive} onReassign={handleReassign} onQuickLog={(caseId, crm, sub, contact, work, note) => handleStatusChange(caseId, { crmStatus: crm, subStatus: sub, contactStatus: contact, workStatus: work }, note)} />;
@@ -1261,7 +1259,7 @@ const App: React.FC = () => {
       case 'ceo-command': return <CEOAdvancedDashboard allCases={enrichedCases} coordinators={coordinators} onSelectCase={handleSelectCase} />;
       case 'hr-dashboard': return <HRDashboard users={users} currentUser={currentUser!} />;
       case 'attendance-portal': return <AttendancePortal currentUser={currentUser!} allUsers={users} />;
-      case 'productivity': return <ProductivityDashboard currentUser={currentUser!} />;
+      case 'productivity': return <ProductivityDashboard currentUser={currentUser!} cases={enrichedCases} />;
       case 'portfolio-intelligence': return <PortfolioIntelligence allCases={enrichedCases} coordinators={coordinators} onSelectCase={handleSelectCase} />;
       case 'portfolio-aging-ai': return <PortfolioAgingDashboard allCases={enrichedCases} />;
       case 'summary-report': return <SummaryWiseReport allCases={enrichedCases} coordinators={coordinators} onSelectCase={handleSelectCase} />;
@@ -1396,7 +1394,7 @@ const App: React.FC = () => {
               <div className="border-t border-[var(--color-border)]" style={{ background: 'var(--color-bg-primary)' }}>
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-6">
                   {currentUser!.role !== Role.CEO && currentUser!.role !== Role.FINANCE && (
-                    <TracingPanel caseData={selectedCaseData} currentUser={currentUser!} allCases={enrichedCases} />
+                    <TracingPanel key={selectedCaseData.id} caseData={selectedCaseData} currentUser={currentUser!} allCases={enrichedCases} />
                   )}
                   <AiInsightsPanel caseData={selectedCaseData} currentUser={currentUser!} />
                 </div>
@@ -1569,17 +1567,6 @@ const App: React.FC = () => {
             I'm Still Here
           </button>
         </div>
-      </div>
-    )}
-    {/* === GLOBAL TOAST NOTIFICATION === */}
-    {toast && (
-      <div className={`fixed bottom-5 right-5 z-[9999] px-4 py-2.5 rounded-lg shadow-lg text-sm font-medium text-white animate-fade-in-up flex items-center gap-2 ${
-        toast.type === 'success' ? 'bg-emerald-600' : toast.type === 'error' ? 'bg-red-600' : 'bg-blue-600'
-      }`} style={{ animationDuration: '0.2s' }}>
-        {toast.type === 'success' && <span>✓</span>}
-        {toast.type === 'error' && <span>✕</span>}
-        {toast.type === 'info' && <span>ℹ</span>}
-        {toast.message}
       </div>
     )}
     </>

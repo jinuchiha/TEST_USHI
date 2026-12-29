@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
 import { formatCurrency, formatDate } from '../../utils';
 import { ICONS } from '../../constants';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 import {
   validateCNIC, cnicProvince, validatePakistanPhone, parseAddress,
   scoreContactability, PAKISTAN_PROVINCES, PK_DATA_SOURCES,
@@ -61,6 +62,7 @@ const PakistanSkipTracing: React.FC<PakistanSkipTracingProps> = ({ cases, curren
   const [selectedCaseId, setSelectedCaseId] = useState<string>('');
   const [filterBand, setFilterBand] = useState<'all' | 'reachable' | 'partial' | 'difficult' | 'untraceable'>('all');
   const [search, setSearch] = useState('');
+  const { confirm } = useFeedback();
 
   // New contact form
   const [showAddContact, setShowAddContact] = useState(false);
@@ -197,8 +199,8 @@ const PakistanSkipTracing: React.FC<PakistanSkipTracingProps> = ({ cases, curren
     saveContacts(updated);
   };
 
-  const deleteContact = (id: string) => {
-    if (!confirm('Remove this contact?')) return;
+  const deleteContact = async (id: string) => {
+    if (!(await confirm({ title: 'Remove this contact?', message: 'This cannot be undone.', confirmText: 'Remove', isDestructive: true }))) return;
     const updated = contacts.filter(c => c.id !== id);
     setContacts(updated);
     saveContacts(updated);

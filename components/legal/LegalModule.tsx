@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User } from '../../types';
 import { formatCurrency, formatDate } from '../../utils';
 import { ICONS } from '../../constants';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type BankAction =
@@ -73,6 +74,7 @@ const ACTION_COLORS: Record<BankAction, string> = {
 const LegalModule: React.FC<LegalModuleProps> = ({ allCases, currentUser, onSelectCase }) => {
   const [entries, setEntries] = useState<BankLegalEntry[]>(load);
   const [showForm, setShowForm] = useState(false);
+  const { confirm } = useFeedback();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [filterAction, setFilterAction] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<'all' | EntryStatus>('all');
@@ -155,8 +157,8 @@ const LegalModule: React.FC<LegalModuleProps> = ({ allCases, currentUser, onSele
     resetForm();
   };
 
-  const handleDelete = (id: string) => {
-    if (!confirm('Delete this bank legal entry?')) return;
+  const handleDelete = async (id: string) => {
+    if (!(await confirm({ title: 'Delete this bank legal entry?', message: 'This cannot be undone.', confirmText: 'Delete', isDestructive: true }))) return;
     const updated = entries.filter(e => e.id !== id);
     setEntries(updated);
     save(updated);

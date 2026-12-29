@@ -1,11 +1,12 @@
 import React, { useMemo } from 'react';
 import { EnrichedCase, User, ActionType } from '../../types';
-import { formatCurrency, convertToAED } from '../../utils';
+import { formatCurrency, convertToAED, formatAxisNumber } from '../../utils';
 import Card from '../shared/Card';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell, Legend } from 'recharts';
 import DashboardMetricsGrid from './DashboardMetricsGrid';
 import { ICONS } from '../../constants';
 import PerformanceLeaderboard from '../reports/PerformanceLeaderboard';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
 
 interface CEODashboardProps {
   allCases: EnrichedCase[];
@@ -39,6 +40,10 @@ const CustomBankTooltip = ({ active, payload }: any) => {
 
 const COLORS = ['#3B82F6', '#14B8A6', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#64748B', '#F97316', '#84CC16', '#D946EF', '#0891B2', '#65A30D'];
 
+
+const ChartEmpty: React.FC<{ text: string }> = ({ text }) => (
+    <p className="flex h-40 items-center justify-center text-[13px] text-text-secondary">{text}</p>
+);
 
 const CEODashboard: React.FC<CEODashboardProps> = ({ allCases, coordinators, onOpenSendNotificationModal }) => {
     
@@ -93,25 +98,22 @@ const CEODashboard: React.FC<CEODashboardProps> = ({ allCases, coordinators, onO
         };
     }, [allCases]);
 
+    const hasRecovery = stats.trendData.some(point => point.Recovery > 0);
 
     return (
-        <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
-            <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
-                <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
-                    <div>
-                        <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>EXECUTIVE</p>
-                        <h1 className="text-4xl font-black text-white leading-none tracking-tight">Executive Overview</h1>
-                        <p className="text-[12px] text-white/60 mt-2">Company-wide strategic performance indicators.</p>
-                    </div>
-                    <button onClick={onOpenSendNotificationModal}
-                        className="px-4 py-2 text-sm font-bold rounded-lg flex items-center gap-2 transition-all hover:scale-105"
-                        style={{ background: '#F28C28', color: 'white' }}>
-                        {ICONS.bell('w-4 h-4')} Send Notification
-                    </button>
-                </div>
-            </div>
+        <div className="min-h-full flex flex-col">
+            <PageHeader
+                eyebrow="Executive"
+                title="Company overview"
+                meta="Recovery, portfolio mix and officer ranking across the company."
+                actions={
+                    <HeaderButton primary onClick={onOpenSendNotificationModal}>
+                        {ICONS.bell('w-4 h-4')} Send notification
+                    </HeaderButton>
+                }
+            />
 
-            <div className="p-4 md:p-6 space-y-6 flex-1">
+            <div className="flex-1 space-y-6 pt-5">
             <div className="animate-fade-in-up" style={{ animationDelay: '100ms' }}>
                 <DashboardMetricsGrid allCases={allCases} />
             </div>
@@ -119,7 +121,8 @@ const CEODashboard: React.FC<CEODashboardProps> = ({ allCases, coordinators, onO
             <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mt-6">
                 <div className="xl:col-span-2 animate-fade-in-up" style={{ animationDelay: '200ms' }}>
                      <Card className="p-6">
-                        <h2 className="text-lg font-semibold text-text-primary mb-4">Monthly Recovery Trend</h2>
+                        <h2 className="text-lg font-semibold text-text-primary mb-4">Recovery this month</h2>
+                         {!hasRecovery ? <ChartEmpty text="No payments recorded this month." /> :
                          <div style={{ width: '100%', height: 350 }}>
                             <ResponsiveContainer>
                                 <AreaChart data={stats.trendData} margin={{ top: 5, right: 20, left: -10, bottom: 5 }}>
@@ -131,18 +134,19 @@ const CEODashboard: React.FC<CEODashboardProps> = ({ allCases, coordinators, onO
                                     </defs>
                                     <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false}/>
                                     <XAxis dataKey="name" className="text-xs" stroke="var(--color-text-secondary)" tickLine={false} axisLine={false}/>
-                                    <YAxis className="text-xs" stroke="var(--color-text-secondary)" tickFormatter={(val) => `${val/1000}k`} tickLine={false} axisLine={false}/>
+                                    <YAxis className="text-xs" stroke="var(--color-text-secondary)" tickFormatter={formatAxisNumber} tickLine={false} axisLine={false}/>
                                     <Tooltip content={<CustomTooltip />} />
                                     <Area type="monotone" dataKey="Recovery" stroke="var(--color-primary)" strokeWidth={2} fillOpacity={1} fill="url(#ceoRecovery)" />
                                 </AreaChart>
                             </ResponsiveContainer>
-                        </div>
+                        </div>}
                     </Card>
                 </div>
 
                  <div className="xl:col-span-1 animate-fade-in-up" style={{ animationDelay: '300ms' }}>
                      <Card className="p-6 h-full">
-                        <h2 className="text-lg font-semibold text-text-primary mb-4">Portfolio by Bank</h2>
+                        <h2 className="text-lg font-semibold text-text-primary mb-4">Portfolio by bank</h2>
+                         {stats.bankChartData.length === 0 ? <ChartEmpty text="No cases in the portfolio yet." /> :
                          <div style={{ width: '100%', height: 350 }}>
                             <ResponsiveContainer>
                                <PieChart>
@@ -158,14 +162,16 @@ const CEODashboard: React.FC<CEODashboardProps> = ({ allCases, coordinators, onO
                                     <Legend iconSize={10} wrapperStyle={{fontSize: '12px', color: 'var(--color-text-secondary)'}}/>
                                 </PieChart>
                             </ResponsiveContainer>
-                        </div>
+                        </div>}
                     </Card>
                 </div>
             </div>
 
             <div className="mt-6 animate-fade-in-up" style={{ animationDelay: '400ms' }}>
-                <h2 className="text-xl font-bold text-text-primary mb-4 px-4 md:px-2">Monthly Performance Leaderboard</h2>
-                <PerformanceLeaderboard coordinators={coordinators} cases={allCases} />
+                <h2 className="mb-3 text-lg font-semibold text-text-primary">Officer ranking this month</h2>
+                {coordinators.length === 0
+                    ? <p className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-6 text-[13px] text-text-secondary">No officers to rank yet.</p>
+                    : <PerformanceLeaderboard coordinators={coordinators} cases={allCases} />}
             </div>
             </div>
         </div>

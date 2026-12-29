@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Role, type EnrichedCase, type User } from '../../types';
 import BulkComms from './BulkComms';
+import { FeedbackProvider } from '../../src/contexts/FeedbackContext';
 
 const api = vi.hoisted(() => ({
   communicationApi: { sendBulk: vi.fn(), sendEmail: vi.fn() },
@@ -30,12 +31,32 @@ const makeCase = (id: string, name: string, over: Partial<EnrichedCase['debtor']
 
 const cases = [makeCase('c1', 'Ali Khan'), makeCase('c2', 'Sara Noor', { isDnc: true })];
 
+const renderBulk = (currentUser: User) =>
+  render(<FeedbackProvider><BulkComms cases={cases} currentUser={currentUser} /></FeedbackProvider>);
+
+const confirmSend = async (user: ReturnType<typeof userEvent.setup>) => {
+  const dialog = await screen.findByRole('alertdialog');
+  await user.click(within(dialog).getByRole('button', { name: 'Send to 2 recipients' }));
+};
+
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
 describe('BulkComms', () => {
+  it('sends nothing when the confirmation is cancelled', async () => {
+    const user = userEvent.setup();
+    renderBulk(manager);
+
+    await user.click(screen.getByRole('button', { name: 'Select All' }));
+    await user.click(screen.getByRole('button', { name: /Send via SMS to 2 eligible/ }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(communicationApi.sendBulk).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Send results')).not.toBeInTheDocument();
+  });
+
   it('sends through the server and shows per-case results', async () => {
     const user = userEvent.setup();
     communicationApi.sendBulk.mockResolvedValue({
@@ -44,10 +65,13 @@ describe('BulkComms', () => {
         { caseId: 'c2', status: 'blocked', reason: 'Debtor is on the Do-Not-Contact list' },
       ],
     });
-    render(<BulkComms cases={cases} currentUser={manager} />);
+    renderBulk(manager);
 
     await user.click(screen.getByRole('button', { name: 'Select All' }));
     await user.click(screen.getByRole('button', { name: /Send via SMS to 2 eligible/ }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Send "Soft Reminder (English)" to 2 recipients?');
+    expect(communicationApi.sendBulk).not.toHaveBeenCalled();
+    await confirmSend(user);
 
     expect(communicationApi.sendBulk).toHaveBeenCalledWith({
       channel: 'sms', caseIds: ['c1', 'c2'], message: expect.stringContaining('{{debtorName}}'),
@@ -65,26 +89,28 @@ describe('BulkComms', () => {
   it('reports that nothing was sent when the provider is not configured', async () => {
     const user = userEvent.setup();
     communicationApi.sendBulk.mockRejectedValue(new FakeApiError(503, 'WhatsApp/SMS provider not configured'));
-    render(<BulkComms cases={cases} currentUser={manager} />);
+    renderBulk(manager);
     await user.click(screen.getByRole('button', { name: 'Select All' }));
     await user.click(screen.getByRole('button', { name: /Send via SMS/ }));
+    await confirmSend(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('WhatsApp/SMS provider not configured. Nothing was sent');
   });
 
   it('shows email as not configured on 503', async () => {
     const user = userEvent.setup();
     communicationApi.sendEmail.mockRejectedValue(new FakeApiError(503, 'Email provider not configured'));
-    render(<BulkComms cases={cases} currentUser={manager} />);
+    renderBulk(manager);
     await user.click(screen.getByRole('button', { name: /EMAIL/ }));
     await user.click(screen.getByRole('button', { name: 'Select All' }));
     await user.click(screen.getByRole('button', { name: /Send via EMAIL/ }));
+    await confirmSend(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('Email provider not configured');
     expect(communicationApi.sendEmail).toHaveBeenCalledTimes(1);
   });
 
   it('does not let officers bulk send', async () => {
     const user = userEvent.setup();
-    render(<BulkComms cases={cases} currentUser={officer} />);
+    renderBulk(officer);
     expect(screen.getByRole('note')).toHaveTextContent('Bulk sending is limited to managers');
     await user.click(screen.getByRole('button', { name: 'Select All' }));
     expect(screen.getByRole('button', { name: /Send via SMS/ })).toBeDisabled();
@@ -92,7 +118,7 @@ describe('BulkComms', () => {
 
   it('keeps settlement templates preview-only', async () => {
     const user = userEvent.setup();
-    render(<BulkComms cases={cases} currentUser={manager} />);
+    renderBulk(manager);
     await user.click(screen.getByRole('button', { name: /^Settlement Offer/ }));
     await user.click(screen.getByRole('button', { name: 'Select All' }));
     expect(screen.getByRole('button', { name: /Send via SMS/ })).toBeDisabled();

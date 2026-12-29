@@ -1,10 +1,19 @@
 // Must stay the first import: initialises Sentry before the rest of the app is evaluated.
 import './src/observability/instrument';
+// Order matters: tokens, then legacy component rules, then the system layer that restyles them,
+// then Tailwind last so utilities win at equal specificity.
+import '@fontsource-variable/geist';
+import '@fontsource-variable/geist-mono';
+import './src/styles/tokens.css';
+import './src/styles/legacy.css';
+import './src/styles/system.css';
+import './src/styles/tailwind.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import * as Sentry from '@sentry/react';
 import App from './App';
 import { AuthProvider } from './src/contexts/AuthContext';
+import { FeedbackProvider } from './src/contexts/FeedbackContext';
 import { SentryUserSync } from './src/observability/SentryUserSync';
 
 /** The app's crash screen, rendered by Sentry.ErrorBoundary (which also reports the error when Sentry is on). */
@@ -44,7 +53,9 @@ root.render(
     <Sentry.ErrorBoundary fallback={({ error }) => <CrashFallback error={error} />}>
       <AuthProvider>
         <SentryUserSync />
-        <App />
+        <FeedbackProvider>
+          <App />
+        </FeedbackProvider>
       </AuthProvider>
     </Sentry.ErrorBoundary>
   </React.StrictMode>

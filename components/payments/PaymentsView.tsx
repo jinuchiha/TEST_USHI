@@ -2,10 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts';
 import { EnrichedCase, ActionType, User, Role } from '../../types';
 import Card from '../shared/Card';
-import { formatDate, formatCurrency, convertToAED, exportToCsv } from '../../utils';
+import { formatDate, formatCurrency, convertToAED, exportToCsv, formatAxisNumber } from '../../utils';
 import { ICONS, USERS } from '../../constants';
-import KpiCard from '../shared/KpiCard';
 import EmptyState from '../shared/EmptyState';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 interface PaymentsViewProps {
   cases: EnrichedCase[];
@@ -157,8 +158,7 @@ const PaymentsView: React.FC<PaymentsViewProps> = ({ cases, currentUser, onVerif
     exportToCsv(`payment_history_${startDate}_to_${endDate}`, filteredPayments, headers);
   };
 
-  const TH_CLASS = "px-4 py-3 text-left text-[10px] font-black uppercase tracking-[0.15em]";
-  const TH_STYLE: React.CSSProperties = { background: '#0A1628', color: 'rgba(255,255,255,0.7)' };
+  const TH_CLASS = "px-4 py-2.5 text-left text-xs font-medium text-text-secondary bg-[var(--color-bg-tertiary)]";
   const SORTABLE_TH_CLASS = `${TH_CLASS} cursor-pointer`;
   const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
 
@@ -168,23 +168,25 @@ const PaymentsView: React.FC<PaymentsViewProps> = ({ cases, currentUser, onVerif
   };
 
   return (
-    <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
-      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
-        <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
-          <div>
-            <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>PAYMENTS</p>
-            <h1 className="text-4xl font-black text-white leading-none tracking-tight">Payment History</h1>
-            <p className="text-[12px] text-white/60 mt-2">Analyze and export detailed payment records across the portfolio.</p>
-          </div>
-          <button onClick={handleExport}
-            className="px-4 py-2 text-sm font-bold rounded-lg flex items-center gap-2 transition-all hover:scale-105"
-            style={{ background: '#F28C28', color: 'white' }}>
+    <div className="min-h-full flex flex-col">
+      <PageHeader
+        eyebrow="Payments"
+        title="Payment history"
+        meta="Payments matching the filters below. Totals are converted to AED."
+        actions={
+          <HeaderButton primary onClick={handleExport}>
             {ICONS.export('w-4 h-4')} Export CSV
-          </button>
+          </HeaderButton>
+        }
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-1 sm:grid-cols-3`}>
+          <KpiCell label="Collected" value={formatCurrency(totalFilteredAED, 'AED')} />
+          <KpiCell label="Payments" value={filteredPayments.length.toLocaleString()} />
+          <KpiCell label="Average payment" value={filteredPayments.length > 0 ? formatCurrency(averagePaymentAED, 'AED') : '—'} />
         </div>
-      </div>
+      </PageHeader>
 
-      <div className="p-4 md:p-6 flex-1">
+      <div className="flex-1 pt-5">
         <div className="animate-fade-in-up" style={{ animationDelay: '100ms' }}>
             <Card className="p-4 mb-6">
                 <div className="flex justify-between items-center cursor-pointer" onClick={() => setIsFilterOpen(!isFilterOpen)}>
@@ -237,12 +239,6 @@ const PaymentsView: React.FC<PaymentsViewProps> = ({ cases, currentUser, onVerif
             </Card>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-            <div className="animate-fade-in-up" style={{ animationDelay: '200ms' }}><KpiCard title="Total Collected" value={formatCurrency(totalFilteredAED, 'AED')} icon={ICONS.recovered('w-7 h-7 text-accent')} valueColor="text-accent" iconBg="bg-accent/10" /></div>
-            <div className="animate-fade-in-up" style={{ animationDelay: '300ms' }}><KpiCard title="# of Payments" value={filteredPayments.length.toLocaleString()} icon={ICONS.payment('w-7 h-7 text-accent')} valueColor="text-primary" iconBg="bg-primary/10" /></div>
-            <div className="animate-fade-in-up" style={{ animationDelay: '400ms' }}><KpiCard title="Avg. Payment" value={formatCurrency(averagePaymentAED, 'AED')} icon={ICONS.money('w-7 h-7 text-warning')} valueColor="text-warning" iconBg="bg-warning/10" /></div>
-        </div>
-
         <div className="animate-fade-in-up" style={{ animationDelay: '500ms' }}>
             <Card className="p-4 mb-6">
                 <h3 className="font-semibold text-text-primary mb-4">Daily Collections</h3>
@@ -251,9 +247,9 @@ const PaymentsView: React.FC<PaymentsViewProps> = ({ cases, currentUser, onVerif
                         <BarChart data={chartData}>
                             <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
                             <XAxis dataKey="day" stroke="currentColor" className="text-xs text-text-secondary" tickFormatter={(str) => formatDate(str)} />
-                            <YAxis stroke="currentColor" className="text-xs text-text-secondary" tickFormatter={(val) => `${val/1000}k`}/>
-                            <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(59, 130, 246, 0.1)' }} />
-                            <Bar dataKey="total" fill="#3b82f6" name="Collections (AED)" />
+                            <YAxis stroke="currentColor" className="text-xs text-text-secondary" tickFormatter={formatAxisNumber}/>
+                            <Tooltip content={<CustomTooltip />} cursor={{ fill: 'var(--color-bg-tertiary)' }} />
+                            <Bar dataKey="total" fill="var(--color-primary)" name="Collections (AED)" />
                         </BarChart>
                     </ResponsiveContainer>
                 </div>
@@ -266,16 +262,16 @@ const PaymentsView: React.FC<PaymentsViewProps> = ({ cases, currentUser, onVerif
             <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-border">
                 <thead>
-                    <tr style={{ background: '#0A1628' }}>
-                    <th scope="col" className={SORTABLE_TH_CLASS} style={TH_STYLE} onClick={() => requestSort('timestamp')}>Payment Date {getSortIndicator('timestamp')}</th>
-                    <th scope="col" className={SORTABLE_TH_CLASS} style={TH_STYLE} onClick={() => requestSort('debtor.name')}>Debtor Name {getSortIndicator('debtor.name')}</th>
-                    <th scope="col" className={SORTABLE_TH_CLASS} style={TH_STYLE} onClick={() => requestSort('loan.bank')}>Bank {getSortIndicator('loan.bank')}</th>
-                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>O/S Before Payment</th>
-                    <th scope="col" className={SORTABLE_TH_CLASS} style={TH_STYLE} onClick={() => requestSort('amountPaid')}>Amount Paid {getSortIndicator('amountPaid')}</th>
-                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>Receipt</th>
-                    <th scope="col" className={SORTABLE_TH_CLASS} style={TH_STYLE} onClick={() => requestSort('officer.name')}>Assigned Officer {getSortIndicator('officer.name')}</th>
-                    <th scope="col" className={TH_CLASS} style={TH_STYLE}>Status</th>
-                    {currentUser.role === Role.FINANCE && <th scope="col" className={TH_CLASS} style={TH_STYLE}>Action</th>}
+                    <tr>
+                    <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('timestamp')}>Payment Date {getSortIndicator('timestamp')}</th>
+                    <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('debtor.name')}>Debtor Name {getSortIndicator('debtor.name')}</th>
+                    <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('loan.bank')}>Bank {getSortIndicator('loan.bank')}</th>
+                    <th scope="col" className={TH_CLASS}>O/S Before Payment</th>
+                    <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('amountPaid')}>Amount Paid {getSortIndicator('amountPaid')}</th>
+                    <th scope="col" className={TH_CLASS}>Receipt</th>
+                    <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('officer.name')}>Assigned Officer {getSortIndicator('officer.name')}</th>
+                    <th scope="col" className={TH_CLASS}>Status</th>
+                    {currentUser.role === Role.FINANCE && <th scope="col" className={TH_CLASS}>Action</th>}
                     </tr>
                 </thead>
                 <tbody className="bg-surface divide-y divide-border">

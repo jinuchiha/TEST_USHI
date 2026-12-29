@@ -2,6 +2,14 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { EnrichedCase, User, Role, ActionType, CRMStatus } from '../../types';
 import { ICONS } from '../../constants';
 import { formatCurrency } from '../../utils';
+import { PageHeader } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+
+const PANEL_CLASS = 'overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const PANEL_HEAD_CLASS = 'flex items-center justify-between border-b border-[var(--color-border)] px-4 py-2.5';
+const PANEL_TITLE_CLASS = 'text-sm font-semibold text-text-primary';
+const TH_CLASS = 'px-4 py-2.5 text-left text-xs font-medium text-text-secondary bg-[var(--color-bg-tertiary)]';
+const ALERT_TONE_CLASS = { neutral: 'text-text-primary', bad: 'text-[var(--color-danger)]' } as const;
 
 interface ExecutiveDashboardProps {
   cases: EnrichedCase[];
@@ -49,8 +57,8 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
         actions: todayActions.length,
         recovery: todayRecovery,
         ptp: todayPtp,
-        target: o.dailyTarget || 5000,
-        percent: Math.min(100, (todayRecovery / (o.dailyTarget || 5000)) * 100),
+        target: o.dailyTarget || 0,
+        percent: o.dailyTarget ? Math.min(100, (todayRecovery / o.dailyTarget) * 100) : 0,
       };
     }).sort((a, b) => b.recovery - a.recovery);
     return stats;
@@ -91,9 +99,9 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
     const myPtp = myActions.filter(a => a.promisedAmount).length;
     const myCalls = myActions.filter(a => a.type === ActionType.SOFT_CALL).length;
     return {
-      target: currentUser.dailyTarget || 5000,
+      target: currentUser.dailyTarget || 0,
       recovery: myRecovery,
-      percent: Math.min(100, (myRecovery / (currentUser.dailyTarget || 5000)) * 100),
+      percent: currentUser.dailyTarget ? Math.min(100, (myRecovery / currentUser.dailyTarget) * 100) : 0,
       ptp: myPtp,
       calls: myCalls,
       total: myActions.length,
@@ -102,12 +110,12 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
 
   // ── Live alerts (rotating ticker) ───────────────────────────────────────
   const alerts = useMemo(() => {
-    const alerts: { type: string; emoji: string; text: string; color: string; caseId?: string }[] = [];
+    const alerts: { type: string; text: string; tone: keyof typeof ALERT_TONE_CLASS; caseId?: string }[] = [];
     todayPayments.slice(0, 5).forEach(p => {
-      alerts.push({ type: 'payment', emoji: '💰', text: `${p.debtor} paid ${formatCurrency(p.amount, p.currency)}`, color: 'text-emerald-600', caseId: p.caseId });
+      alerts.push({ type: 'payment', text: `${p.debtor} paid ${formatCurrency(p.amount, p.currency)}`, tone: 'neutral', caseId: p.caseId });
     });
-    if (kpi.overduePtps > 0) alerts.push({ type: 'ptp_overdue', emoji: '⚠️', text: `${kpi.overduePtps} overdue PTP${kpi.overduePtps > 1 ? 's' : ''} need recall`, color: 'text-red-600' });
-    if (kpi.cyberCases > 0) alerts.push({ type: 'cyber', emoji: '🚨', text: `${kpi.cyberCases} cyber-flagged case${kpi.cyberCases > 1 ? 's' : ''}`, color: 'text-red-600' });
+    if (kpi.overduePtps > 0) alerts.push({ type: 'ptp_overdue', text: `${kpi.overduePtps} overdue PTP${kpi.overduePtps > 1 ? 's' : ''} need recall`, tone: 'bad' });
+    if (kpi.cyberCases > 0) alerts.push({ type: 'cyber', text: `${kpi.cyberCases} cyber-flagged case${kpi.cyberCases > 1 ? 's' : ''}`, tone: 'bad' });
     return alerts;
   }, [todayPayments, kpi]);
 
@@ -141,210 +149,198 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
     return Array.from(byCity.entries()).map(([city, count]) => ({ city, count })).sort((a, b) => b.count - a.count);
   }, [cases]);
 
+  const liveDotClass = `h-2 w-2 rounded-full bg-[var(--color-success)] transition-opacity ${pulse % 2 === 0 ? 'opacity-100' : 'opacity-30'}`;
+
   return (
-    <div className="space-y-6 animate-page-enter">
-      {/* Hero — live ticker */}
-      <div className="panel p-6 bg-gradient-to-br from-[var(--color-primary)] via-purple-500 to-blue-500 text-white relative overflow-hidden">
-        <div className="absolute inset-0 opacity-20" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.3), transparent)' }} />
-        <div className="relative grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div>
-            <p className="text-[10px] uppercase tracking-widest opacity-70">Today's Recovery</p>
-            <p className="text-5xl font-bold mt-1 tabular-nums">
-              {formatCurrency(todayRecoveredAed, 'AED')}
-            </p>
-            <p className="text-[11px] opacity-70 mt-1">{todayPayments.length} payments • {now.toLocaleTimeString()}</p>
-          </div>
-          <div>
-            <p className="text-[10px] uppercase tracking-widest opacity-70">Month Recovery</p>
-            <p className="text-3xl font-bold mt-1">{formatCurrency(kpi.monthRecovery, 'AED')}</p>
-            <p className="text-[11px] opacity-70 mt-1">{kpi.monthPayments} transactions this month</p>
-          </div>
-          <div>
-            <p className="text-[10px] uppercase tracking-widest opacity-70">Live Pulse</p>
-            <div className="flex items-center gap-2 mt-1">
-              <span className={`w-3 h-3 rounded-full bg-emerald-400 ${pulse % 2 === 0 ? 'opacity-100' : 'opacity-40'} transition-opacity`} />
-              <p className="text-sm font-semibold">{kpi.activeCases} active cases</p>
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Executive"
+        title="Executive dashboard"
+        meta={
+          <span className="flex items-center gap-2">
+            <span className={liveDotClass} aria-hidden="true" />
+            Live, as of <span className="font-mono text-text-primary">{now.toLocaleTimeString()}</span>
+          </span>
+        }
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-1 sm:grid-cols-3`}>
+          <KpiCell label="Recovered today" value={formatCurrency(todayRecoveredAed, 'AED')} sub={`${todayPayments.length} payments`} />
+          <KpiCell label="Recovered this month" value={formatCurrency(kpi.monthRecovery, 'AED')} sub={`${kpi.monthPayments} transactions`} />
+          <KpiCell label="Portfolio outstanding" value={formatCurrency(kpi.totalOutstanding, 'AED')} sub={`${kpi.activeCases} active cases`} />
+        </div>
+      </PageHeader>
+
+      <div className="flex-1 space-y-5 pt-5">
+        <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-4 lg:grid-cols-8`}>
+          <KpiCell label="Active cases" value={kpi.activeCases} />
+          <KpiCell label="Live PTPs" value={kpi.ptpsLive} />
+          <KpiCell label="Overdue PTPs" value={kpi.overduePtps} tone={kpi.overduePtps > 0 ? 'bad' : undefined} />
+          <KpiCell label="Non contact" value={kpi.nonContact} />
+          <KpiCell label="Cyber flags" value={kpi.cyberCases} tone={kpi.cyberCases > 0 ? 'bad' : undefined} />
+          <KpiCell label="Payments today" value={todayPayments.length} />
+          <KpiCell label="Banks" value={bankDist.length} />
+          <KpiCell label="Cities" value={cityDist.length} />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          {/* Current user's target */}
+          <div className={`${PANEL_CLASS} p-4`}>
+            <p className="text-[12px] text-text-tertiary">Your target today</p>
+            <p className="mt-1 font-mono text-[26px] font-medium leading-tight text-text-primary">{myMission.target > 0 ? `${Math.round(myMission.percent)}%` : 'No target set'}</p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--color-bg-tertiary)]">
+              <div className="h-full bg-[var(--color-accent)] transition-all duration-500" style={{ width: `${myMission.percent}%` }} />
             </div>
-            <p className="text-2xl font-bold mt-1">{formatCurrency(kpi.totalOutstanding, 'AED')}</p>
-            <p className="text-[11px] opacity-70">total portfolio</p>
-          </div>
-        </div>
-      </div>
-
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-        {[
-          { label: 'Active Cases', value: kpi.activeCases, color: 'text-text-primary' },
-          { label: 'Live PTPs', value: kpi.ptpsLive, color: 'text-cyan-600' },
-          { label: 'Overdue PTPs', value: kpi.overduePtps, color: 'text-red-600' },
-          { label: 'Non Contact', value: kpi.nonContact, color: 'text-amber-600' },
-          { label: 'Cyber Flags', value: kpi.cyberCases, color: 'text-red-600' },
-          { label: 'Today Payments', value: todayPayments.length, color: 'text-emerald-600' },
-          { label: 'Banks', value: bankDist.length, color: 'text-text-primary' },
-          { label: 'Cities', value: cityDist.length, color: 'text-text-primary' },
-        ].map(k => (
-          <div key={k.label} className="panel p-3">
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-lg font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Today's Mission */}
-        <div className="panel p-5 bg-gradient-to-br from-emerald-500 to-blue-500 text-white">
-          <p className="text-[10px] uppercase tracking-widest opacity-70">Today's Mission</p>
-          <p className="text-3xl font-bold mt-1">{Math.round(myMission.percent)}%</p>
-          <div className="h-2 rounded-full bg-white/20 mt-2 overflow-hidden">
-            <div className="h-full bg-white transition-all duration-500" style={{ width: `${myMission.percent}%` }} />
-          </div>
-          <p className="text-[11px] opacity-90 mt-2">{formatCurrency(myMission.recovery, 'AED')} of {formatCurrency(myMission.target, 'AED')}</p>
-          <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-white/20">
-            <div><p className="text-[10px] opacity-70">Calls</p><p className="text-lg font-bold">{myMission.calls}</p></div>
-            <div><p className="text-[10px] opacity-70">PTPs</p><p className="text-lg font-bold">{myMission.ptp}</p></div>
-            <div><p className="text-[10px] opacity-70">Actions</p><p className="text-lg font-bold">{myMission.total}</p></div>
-          </div>
-        </div>
-
-        {/* Officer Race */}
-        <div className="panel overflow-hidden lg:col-span-2">
-          <div className="p-3 border-b border-[var(--color-border)] flex items-center justify-between">
-            <h3 className="text-sm font-bold">🏆 Officer Race — Today</h3>
-            <p className="text-[10px] text-text-tertiary">Live</p>
-          </div>
-          <div className="p-3 space-y-2 max-h-[280px] overflow-y-auto">
-            {officerRace.length === 0 ? (
-              <p className="text-center text-xs text-text-tertiary py-4">No officers yet.</p>
-            ) : officerRace.map((o, i) => (
-              <div key={o.officer.id} className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-[var(--color-bg-tertiary)] flex items-center justify-center text-[11px] font-bold">{i + 1}</span>
-                    <p className="font-semibold">{o.officer.name}</p>
-                    {i === 0 && <span>🥇</span>}
-                    {i === 1 && <span>🥈</span>}
-                    {i === 2 && <span>🥉</span>}
-                  </div>
-                  <div className="flex items-center gap-3 text-[10px] text-text-tertiary">
-                    <span>{o.actions} actions</span>
-                    <span>{o.ptp} PTPs</span>
-                    <span className="font-bold text-text-primary">{formatCurrency(o.recovery, 'AED')}</span>
-                  </div>
+            <p className="mt-2 text-[12px] text-text-secondary">
+              <span className="font-mono text-text-primary">{formatCurrency(myMission.recovery, 'AED')}</span>{myMission.target > 0 && <> of <span className="font-mono text-text-primary">{formatCurrency(myMission.target, 'AED')}</span></>} recovered today
+            </p>
+            <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--color-border)] pt-3">
+              {[
+                { label: 'Calls', value: myMission.calls },
+                { label: 'PTPs', value: myMission.ptp },
+                { label: 'Actions', value: myMission.total },
+              ].map(item => (
+                <div key={item.label}>
+                  <p className="text-[12px] text-text-tertiary">{item.label}</p>
+                  <p className="font-mono text-[17px] font-medium text-text-primary">{item.value}</p>
                 </div>
-                <div className="h-1.5 rounded-full bg-[var(--color-bg-tertiary)] overflow-hidden">
-                  <div className={`h-full transition-all duration-500 ${o.percent >= 100 ? 'bg-emerald-500' : o.percent >= 50 ? 'bg-blue-500' : 'bg-amber-500'}`} style={{ width: `${o.percent}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Live alerts */}
-        <div className="panel overflow-hidden">
-          <div className="p-3 border-b border-[var(--color-border)] flex items-center justify-between">
-            <h3 className="text-sm font-bold">📡 Live Alerts</h3>
-            <span className={`w-2 h-2 rounded-full bg-emerald-500 ${pulse % 2 === 0 ? 'opacity-100' : 'opacity-30'} transition-opacity`} />
-          </div>
-          <div className="p-3 space-y-2 max-h-[280px] overflow-y-auto">
-            {alerts.length === 0 ? (
-              <p className="text-center text-xs text-text-tertiary py-4">No alerts. ✓ All clear.</p>
-            ) : alerts.map((a, i) => (
-              <button
-                key={i}
-                onClick={() => a.caseId && onSelectCase(a.caseId)}
-                disabled={!a.caseId}
-                className="w-full text-left flex items-start gap-2 p-2 rounded hover:bg-[var(--color-bg-muted)] disabled:hover:bg-transparent"
-              >
-                <span className="text-lg">{a.emoji}</span>
-                <p className={`text-xs ${a.color}`}>{a.text}</p>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Bank distribution bars */}
-        <div className="panel overflow-hidden">
-          <div className="p-3 border-b border-[var(--color-border)]">
-            <h3 className="text-sm font-bold">🏦 Top Banks</h3>
-          </div>
-          <div className="p-3 space-y-2.5 max-h-[280px] overflow-y-auto">
-            {bankDist.map(b => {
-              const pct = (b.balance / kpi.totalOutstanding) * 100;
-              return (
-                <div key={b.bank}>
-                  <div className="flex items-center justify-between text-[11px] mb-0.5">
-                    <span className="font-semibold truncate flex-1">{b.bank}</span>
-                    <span className="text-text-tertiary ml-2">{b.count}</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-[var(--color-bg-tertiary)] overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-[var(--color-primary)] to-purple-500" style={{ width: `${pct}%` }} />
-                  </div>
-                  <p className="text-[10px] text-text-tertiary mt-0.5">{formatCurrency(b.balance, 'AED')} ({pct.toFixed(1)}%)</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* PK city heat map */}
-        <div className="panel overflow-hidden">
-          <div className="p-3 border-b border-[var(--color-border)]">
-            <h3 className="text-sm font-bold">🇵🇰 Pakistan Distribution</h3>
-          </div>
-          <div className="p-3 space-y-1.5 max-h-[280px] overflow-y-auto">
-            {cityDist.length === 0 ? (
-              <p className="text-center text-xs text-text-tertiary py-4">No city data yet.</p>
-            ) : cityDist.map(c => {
-              const max = cityDist[0].count;
-              const heat = c.count / max;
-              return (
-                <div key={c.city} className="flex items-center gap-2">
-                  <p className="text-xs font-semibold w-20 flex-shrink-0">{c.city}</p>
-                  <div className="flex-1 h-5 rounded bg-[var(--color-bg-tertiary)] relative overflow-hidden">
-                    <div
-                      className="h-full"
-                      style={{ width: `${heat * 100}%`, background: `rgba(239, 68, 68, ${0.3 + heat * 0.5})` }}
-                    />
-                    <p className="absolute inset-0 flex items-center justify-end pr-2 text-[10px] font-bold">{c.count}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Recent payments stream */}
-      <div className="panel">
-        <div className="p-3 border-b border-[var(--color-border)] flex items-center justify-between">
-          <h3 className="text-sm font-bold">💰 Today's Payment Stream</h3>
-          <p className="text-[10px] text-text-tertiary">Latest first</p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-[var(--color-bg-tertiary)]">
-                <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Time</th>
-                <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Debtor</th>
-                <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Amount</th>
-                <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {todayPayments.length === 0 ? (
-                <tr><td colSpan={4} className="py-6 text-center text-xs text-text-tertiary">No payments today yet — let's go 💪</td></tr>
-              ) : todayPayments.slice(0, 20).map((p, i) => (
-                <tr key={i} className="border-t border-[var(--color-border)] hover:bg-[var(--color-bg-muted)]">
-                  <td className="py-2 px-3 text-xs text-text-secondary">{new Date(p.time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</td>
-                  <td className="py-2 px-3 text-xs font-semibold">{p.debtor}</td>
-                  <td className="py-2 px-3 text-xs font-bold text-emerald-600">+{formatCurrency(p.amount, p.currency)}</td>
-                  <td className="py-2 px-3"><button onClick={() => onSelectCase(p.caseId)} className="text-[11px] text-[var(--color-primary)] hover:underline">Open</button></td>
-                </tr>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </div>
+
+          {/* Officer leaderboard */}
+          <div className={`${PANEL_CLASS} lg:col-span-2`}>
+            <div className={PANEL_HEAD_CLASS}>
+              <h3 className={PANEL_TITLE_CLASS}>Officer recovery today</h3>
+              <p className="text-[12px] text-text-tertiary">Ranked by amount recovered</p>
+            </div>
+            <div className="max-h-[280px] space-y-3 overflow-y-auto p-4">
+              {officerRace.length === 0 ? (
+                <p className="py-4 text-center text-xs text-text-tertiary">No officers yet.</p>
+              ) : officerRace.map((o, i) => (
+                <div key={o.officer.id} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="w-5 font-mono text-[11px] text-text-tertiary">{i + 1}</span>
+                      <p className="font-medium text-text-primary">{o.officer.name}</p>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] text-text-tertiary">
+                      <span><span className="font-mono">{o.actions}</span> actions</span>
+                      <span><span className="font-mono">{o.ptp}</span> PTPs</span>
+                      <span className="font-mono font-medium text-text-primary">{formatCurrency(o.recovery, 'AED')}</span>
+                    </div>
+                  </div>
+                  <div className="h-1 overflow-hidden rounded-full bg-[var(--color-bg-tertiary)]">
+                    <div className={`h-full transition-all duration-500 ${o.percent >= 100 ? 'bg-[var(--color-success)]' : 'bg-[var(--color-primary)]'}`} style={{ width: `${o.percent}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          {/* Live alerts */}
+          <div className={PANEL_CLASS}>
+            <div className={PANEL_HEAD_CLASS}>
+              <h3 className={PANEL_TITLE_CLASS}>Live alerts</h3>
+              <span className={liveDotClass} aria-hidden="true" />
+            </div>
+            <div className="max-h-[280px] divide-y divide-[var(--color-border)] overflow-y-auto">
+              {alerts.length === 0 ? (
+                <p className="py-6 text-center text-xs text-text-tertiary">No alerts.</p>
+              ) : alerts.map((a, i) => (
+                <button
+                  key={i}
+                  onClick={() => a.caseId && onSelectCase(a.caseId)}
+                  disabled={!a.caseId}
+                  className="block w-full px-4 py-2.5 text-left hover:bg-[var(--color-bg-tertiary)] disabled:hover:bg-transparent"
+                >
+                  <p className={`text-xs ${ALERT_TONE_CLASS[a.tone]}`}>{a.text}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Bank distribution bars */}
+          <div className={PANEL_CLASS}>
+            <div className={PANEL_HEAD_CLASS}>
+              <h3 className={PANEL_TITLE_CLASS}>Top banks by outstanding</h3>
+            </div>
+            <div className="max-h-[280px] space-y-3 overflow-y-auto p-4">
+              {bankDist.length === 0 && <p className="py-4 text-center text-[12px] text-text-tertiary">No bank data yet.</p>}
+              {bankDist.map(b => {
+                const pct = (b.balance / kpi.totalOutstanding) * 100;
+                return (
+                  <div key={b.bank}>
+                    <div className="mb-1 flex items-center justify-between text-[12px]">
+                      <span className="flex-1 truncate font-medium text-text-primary">{b.bank}</span>
+                      <span className="ml-2 font-mono text-text-tertiary">{b.count}</span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--color-bg-tertiary)]">
+                      <div className="h-full bg-[var(--color-primary)]" style={{ width: `${pct}%` }} />
+                    </div>
+                    <p className="mt-1 font-mono text-[11px] text-text-tertiary">{formatCurrency(b.balance, 'AED')} ({pct.toFixed(1)}%)</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Pakistan city distribution */}
+          <div className={PANEL_CLASS}>
+            <div className={PANEL_HEAD_CLASS}>
+              <h3 className={PANEL_TITLE_CLASS}>Cases by city, Pakistan</h3>
+            </div>
+            <div className="max-h-[280px] space-y-1.5 overflow-y-auto p-4">
+              {cityDist.length === 0 ? (
+                <p className="py-4 text-center text-xs text-text-tertiary">No city data yet.</p>
+              ) : cityDist.map(c => {
+                const max = cityDist[0].count;
+                const heat = c.count / max;
+                return (
+                  <div key={c.city} className="flex items-center gap-2">
+                    <p className="w-20 flex-shrink-0 text-xs text-text-primary">{c.city}</p>
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--color-bg-tertiary)]">
+                      <div className="h-full bg-[var(--color-primary)]" style={{ width: `${heat * 100}%` }} />
+                    </div>
+                    <p className="w-10 text-right font-mono text-[12px] text-text-primary">{c.count}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Today's payments */}
+        <div className={PANEL_CLASS}>
+          <div className={PANEL_HEAD_CLASS}>
+            <h3 className={PANEL_TITLE_CLASS}>Payments today</h3>
+            <p className="text-[12px] text-text-tertiary">Latest first</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr>
+                  <th scope="col" className={TH_CLASS}>Time</th>
+                  <th scope="col" className={TH_CLASS}>Debtor</th>
+                  <th scope="col" className={TH_CLASS}>Amount</th>
+                  <th scope="col" className={TH_CLASS}><span className="sr-only">Open case</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {todayPayments.length === 0 ? (
+                  <tr><td colSpan={4} className="py-6 text-center text-xs text-text-tertiary">No payments recorded today.</td></tr>
+                ) : todayPayments.slice(0, 20).map((p, i) => (
+                  <tr key={i} className="border-t border-[var(--color-border)] hover:bg-[var(--color-bg-tertiary)]">
+                    <td className="px-4 py-2 font-mono text-xs text-text-secondary">{new Date(p.time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</td>
+                    <td className="px-4 py-2 text-xs font-medium text-text-primary">{p.debtor}</td>
+                    <td className="px-4 py-2 font-mono text-xs text-text-primary">{formatCurrency(p.amount, p.currency)}</td>
+                    <td className="px-4 py-2"><button onClick={() => onSelectCase(p.caseId)} className="text-[12px] text-text-accent hover:underline">Open</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>

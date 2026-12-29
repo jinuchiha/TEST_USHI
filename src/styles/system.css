@@ -1,0 +1,122 @@
+/* ============================================================
+   System layer. Loaded after legacy.css, so these rules replace the old
+   "premium" ornament (lift on hover, shine, glow, gradient text) with a
+   calm ledger look. Class names are unchanged: every screen keeps working.
+   ============================================================ */
+
+html { font-size: 15px; }
+
+body {
+  font-family: var(--font-ui);
+  font-feature-settings: 'ss01', 'cv11';
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.006em;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+}
+h1, h2, h3, h4, h5 {
+  font-feature-settings: 'ss01';
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+p { text-wrap: pretty; }
+
+/* Transition only what changes on interaction; never `all`, never transforms on containers. */
+body, .panel, input, textarea, select, button, a, .card {
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+* { scroll-behavior: auto; }
+
+/* Figures: money, counts, ids */
+.num, .font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* ---------- Surfaces ---------- */
+.panel {
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  will-change: auto;
+}
+.panel:hover {
+  box-shadow: none;
+  border-color: var(--color-border);
+}
+.panel-elevated {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+.card-premium { border-radius: var(--radius-md); }
+.card-premium::before { content: none; }
+.kpi-shine::after { content: none; }
+.hover-lift:hover { transform: none; box-shadow: none; }
+.hover-glow:hover, .hover-glow-accent:hover { box-shadow: none; }
+
+/* Gradient text is decoration: draw it as ink. */
+.gradient-text, .gradient-text-accent {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}
+.gradient-text { color: var(--color-text-accent); }
+.gradient-text-accent { color: var(--color-accent); }
+
+/* ---------- Buttons: flat, pressed feedback instead of lift ---------- */
+.btn-primary, .btn-accent, .btn-secondary {
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  letter-spacing: 0;
+}
+.btn-primary::before { content: none; }
+.btn-primary:hover, .btn-accent:hover, .btn-secondary:hover {
+  transform: none;
+  box-shadow: none;
+}
+.btn-primary:active, .btn-accent:active, .btn-secondary:active, .btn-ghost:active {
+  transform: translateY(1px);
+}
+.btn-accent { background: var(--color-accent); }
+.btn-accent:hover { background: var(--color-accent-dark); }
+.dark .btn-accent { color: #14100B; }
+.dark .btn-accent:hover { background: var(--color-accent-light); }
+.btn-ghost { border-radius: var(--radius-sm); }
+
+/* ---------- Fields ---------- */
+input, textarea, select { border-radius: var(--radius-sm); }
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+  box-shadow: none;
+  border-color: var(--color-accent);
+}
+.dark input:focus-visible, .dark textarea:focus-visible, .dark select:focus-visible {
+  box-shadow: none;
+}
+
+/* ---------- Pills: square-ish tags, state colours from tokens ---------- */
+.pill-danger, .pill-warning, .pill-success, .pill-info, .pill-primary, .pill-secondary {
+  border-radius: var(--radius-xs);
+  border-color: transparent;
+  font-weight: 500;
+}
+.pill-primary {
+  background: var(--color-primary-glow);
+  color: var(--color-text-accent);
+}
+
+/* ---------- Scrollbar ---------- */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { border-radius: 0; border: 3px solid transparent; }
+
+/* ---------- Motion: one short entrance, no float/glow loops ---------- */
+.animate-fade-in-up, .animate-fade-in, .animate-slide-in, .animate-page-enter, .animate-number-pop {
+  animation-duration: 180ms;
+  animation-timing-function: var(--ease-out);
+}
+.stagger-children > * { animation-duration: 180ms; animation-delay: 0s !important; }
+.animate-float, .animate-pulse-glow, .animate-border-glow { animation: none; }

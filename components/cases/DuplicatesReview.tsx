@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
 import { formatCurrency, formatDate } from '../../utils';
 import { casesApi } from '../../src/api/cases.api';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 interface Props {
   currentUser: User;
@@ -15,6 +16,7 @@ const DuplicatesReview: React.FC<Props> = ({ currentUser, allCases, users, onSel
   const [flagged, setFlagged] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState<string | null>(null);
+  const { showToast, confirm } = useFeedback();
 
   const isAdmin = currentUser.role === Role.ADMIN || currentUser.role === Role.MANAGER;
 
@@ -33,14 +35,14 @@ const DuplicatesReview: React.FC<Props> = ({ currentUser, allCases, users, onSel
   useEffect(() => { load(); }, [load]);
 
   const handleApprove = async (id: string) => {
-    if (!window.confirm('Delete this case as a confirmed duplicate? This cannot be undone.')) return;
+    if (!(await confirm({ title: 'Delete this duplicate case?', message: 'The case is removed as a confirmed duplicate. This cannot be undone.', confirmText: 'Delete', isDestructive: true }))) return;
     setActionId(id);
     try {
       await casesApi.delete(id, 'Confirmed duplicate — removed by admin');
       onCaseDeleted();
       await load();
     } catch (e: any) {
-      alert(e.message);
+      showToast(e.message || 'Could not delete the case.', 'error');
     } finally {
       setActionId(null);
     }
@@ -52,7 +54,7 @@ const DuplicatesReview: React.FC<Props> = ({ currentUser, allCases, users, onSel
       await casesApi.unflagDuplicate(id);
       await load();
     } catch (e: any) {
-      alert(e.message);
+      showToast(e.message || 'Could not clear the duplicate flag.', 'error');
     } finally {
       setActionId(null);
     }

@@ -99,7 +99,7 @@ const CEOAdvancedDashboard: React.FC<Props> = ({ allCases, coordinators, onSelec
   return (
     <div className="p-4 sm:p-6 space-y-6 animate-fade-in-up">
       <div className="flex items-center gap-2">
-        <h2 className="text-xl font-bold text-text-primary">CEO Command Center</h2>
+        <h2 className="text-xl font-bold text-text-primary">Headline figures</h2>
         <SummarySourceBadge isLoading={kpiPending} isEstimate={!server && !!summary.error} />
       </div>
 

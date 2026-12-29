@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { EnrichedCase, SubStatus, LogPaymentSubmitData } from '../../types';
 import { ICONS } from '../../constants';
 import { formatCurrency, fileToBase64 } from '../../utils';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 interface LogPaymentModalProps {
     isOpen: boolean;
@@ -19,6 +20,7 @@ const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClose, onSu
     const [notes, setNotes] = useState(initialNotes || '');
     const [receiptFile, setReceiptFile] = useState<File | null>(null);
     const [settlementFile, setSettlementFile] = useState<File | null>(null);
+    const { showToast } = useFeedback();
 
     useEffect(() => {
         if (paymentType === 'Full Payment') {
@@ -35,11 +37,11 @@ const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClose, onSu
         e.preventDefault();
         const paidAmount = parseFloat(amountPaid);
         if (isNaN(paidAmount) || paidAmount <= 0) {
-            alert('Please enter a valid payment amount.');
+            showToast('Enter a valid payment amount.', 'error');
             return;
         }
         if (confirmationMethod === 'Slip' && !receiptFile) {
-            alert('Please attach the payment slip.');
+            showToast('Attach the payment slip.', 'error');
             return;
         }
 

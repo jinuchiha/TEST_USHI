@@ -1,6 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
 import { formatCurrency } from '../../utils';
+import { PageHeader } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -771,387 +773,294 @@ United Arab Emirates
 
     // ── Render ─────────────────────────────────────────────────────────────────
 
+    const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+    const PANEL_TITLE_CLASS = 'text-sm font-semibold text-text-primary';
+    const FIELD_LABEL_CLASS = 'text-[12px] text-text-tertiary';
+    const READONLY_CLASS = 'mt-1 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-3 py-2 text-xs text-text-primary';
+    const TH_CLASS = 'px-4 py-2.5 text-left text-xs font-medium text-text-secondary bg-[var(--color-bg-tertiary)]';
+    const STATUS_PILL: Record<LiabilityEmailRecord['status'], string> = {
+        'Sent': 'pill-secondary',
+        'Pending Response': 'pill-warning',
+        'Received': 'pill-success',
+    };
+    const STATUS_LABEL: Record<LiabilityEmailRecord['status'], string> = {
+        'Sent': 'Sent',
+        'Pending Response': 'Pending response',
+        'Received': 'Received',
+    };
+
     return (
-        <div className="p-4 md:p-6 space-y-5">
-
-            {/* ── Page Header ─────────────────────────────────────────── */}
-            <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: 'linear-gradient(135deg, var(--gradient-start), var(--gradient-end))' }}>
-                        <MailIcon className="w-5 h-5 text-white" />
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold" style={{ color: 'var(--color-text-accent)' }}>Liability Letters</h1>
-                        <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>Generate & track bank liability letters to debtors</p>
-                    </div>
+        <div className="flex min-h-full flex-col">
+            <PageHeader
+                eyebrow="Gulf operations"
+                title="Liability letters"
+                meta="Draft bank liability letters and track which ones were sent and answered."
+            >
+                <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-2 md:grid-cols-4`}>
+                    <KpiCell label="Total sent" value={stats.totalSent} sub="All time" />
+                    <KpiCell label="Pending response" value={stats.pendingResponse} sub="Awaiting banks" />
+                    <KpiCell label="Received this month" value={stats.receivedThisMonth} sub="Liability statements" />
+                    <KpiCell label="Response rate" value={`${stats.responseRate}%`} sub="Overall" />
                 </div>
-            </div>
+            </PageHeader>
 
-            {/* ── Stats Strip ─────────────────────────────────────────── */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div className="panel p-4 rounded-lg border-l-4" style={{ borderLeftColor: 'var(--color-primary)' }}>
-                    <p className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Total Sent</p>
-                    <p className="text-2xl font-bold mt-1" style={{ color: 'var(--color-text-accent)' }}>{stats.totalSent}</p>
-                    <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>All time</p>
-                </div>
-                <div className="panel p-4 rounded-lg border-l-4" style={{ borderLeftColor: 'var(--color-accent)' }}>
-                    <p className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Pending Response</p>
-                    <p className="text-2xl font-bold mt-1" style={{ color: 'var(--color-accent)' }}>{stats.pendingResponse}</p>
-                    <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>Awaiting banks</p>
-                </div>
-                <div className="panel p-4 rounded-lg border-l-4" style={{ borderLeftColor: 'var(--color-success)' }}>
-                    <p className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Received This Month</p>
-                    <p className="text-2xl font-bold mt-1" style={{ color: 'var(--color-success)' }}>{stats.receivedThisMonth}</p>
-                    <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>Liability statements</p>
-                </div>
-                <div className="panel p-4 rounded-lg border-l-4" style={{ borderLeftColor: 'var(--color-primary)' }}>
-                    <p className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Response Rate</p>
-                    <p className="text-2xl font-bold mt-1" style={{ color: 'var(--color-primary)' }}>{stats.responseRate}%</p>
-                    <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>Overall</p>
-                </div>
-            </div>
+            <div className="flex-1 space-y-5 pt-5">
+                {/* Compose */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
 
-            {/* ── Compose Section ─────────────────────────────────────── */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    {/* Left: case selector and bank picker */}
+                    <div className="space-y-4">
 
-                {/* Left: Case Selector + Bank Picker */}
-                <div className="space-y-4">
-
-                    {/* Case Selector */}
-                    <div className="panel p-4 rounded-lg">
-                        <h3 className="text-sm font-bold mb-3" style={{ color: 'var(--color-text-accent)' }}>Select Case</h3>
-                        <div className="relative">
+                        <div className={`${PANEL_CLASS} p-4`}>
+                            <h3 className={`${PANEL_TITLE_CLASS} mb-3`}>Select case</h3>
                             <div className="relative">
-                                <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5" style={{ color: 'var(--color-text-tertiary)' }} />
-                                <input
-                                    type="text"
-                                    value={caseSearch}
-                                    onChange={e => { setCaseSearch(e.target.value); setCaseDropdownOpen(true); }}
-                                    onFocus={() => setCaseDropdownOpen(true)}
-                                    placeholder="Search by name, account, bank..."
-                                    className="w-full pl-9 pr-3 py-2.5 text-xs rounded-lg"
-                                    style={{ background: 'var(--color-bg-input)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}
-                                />
-                            </div>
-                            {caseDropdownOpen && (
-                                <div
-                                    className="absolute z-20 w-full mt-1 rounded-lg overflow-hidden max-h-56 overflow-y-auto"
-                                    style={{ background: 'var(--glass-bg)', border: '1px solid var(--glass-border)', boxShadow: 'var(--shadow-lg)' }}
-                                >
-                                    {filteredCaseOptions.length > 0 ? filteredCaseOptions.slice(0, 50).map(c => (
-                                        <button
-                                            key={c.id}
-                                            className="w-full text-left px-3 py-2.5 text-xs transition-colors"
-                                            style={{ color: 'var(--color-text-primary)' }}
-                                            onMouseEnter={e => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
-                                            onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-                                            onClick={() => {
-                                                setSelectedCaseId(c.id);
-                                                setCaseSearch(c.debtor.name);
-                                                setCaseDropdownOpen(false);
-                                                // Auto-select matching bank template
-                                                const bankMatch = BANK_TEMPLATES.findIndex(t => c.loan.bank?.toLowerCase().includes(t.bankName.toLowerCase().split(' ')[0].toLowerCase()));
-                                                if (bankMatch >= 0) setSelectedBankIdx(bankMatch);
-                                                onSelectCase(c.id);
-                                            }}
-                                        >
-                                            <span className="font-semibold">{c.debtor.name}</span>
-                                            <span className="ml-2" style={{ color: 'var(--color-text-tertiary)' }}>
-                                                {c.loan.accountNumber} &middot; {c.loan.bank}
-                                            </span>
-                                        </button>
-                                    )) : (
-                                        <div className="px-3 py-4 text-xs text-center" style={{ color: 'var(--color-text-tertiary)' }}>
-                                            No cases found
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-
-                        {selectedCase && (
-                            <div className="mt-3 p-3 rounded-lg" style={{ background: 'var(--color-bg-muted)', border: '1px solid var(--color-border)' }}>
-                                <p className="text-xs font-bold" style={{ color: 'var(--color-text-primary)' }}>{selectedCase.debtor.name}</p>
-                                <div className="grid grid-cols-2 gap-x-4 gap-y-1 mt-2">
-                                    <div>
-                                        <p className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>Account</p>
-                                        <p className="text-[11px] font-mono font-semibold" style={{ color: 'var(--color-text-primary)' }}>{selectedCase.loan.accountNumber}</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>Bank</p>
-                                        <p className="text-[11px] font-semibold" style={{ color: 'var(--color-text-primary)' }}>{selectedCase.loan.bank}</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>O/S Balance</p>
-                                        <p className="text-[11px] font-bold" style={{ color: 'var(--color-danger)' }}>{formatCurrency(selectedCase.loan.currentBalance, selectedCase.loan.currency)}</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>Passport</p>
-                                        <p className="text-[11px] font-mono" style={{ color: 'var(--color-text-primary)' }}>{selectedCase.debtor.passport || 'N/A'}</p>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Bank Template Picker */}
-                    <div className="panel p-4 rounded-lg">
-                        <h3 className="text-sm font-bold mb-3" style={{ color: 'var(--color-text-accent)' }}>Bank Template</h3>
-                        <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-                            {BANK_TEMPLATES.map((t, idx) => (
-                                <button
-                                    key={t.bankName}
-                                    onClick={() => setSelectedBankIdx(idx)}
-                                    className="w-full text-left px-3 py-2.5 rounded-lg text-xs transition-all flex items-center justify-between"
-                                    style={{
-                                        background: selectedBankIdx === idx ? 'var(--color-primary-glow)' : 'transparent',
-                                        border: selectedBankIdx === idx ? '1px solid var(--color-primary)' : '1px solid transparent',
-                                        color: selectedBankIdx === idx ? 'var(--color-text-accent)' : 'var(--color-text-secondary)',
-                                        fontWeight: selectedBankIdx === idx ? 600 : 400,
-                                    }}
-                                >
-                                    <span>{t.bankName}</span>
-                                    <span className="text-[10px] font-mono" style={{ color: 'var(--color-text-tertiary)' }}>{t.emailFormat}</span>
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* Authority Letter */}
-                    {selectedCase && (
-                        <div className="panel p-4 rounded-lg">
-                            <div className="flex items-center justify-between mb-3">
-                                <h3 className="text-sm font-bold" style={{ color: 'var(--color-text-accent)' }}>Authority Letter</h3>
-                                <FileTextIcon className="w-4 h-4" style={{ color: 'var(--color-text-tertiary)' }} />
-                            </div>
-                            <div
-                                className="p-3 rounded-lg text-[11px] leading-relaxed font-mono whitespace-pre-wrap max-h-40 overflow-y-auto"
-                                style={{
-                                    background: 'var(--color-bg-muted)',
-                                    border: '1px solid var(--color-border)',
-                                    color: 'var(--color-text-secondary)',
-                                }}
-                            >
-                                {authorityLetter}
-                            </div>
-                            <button
-                                onClick={handleDownloadAuthority}
-                                className="mt-3 w-full flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-lg transition-all"
-                                style={{
-                                    background: 'var(--color-bg-tertiary)',
-                                    border: '1px solid var(--color-border)',
-                                    color: 'var(--color-text-primary)',
-                                }}
-                            >
-                                <DownloadIcon className="w-3.5 h-3.5" />
-                                Download Authority Letter
-                            </button>
-                        </div>
-                    )}
-                </div>
-
-                {/* Right: Email Preview Panel (2 cols wide) */}
-                <div className="lg:col-span-2">
-                    <div className="panel rounded-lg overflow-hidden">
-                        {/* Email Header Bar */}
-                        <div className="px-5 py-4 flex items-center justify-between" style={{ background: 'linear-gradient(135deg, var(--gradient-start), var(--gradient-end))' }}>
-                            <div className="flex items-center gap-2">
-                                <MailIcon className="w-4 h-4 text-white/70" />
-                                <span className="text-sm font-semibold text-white">Liability Letter Preview</span>
-                            </div>
-                            {selectedCase && (
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        onClick={handleCopyToClipboard}
-                                        className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg transition-all"
-                                        style={{
-                                            background: copied ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255,255,255,0.15)',
-                                            color: copied ? '#6EE7B7' : 'white',
-                                            border: copied ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(255,255,255,0.2)',
-                                        }}
-                                    >
-                                        {copied ? <CheckIcon className="w-3 h-3" /> : <CopyIcon className="w-3 h-3" />}
-                                        {copied ? 'Copied' : 'Copy to Clipboard'}
-                                    </button>
-                                    <button
-                                        onClick={handleMarkAsSent}
-                                        className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all"
-                                        style={{
-                                            background: justMarked ? 'var(--color-success)' : 'var(--color-accent)',
-                                            color: 'white',
-                                        }}
-                                    >
-                                        {justMarked ? <CheckIcon className="w-3 h-3" /> : <SendIcon className="w-3 h-3" />}
-                                        {justMarked ? 'Marked as Sent' : 'Mark as Sent'}
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-
-                        {selectedCase ? (
-                            <div className="p-5 space-y-4">
-                                {/* TO field */}
-                                <div>
-                                    <label className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>To</label>
-                                    <div
-                                        className="mt-1 px-3 py-2 rounded-lg text-xs font-mono"
-                                        style={{ background: 'var(--color-bg-muted)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}
-                                    >
-                                        {currentTemplate.emailFormat}
-                                    </div>
-                                </div>
-
-                                {/* Subject */}
-                                <div>
-                                    <label className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Subject</label>
-                                    <div
-                                        className="mt-1 px-3 py-2 rounded-lg text-xs font-semibold"
-                                        style={{ background: 'var(--color-bg-muted)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}
-                                    >
-                                        {emailSubject}
-                                    </div>
-                                </div>
-
-                                {/* Body */}
-                                <div>
-                                    <label className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Body</label>
-                                    <textarea
-                                        readOnly
-                                        value={emailBody}
-                                        rows={18}
-                                        className="mt-1 w-full px-4 py-3 rounded-lg text-xs leading-relaxed resize-none"
-                                        style={{
-                                            background: 'var(--color-bg-muted)',
-                                            border: '1px solid var(--color-border)',
-                                            color: 'var(--color-text-primary)',
-                                            fontFamily: 'inherit',
-                                        }}
+                                <div className="relative">
+                                    <SearchIcon className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-tertiary" />
+                                    <input
+                                        type="text"
+                                        value={caseSearch}
+                                        onChange={e => { setCaseSearch(e.target.value); setCaseDropdownOpen(true); }}
+                                        onFocus={() => setCaseDropdownOpen(true)}
+                                        placeholder="Search by name, account or bank"
+                                        className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] py-2 pl-9 pr-3 text-xs text-text-primary"
                                     />
                                 </div>
-
-                                {/* Attached Authority Letter Preview */}
-                                <div className="mt-1 p-3 rounded-lg" style={{ background: 'var(--color-bg-tertiary)', border: '1px solid var(--color-border)' }}>
-                                    <div className="flex items-center gap-2 mb-2">
-                                        <FileTextIcon className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
-                                        <span className="text-[11px] font-bold" style={{ color: 'var(--color-text-primary)' }}>Attached: Authority Letter</span>
-                                        <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full font-semibold" style={{ background: 'var(--color-primary-glow)', color: 'var(--color-accent)' }}>PDF</span>
+                                {caseDropdownOpen && (
+                                    <div className="absolute z-20 mt-1 max-h-56 w-full overflow-hidden overflow-y-auto rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] shadow-floating">
+                                        {filteredCaseOptions.length > 0 ? filteredCaseOptions.slice(0, 50).map(c => (
+                                            <button
+                                                key={c.id}
+                                                className="w-full px-3 py-2.5 text-left text-xs text-text-primary hover:bg-[var(--color-bg-tertiary)]"
+                                                onClick={() => {
+                                                    setSelectedCaseId(c.id);
+                                                    setCaseSearch(c.debtor.name);
+                                                    setCaseDropdownOpen(false);
+                                                    // Auto-select matching bank template
+                                                    const bankMatch = BANK_TEMPLATES.findIndex(t => c.loan.bank?.toLowerCase().includes(t.bankName.toLowerCase().split(' ')[0].toLowerCase()));
+                                                    if (bankMatch >= 0) setSelectedBankIdx(bankMatch);
+                                                    onSelectCase(c.id);
+                                                }}
+                                            >
+                                                <span className="font-medium">{c.debtor.name}</span>
+                                                <span className="ml-2 text-text-tertiary">
+                                                    {c.loan.accountNumber} &middot; {c.loan.bank}
+                                                </span>
+                                            </button>
+                                        )) : (
+                                            <div className="px-3 py-4 text-center text-xs text-text-tertiary">
+                                                No cases found
+                                            </div>
+                                        )}
                                     </div>
-                                    <pre className="text-[10px] leading-relaxed font-mono whitespace-pre-wrap max-h-32 overflow-y-auto" style={{ color: 'var(--color-text-secondary)' }}>
-                                        {authorityLetter}
-                                    </pre>
-                                </div>
+                                )}
                             </div>
-                        ) : (
-                            <div className="px-5 py-20 flex flex-col items-center justify-center text-center">
-                                <div
-                                    className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4"
-                                    style={{ background: 'var(--color-bg-muted)' }}
-                                >
-                                    <MailIcon className="w-7 h-7" style={{ color: 'var(--color-text-tertiary)' }} />
+
+                            {selectedCase && (
+                                <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-3">
+                                    <p className="text-xs font-medium text-text-primary">{selectedCase.debtor.name}</p>
+                                    <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5">
+                                        <div>
+                                            <p className={FIELD_LABEL_CLASS}>Account</p>
+                                            <p className="font-mono text-[12px] text-text-primary">{selectedCase.loan.accountNumber}</p>
+                                        </div>
+                                        <div>
+                                            <p className={FIELD_LABEL_CLASS}>Bank</p>
+                                            <p className="text-[12px] text-text-primary">{selectedCase.loan.bank}</p>
+                                        </div>
+                                        <div>
+                                            <p className={FIELD_LABEL_CLASS}>Outstanding balance</p>
+                                            <p className="font-mono text-[12px] font-medium text-text-primary">{formatCurrency(selectedCase.loan.currentBalance, selectedCase.loan.currency)}</p>
+                                        </div>
+                                        <div>
+                                            <p className={FIELD_LABEL_CLASS}>Passport</p>
+                                            <p className="font-mono text-[12px] text-text-primary">{selectedCase.debtor.passport || 'N/A'}</p>
+                                        </div>
+                                    </div>
                                 </div>
-                                <p className="text-sm font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
-                                    Select a case to preview the liability letter
-                                </p>
-                                <p className="text-xs mt-1" style={{ color: 'var(--color-text-tertiary)' }}>
-                                    Pick a case from the dropdown and choose a bank template to auto-generate the letter
-                                </p>
+                            )}
+                        </div>
+
+                        {/* Bank template picker */}
+                        <div className={`${PANEL_CLASS} p-4`}>
+                            <h3 className={`${PANEL_TITLE_CLASS} mb-3`}>Bank template</h3>
+                            <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
+                                {BANK_TEMPLATES.map((t, idx) => (
+                                    <button
+                                        key={t.bankName}
+                                        onClick={() => setSelectedBankIdx(idx)}
+                                        aria-pressed={selectedBankIdx === idx}
+                                        className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-left text-xs ${
+                                            selectedBankIdx === idx
+                                                ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-tertiary)] font-medium text-text-primary'
+                                                : 'border-transparent text-text-secondary hover:bg-[var(--color-bg-tertiary)]'
+                                        }`}
+                                    >
+                                        <span>{t.bankName}</span>
+                                        <span className="font-mono text-[11px] font-normal text-text-tertiary">{t.emailFormat}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* Authority letter */}
+                        {selectedCase && (
+                            <div className={`${PANEL_CLASS} p-4`}>
+                                <div className="mb-3 flex items-center justify-between">
+                                    <h3 className={PANEL_TITLE_CLASS}>Authority letter</h3>
+                                    <FileTextIcon className="h-4 w-4 text-text-tertiary" />
+                                </div>
+                                <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-3 font-mono text-[11px] leading-relaxed text-text-secondary">
+                                    {authorityLetter}
+                                </div>
+                                <button onClick={handleDownloadAuthority} className="btn-secondary mt-3 flex w-full items-center justify-center gap-2 py-2 text-xs">
+                                    <DownloadIcon className="h-3.5 w-3.5" />
+                                    Download authority letter
+                                </button>
                             </div>
                         )}
                     </div>
-                </div>
-            </div>
 
-            {/* ── Sent History ─────────────────────────────────────────── */}
-            <div className="panel rounded-lg overflow-hidden">
-                <div className="px-5 py-4 flex items-center justify-between" style={{ borderBottom: '1px solid var(--color-border)' }}>
-                    <div>
-                        <h3 className="text-sm font-bold" style={{ color: 'var(--color-text-accent)' }}>Sent History</h3>
-                        <p className="text-[10px] mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
-                            {visibleRecords.length} record{visibleRecords.length !== 1 ? 's' : ''}
-                        </p>
+                    {/* Right: letter preview (2 cols wide) */}
+                    <div className="lg:col-span-2">
+                        <div className={`${PANEL_CLASS} overflow-hidden`}>
+                            <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-3">
+                                <div className="flex items-center gap-2">
+                                    <MailIcon className="h-4 w-4 text-text-tertiary" />
+                                    <span className={PANEL_TITLE_CLASS}>Letter preview</span>
+                                </div>
+                                {selectedCase && (
+                                    <div className="flex items-center gap-2">
+                                        <button onClick={handleCopyToClipboard} className="btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-[12px]">
+                                            {copied ? <CheckIcon className="h-3 w-3 text-[var(--color-success)]" /> : <CopyIcon className="h-3 w-3" />}
+                                            {copied ? 'Copied' : 'Copy to clipboard'}
+                                        </button>
+                                        <button onClick={handleMarkAsSent} className="btn-primary flex items-center gap-1.5 px-3 py-1.5 text-[12px]">
+                                            {justMarked ? <CheckIcon className="h-3 w-3" /> : <SendIcon className="h-3 w-3" />}
+                                            {justMarked ? 'Marked as sent' : 'Mark as sent'}
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+
+                            {selectedCase ? (
+                                <div className="space-y-4 p-5">
+                                    <div>
+                                        <label className={FIELD_LABEL_CLASS}>To</label>
+                                        <div className={`${READONLY_CLASS} font-mono`}>{currentTemplate.emailFormat}</div>
+                                    </div>
+
+                                    <div>
+                                        <label className={FIELD_LABEL_CLASS}>Subject</label>
+                                        <div className={`${READONLY_CLASS} font-medium`}>{emailSubject}</div>
+                                    </div>
+
+                                    <div>
+                                        <label className={FIELD_LABEL_CLASS}>Body</label>
+                                        <textarea
+                                            readOnly
+                                            value={emailBody}
+                                            rows={18}
+                                            className="mt-1 w-full resize-none rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-4 py-3 text-xs leading-relaxed text-text-primary"
+                                            style={{ fontFamily: 'inherit' }}
+                                        />
+                                    </div>
+
+                                    {/* Attached authority letter preview */}
+                                    <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-3">
+                                        <div className="mb-2 flex items-center gap-2">
+                                            <FileTextIcon className="h-3.5 w-3.5 text-text-tertiary" />
+                                            <span className="text-[12px] font-medium text-text-primary">Attached: authority letter</span>
+                                            <span className="pill-secondary ml-auto px-2 py-0.5 text-[11px]">Text file</span>
+                                        </div>
+                                        <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-text-secondary">
+                                            {authorityLetter}
+                                        </pre>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="px-5 py-20 text-center">
+                                    <MailIcon className="mx-auto mb-3 h-7 w-7 text-text-tertiary" />
+                                    <p className="text-sm font-medium text-text-primary">Select a case to preview the liability letter</p>
+                                    <p className="mt-1 text-xs text-text-tertiary">Pick a case, then choose a bank template to generate the letter.</p>
+                                </div>
+                            )}
+                        </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                </div>
+
+                {/* Sent history */}
+                <div className={`${PANEL_CLASS} overflow-hidden`}>
+                    <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-3">
+                        <div>
+                            <h3 className={PANEL_TITLE_CLASS}>Sent history</h3>
+                            <p className="mt-0.5 text-[12px] text-text-tertiary">
+                                <span className="font-mono">{visibleRecords.length}</span> record{visibleRecords.length !== 1 ? 's' : ''}
+                            </p>
+                        </div>
                         <select
                             value={bankFilter}
                             onChange={e => setBankFilter(e.target.value)}
-                            className="text-xs px-3 py-1.5 rounded-lg"
-                            style={{
-                                background: 'var(--color-bg-input)',
-                                border: '1px solid var(--color-border)',
-                                color: 'var(--color-text-primary)',
-                            }}
+                            aria-label="Filter by bank"
+                            className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-3 py-1.5 text-xs text-text-primary"
                         >
-                            <option value="all">All Banks</option>
+                            <option value="all">All banks</option>
                             {uniqueBanks.map(b => (
                                 <option key={b} value={b}>{b}</option>
                             ))}
                         </select>
                     </div>
-                </div>
 
-                <div className="overflow-auto">
-                    <table className="w-full">
-                        <thead>
-                            <tr style={{ background: 'var(--color-bg-tertiary)' }}>
-                                <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Date</th>
-                                <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Debtor</th>
-                                <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Account</th>
-                                <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Bank</th>
-                                {currentUser.role !== Role.OFFICER && (
-                                    <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Officer</th>
-                                )}
-                                <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>Status</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {visibleRecords.length > 0 ? visibleRecords.map(rec => {
-                                const statusStyles: Record<string, React.CSSProperties> = {
-                                    'Sent': { background: 'var(--color-primary-glow)', color: 'var(--color-primary)' },
-                                    'Pending Response': { background: 'var(--color-primary-glow)', color: 'var(--color-accent)' },
-                                    'Received': { background: 'var(--color-primary-glow)', color: 'var(--color-success)' },
-                                };
-                                return (
+                    <div className="overflow-auto">
+                        <table className="w-full">
+                            <thead>
+                                <tr>
+                                    <th scope="col" className={TH_CLASS}>Date</th>
+                                    <th scope="col" className={TH_CLASS}>Debtor</th>
+                                    <th scope="col" className={TH_CLASS}>Account</th>
+                                    <th scope="col" className={TH_CLASS}>Bank</th>
+                                    {currentUser.role !== Role.OFFICER && (
+                                        <th scope="col" className={TH_CLASS}>Officer</th>
+                                    )}
+                                    <th scope="col" className={TH_CLASS}>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[var(--color-border)]">
+                                {visibleRecords.length > 0 ? visibleRecords.map(rec => (
                                     <tr
                                         key={rec.id}
-                                        className="transition-colors cursor-pointer"
-                                        style={{ borderBottom: '1px solid var(--color-border)' }}
-                                        onMouseEnter={e => (e.currentTarget.style.background = 'var(--color-bg-muted)')}
-                                        onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+                                        className="cursor-pointer hover:bg-[var(--color-bg-tertiary)]"
                                         onClick={() => onSelectCase(rec.caseId)}
                                     >
-                                        <td className="px-4 py-3 text-xs" style={{ color: 'var(--color-text-secondary)' }}>{formatRecordDate(rec.sentAt)}</td>
-                                        <td className="px-4 py-3">
-                                            <p className="text-xs font-semibold" style={{ color: 'var(--color-text-primary)' }}>{rec.debtorName}</p>
-                                        </td>
-                                        <td className="px-4 py-3 text-xs font-mono" style={{ color: 'var(--color-text-primary)' }}>{rec.accountNumber}</td>
-                                        <td className="px-4 py-3 text-xs" style={{ color: 'var(--color-text-secondary)' }}>{rec.bankName}</td>
+                                        <td className="px-4 py-3 text-xs text-text-secondary">{formatRecordDate(rec.sentAt)}</td>
+                                        <td className="px-4 py-3 text-xs font-medium text-text-primary">{rec.debtorName}</td>
+                                        <td className="px-4 py-3 font-mono text-xs text-text-primary">{rec.accountNumber}</td>
+                                        <td className="px-4 py-3 text-xs text-text-secondary">{rec.bankName}</td>
                                         {currentUser.role !== Role.OFFICER && (
-                                            <td className="px-4 py-3 text-xs" style={{ color: 'var(--color-text-secondary)' }}>{rec.officerName}</td>
+                                            <td className="px-4 py-3 text-xs text-text-secondary">{rec.officerName}</td>
                                         )}
                                         <td className="px-4 py-3">
                                             <button
                                                 onClick={e => { e.stopPropagation(); handleStatusToggle(rec.id); }}
-                                                className="text-[10px] font-bold px-2.5 py-1 rounded-full transition-colors"
-                                                style={statusStyles[rec.status] || { background: 'var(--color-bg-muted)', color: 'var(--color-text-tertiary)' }}
+                                                className={`px-2 py-0.5 text-[11px] ${STATUS_PILL[rec.status] || 'pill-secondary'}`}
                                                 title="Click to cycle status"
                                             >
-                                                {rec.status.toUpperCase()}
+                                                {STATUS_LABEL[rec.status] || rec.status}
                                             </button>
                                         </td>
                                     </tr>
-                                );
-                            }) : (
-                                <tr>
-                                    <td colSpan={currentUser.role !== Role.OFFICER ? 6 : 5} className="px-4 py-12 text-center">
-                                        <p className="text-sm" style={{ color: 'var(--color-text-tertiary)' }}>No liability letters sent yet</p>
-                                        <p className="text-xs mt-1" style={{ color: 'var(--color-text-tertiary)' }}>
-                                            Select a case and bank above, then click "Mark as Sent" to track your letters
-                                        </p>
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
+                                )) : (
+                                    <tr>
+                                        <td colSpan={currentUser.role !== Role.OFFICER ? 6 : 5} className="px-4 py-12 text-center">
+                                            <p className="text-sm text-text-secondary">No liability letters sent yet</p>
+                                            <p className="mt-1 text-xs text-text-tertiary">
+                                                Select a case and bank above, then use "Mark as sent" to track your letters.
+                                            </p>
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>

@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useAuth } from '../../src/contexts/AuthContext';
 import { apiClient } from '../../src/api/client';
 import { User, Role } from '../../types';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Session {
@@ -65,7 +67,7 @@ const calcTotalHours = (sessions: Session[], now = new Date()) =>
 // Detect local IP via WebRTC
 const getNetworkInfo = (): Promise<{ ip: string; network: string }> =>
     new Promise(resolve => {
-        const fallback = () => resolve({ ip: '192.168.1.100', network: 'Office WiFi' });
+        const fallback = () => resolve({ ip: 'unknown', network: 'Not detected' });
         try {
             const pc = new RTCPeerConnection({ iceServers: [] });
             pc.createDataChannel('');
@@ -89,11 +91,22 @@ const getNetworkInfo = (): Promise<{ ip: string; network: string }> =>
     });
 
 const statusColor = (s: string) =>
-    s === 'present' ? 'bg-emerald-100 text-emerald-700' :
-    s === 'late'    ? 'bg-amber-100 text-amber-700' :
-    s === 'leave'   ? 'bg-blue-100 text-blue-700' :
-    s === 'half-day'? 'bg-purple-100 text-purple-700' :
-                      'bg-red-100 text-red-700';
+    s === 'present' ? 'pill-success' :
+    s === 'late'    ? 'pill-warning' :
+    s === 'leave'   ? 'pill-info' :
+    s === 'half-day'? 'pill-secondary' :
+                      'pill-danger';
+
+const statusLabel = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace('-', ' ');
+
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const TH_CLASS = 'px-3 py-2.5 text-left text-xs font-medium text-text-secondary bg-[var(--color-bg-tertiary)]';
+const FIELD_LABEL_CLASS = 'mb-1 block text-xs font-medium text-text-secondary';
+const FIELD_CLASS = 'w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-2 py-1.5 text-xs text-text-primary';
+const MODAL_CLASS = 'w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-floating';
+const MODAL_HEAD_CLASS = 'flex items-center justify-between border-b border-[var(--color-border)] px-5 py-3';
+const MODAL_CLOSE_CLASS = 'text-lg leading-none text-text-tertiary hover:text-text-primary';
+const ROW_BUTTON_CLASS = 'whitespace-nowrap rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-text-secondary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary';
 
 const fmtTime = (iso: string) =>
     new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
@@ -161,7 +174,7 @@ const AttendancePortal: React.FC<Props> = ({ currentUser, allUsers = [] }) => {
                     saveRecords(updated);
                     return updated;
                 });
-                setAutoMsg(`✅ Auto checked in · ${info.network} · ${info.ip}`);
+                setAutoMsg(`Checked in automatically · ${info.network} · ${info.ip}`);
                 setTimeout(() => setAutoMsg(''), 5000);
             });
         } else {
@@ -314,377 +327,345 @@ const AttendancePortal: React.FC<Props> = ({ currentUser, allUsers = [] }) => {
     const tracingRecord = records.find(r => r.id === tracingModal.recordId);
     const attachRecord  = records.find(r => r.id === attachModal.recordId);
 
+    const shortDate = (date: string) => new Date(date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    const duration = (mins: number) => `${Math.floor(mins / 60)}h ${mins % 60}m`;
+
     return (
-        <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
+        <div className="flex min-h-full flex-col">
+            <PageHeader
+                eyebrow="HR"
+                title="Attendance"
+                meta={<>Network <span className="font-mono text-text-primary">{networkInfo.ip}</span> · {networkInfo.network}</>}
+                actions={<HeaderButton onClick={() => setLeaveModal({ open: true })}>Mark leave</HeaderButton>}
+            />
 
-            {/* Auto check-in toast */}
-            {autoMsg && (
-                <div className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-                    {autoMsg}
-                    <button onClick={() => setAutoMsg('')} className="ml-auto text-emerald-500 hover:text-emerald-700 text-base leading-none">✕</button>
-                </div>
-            )}
+            <div className="flex-1 space-y-5 pt-5">
+                {/* Auto check-in notice */}
+                {autoMsg && (
+                    <div role="status" className="flex items-center gap-2 rounded-lg bg-[var(--color-success-light)] px-4 py-2 text-xs font-medium text-[var(--color-success)]">
+                        {autoMsg}
+                        <button onClick={() => setAutoMsg('')} aria-label="Dismiss" className="ml-auto text-base leading-none opacity-70 hover:opacity-100">✕</button>
+                    </div>
+                )}
 
-            {/* Header */}
-            <div className="flex items-center justify-between flex-wrap gap-3">
-                <h2 className="text-xl font-bold text-[var(--color-text-primary)]">Attendance Portal</h2>
-                <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] px-2.5 py-1 rounded-lg bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] font-mono border border-[var(--color-border)]">
-                        🌐 {networkInfo.ip} · {networkInfo.network}
-                    </span>
-                    <button onClick={() => setLeaveModal({ open: true })}
-                        className="px-3 py-1.5 text-xs font-semibold bg-blue-100 text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-200 transition">
-                        ✈️ Mark Leave
-                    </button>
-                </div>
-            </div>
+                {/* Clock and sessions */}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 
-            {/* Clock + Sessions row */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-
-                {/* Left — Clock & Check-in */}
-                <div className="panel rounded-xl p-6 text-center relative overflow-hidden">
-                    <div className="absolute inset-0 pointer-events-none" style={{ background: 'linear-gradient(135deg,rgba(27,42,74,.04),rgba(242,140,40,.04))' }} />
-                    <div className="relative">
-                        <p className="text-5xl font-extrabold tracking-tight font-mono text-[var(--color-text-primary)]">
+                    {/* Clock and check-in */}
+                    <div className={`${PANEL_CLASS} p-6 text-center`}>
+                        <p className="font-mono text-[40px] font-medium leading-tight tracking-tight text-text-primary">
                             {currentTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
                         </p>
-                        <p className="text-[var(--color-text-secondary)] mt-1 text-sm">
+                        <p className="mt-1 text-sm text-text-secondary">
                             {currentTime.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
                         </p>
 
-                        {/* Name badge */}
-                        <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--color-bg-tertiary)] border border-[var(--color-border)]">
-                            <div className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[10px] font-bold" style={{ background: '#1B2A4A' }}>
-                                {currentUser.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
-                            </div>
-                            <span className="text-xs font-semibold text-[var(--color-text-primary)]">{currentUser.name}</span>
-                            {currentUser.agentCode && <span className="text-[10px] text-orange-500 font-mono">{currentUser.agentCode}</span>}
-                        </div>
+                        <p className="mt-3 text-xs text-text-secondary">
+                            <span className="font-medium text-text-primary">{currentUser.name}</span>
+                            {currentUser.agentCode && <span className="ml-2 font-mono text-text-tertiary">{currentUser.agentCode}</span>}
+                        </p>
 
-                        {/* Action buttons */}
                         <div className="mt-5">
                             {!todayRecord && (
-                                <button onClick={handleCheckIn}
-                                    className="px-8 py-3 text-base font-bold text-white rounded-xl shadow-lg transition hover:scale-105 active:scale-95"
-                                    style={{ background: 'linear-gradient(135deg,#16A34A,#15803D)' }}>
-                                    Check In
+                                <button onClick={handleCheckIn} className="btn-primary px-8 py-2.5 text-sm">
+                                    Check in
                                 </button>
                             )}
                             {isCheckedIn && (
                                 <div className="space-y-3">
-                                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-semibold">
-                                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                                        On Duty · {Math.floor(elapsedMins / 60)}h {elapsedMins % 60}m
+                                    <div className="pill-success inline-flex items-center gap-2 px-2.5 py-1 text-xs">
+                                        <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--color-success)]" />
+                                        On duty · <span className="font-mono">{duration(elapsedMins)}</span>
                                     </div>
                                     <div>
-                                        <p className="text-3xl font-bold text-[var(--color-text-primary)]">
-                                            {Math.floor(todayTotalMins / 60)}h {todayTotalMins % 60}m
-                                        </p>
-                                        <p className="text-[10px] text-[var(--color-text-tertiary)]">Total today</p>
+                                        <p className="font-mono text-[26px] font-medium text-text-primary">{duration(todayTotalMins)}</p>
+                                        <p className="text-[12px] text-text-tertiary">Total today</p>
                                     </div>
-                                    <button onClick={handleCheckOut}
-                                        className="px-6 py-2.5 text-sm font-bold text-white rounded-xl transition hover:scale-105"
-                                        style={{ background: 'linear-gradient(135deg,#DC2626,#B91C1C)' }}>
-                                        Check Out
+                                    <button onClick={handleCheckOut} className="btn-secondary px-6 py-2 text-sm">
+                                        Check out
                                     </button>
                                 </div>
                             )}
                             {hasCheckedOut && !isCheckedIn && (
                                 <div className="space-y-3">
-                                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">
-                                        Day total: {Math.floor(todayTotalMins / 60)}h {todayTotalMins % 60}m
-                                    </div>
+                                    <p className="text-xs text-text-secondary">
+                                        Day total <span className="font-mono text-text-primary">{duration(todayTotalMins)}</span>
+                                    </p>
                                     <div>
-                                        <button onClick={handleCheckIn}
-                                            className="px-6 py-2.5 text-sm font-bold text-white rounded-xl transition hover:scale-105"
-                                            style={{ background: 'linear-gradient(135deg,#2563EB,#1D4ED8)' }}>
-                                            Check In Again
+                                        <button onClick={handleCheckIn} className="btn-primary px-6 py-2 text-sm">
+                                            Check in again
                                         </button>
-                                        <p className="text-[10px] text-[var(--color-text-tertiary)] mt-1">Multiple sessions supported</p>
+                                        <p className="mt-1 text-[12px] text-text-tertiary">Multiple sessions supported</p>
                                     </div>
                                 </div>
                             )}
                         </div>
                     </div>
-                </div>
 
-                {/* Right — Today's Sessions */}
-                <div className="panel rounded-xl p-4">
-                    <div className="flex items-center justify-between mb-3">
-                        <h3 className="text-sm font-bold text-[var(--color-text-primary)]">Today's Sessions</h3>
-                        {todayRecord && (
-                            <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${statusColor(todayRecord.status)}`}>
-                                {todayRecord.status.charAt(0).toUpperCase() + todayRecord.status.slice(1)}
-                            </span>
+                    {/* Today's sessions */}
+                    <div className={`${PANEL_CLASS} p-4`}>
+                        <div className="mb-3 flex items-center justify-between">
+                            <h3 className="text-sm font-semibold text-text-primary">Today's sessions</h3>
+                            {todayRecord && (
+                                <span className={`px-2 py-0.5 text-[11px] ${statusColor(todayRecord.status)}`}>
+                                    {statusLabel(todayRecord.status)}
+                                </span>
+                            )}
+                        </div>
+
+                        {!todayRecord || todayRecord.sessions.length === 0 ? (
+                            <p className="flex h-32 items-center justify-center text-sm text-text-tertiary">No sessions today</p>
+                        ) : (
+                            <div className="divide-y divide-[var(--color-border)] rounded-md border border-[var(--color-border)]">
+                                {todayRecord.sessions.map((s, i) => {
+                                    const mins = s.checkOut
+                                        ? Math.round((new Date(s.checkOut).getTime() - new Date(s.checkIn).getTime()) / 60000)
+                                        : Math.round((currentTime.getTime() - new Date(s.checkIn).getTime()) / 60000);
+                                    return (
+                                        <div key={i} className="p-3">
+                                            <div className="mb-1 flex items-center justify-between">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className={`h-2 w-2 rounded-full ${!s.checkOut ? 'animate-pulse bg-[var(--color-success)]' : 'bg-[var(--color-border-strong)]'}`} />
+                                                    <span className="text-xs font-medium text-text-primary">Session {i + 1}</span>
+                                                </div>
+                                                <span className={`text-[11px] ${!s.checkOut ? 'text-[var(--color-success)]' : 'font-mono text-text-secondary'}`}>
+                                                    {!s.checkOut ? 'Active' : duration(mins)}
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-2 font-mono text-[12px] text-text-primary">
+                                                <span><span className="text-text-tertiary">In</span> {fmtTime(s.checkIn)}</span>
+                                                {s.checkOut && (
+                                                    <><span className="text-text-tertiary">→</span>
+                                                    <span><span className="text-text-tertiary">Out</span> {fmtTime(s.checkOut)}</span></>
+                                                )}
+                                            </div>
+                                            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-text-tertiary">
+                                                <span className="font-mono">{s.ipAddress}</span>
+                                                <span>· {s.networkName}</span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
                         )}
                     </div>
-
-                    {!todayRecord || todayRecord.sessions.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center h-32 text-[var(--color-text-tertiary)]">
-                            <p className="text-2xl mb-1">⏰</p>
-                            <p className="text-sm">No sessions today</p>
-                        </div>
-                    ) : (
-                        <div className="space-y-2.5">
-                            {todayRecord.sessions.map((s, i) => {
-                                const mins = s.checkOut
-                                    ? Math.round((new Date(s.checkOut).getTime() - new Date(s.checkIn).getTime()) / 60000)
-                                    : Math.round((currentTime.getTime() - new Date(s.checkIn).getTime()) / 60000);
-                                return (
-                                    <div key={i} className={`p-3 rounded-xl border ${!s.checkOut ? 'border-emerald-200 bg-emerald-50/60' : 'border-[var(--color-border)] bg-[var(--color-bg-tertiary)]'}`}>
-                                        <div className="flex items-center justify-between mb-1.5">
-                                            <div className="flex items-center gap-1.5">
-                                                <span className={`w-2 h-2 rounded-full ${!s.checkOut ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'}`} />
-                                                <span className="text-xs font-bold text-[var(--color-text-primary)]">Session {i + 1}</span>
-                                            </div>
-                                            <span className="text-[10px] text-[var(--color-text-tertiary)]">
-                                                {!s.checkOut ? '🟢 Active' : `${Math.floor(mins / 60)}h ${mins % 60}m`}
-                                            </span>
-                                        </div>
-                                        <div className="flex items-center gap-3 text-[11px]">
-                                            <span className="text-emerald-700 font-mono font-semibold">IN {fmtTime(s.checkIn)}</span>
-                                            {s.checkOut && (
-                                                <><span className="text-[var(--color-text-tertiary)]">→</span>
-                                                <span className="text-red-600 font-mono font-semibold">OUT {fmtTime(s.checkOut)}</span></>
-                                            )}
-                                        </div>
-                                        <div className="mt-1 flex items-center gap-1.5 text-[10px] text-[var(--color-text-tertiary)]">
-                                            <span>🌐</span>
-                                            <span className="font-mono">{s.ipAddress}</span>
-                                            <span className="px-1.5 py-0.5 rounded bg-[var(--color-bg-secondary)] border border-[var(--color-border)]">{s.networkName}</span>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    )}
                 </div>
-            </div>
 
-            {/* Filters */}
-            <div className="panel rounded-xl p-4">
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
-                    <div>
-                        <label className="block text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase mb-1">From</label>
-                        <input type="date" value={fDateFrom} onChange={e => setFDateFrom(e.target.value)}
-                            className="w-full text-xs border border-[var(--color-border)] rounded-lg px-2 py-1.5 bg-[var(--color-bg-secondary)] outline-none focus:border-[var(--color-accent)]" />
-                    </div>
-                    <div>
-                        <label className="block text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase mb-1">To</label>
-                        <input type="date" value={fDateTo} onChange={e => setFDateTo(e.target.value)}
-                            className="w-full text-xs border border-[var(--color-border)] rounded-lg px-2 py-1.5 bg-[var(--color-bg-secondary)] outline-none focus:border-[var(--color-accent)]" />
-                    </div>
-                    <div>
-                        <label className="block text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase mb-1">Status</label>
-                        <select value={fStatus} onChange={e => setFStatus(e.target.value)}
-                            className="w-full text-xs border border-[var(--color-border)] rounded-lg px-2 py-1.5 bg-[var(--color-bg-secondary)]">
-                            <option value="all">All Status</option>
-                            <option value="present">Present</option>
-                            <option value="late">Late</option>
-                            <option value="leave">Leave</option>
-                            <option value="half-day">Half Day</option>
-                            <option value="absent">Absent</option>
-                        </select>
-                    </div>
-                    {isManager && (
+                {/* Filters */}
+                <div className={`${PANEL_CLASS} p-4`}>
+                    <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-6">
                         <div>
-                            <label className="block text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase mb-1">Officer</label>
-                            <select value={fOfficer} onChange={e => setFOfficer(e.target.value)}
-                                className="w-full text-xs border border-[var(--color-border)] rounded-lg px-2 py-1.5 bg-[var(--color-bg-secondary)]">
-                                <option value="all">All Officers</option>
-                                {allUsers.filter(u => u.role === Role.OFFICER).map(u => (
-                                    <option key={u.id} value={u.id}>{u.name}</option>
-                                ))}
+                            <label className={FIELD_LABEL_CLASS}>From</label>
+                            <input type="date" value={fDateFrom} onChange={e => setFDateFrom(e.target.value)} className={FIELD_CLASS} />
+                        </div>
+                        <div>
+                            <label className={FIELD_LABEL_CLASS}>To</label>
+                            <input type="date" value={fDateTo} onChange={e => setFDateTo(e.target.value)} className={FIELD_CLASS} />
+                        </div>
+                        <div>
+                            <label className={FIELD_LABEL_CLASS}>Status</label>
+                            <select value={fStatus} onChange={e => setFStatus(e.target.value)} className={FIELD_CLASS}>
+                                <option value="all">All statuses</option>
+                                <option value="present">Present</option>
+                                <option value="late">Late</option>
+                                <option value="leave">Leave</option>
+                                <option value="half-day">Half day</option>
+                                <option value="absent">Absent</option>
                             </select>
                         </div>
-                    )}
-                    <div className={isManager ? '' : 'col-span-2'}>
-                        <label className="block text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase mb-1">Search</label>
-                        <input type="text" value={fSearch} onChange={e => setFSearch(e.target.value)}
-                            placeholder="Name, date, IP, remarks..."
-                            className="w-full text-xs border border-[var(--color-border)] rounded-lg px-2 py-1.5 bg-[var(--color-bg-secondary)] outline-none focus:border-[var(--color-accent)]" />
-                    </div>
-                    <div className="flex gap-2 items-end">
-                        <button onClick={() => { setFDateFrom(''); setFDateTo(''); setFStatus('all'); setFOfficer('all'); setFSearch(''); }}
-                            className="flex-1 text-xs px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] transition">
-                            Clear
-                        </button>
+                        {isManager && (
+                            <div>
+                                <label className={FIELD_LABEL_CLASS}>Officer</label>
+                                <select value={fOfficer} onChange={e => setFOfficer(e.target.value)} className={FIELD_CLASS}>
+                                    <option value="all">All officers</option>
+                                    {allUsers.filter(u => u.role === Role.OFFICER).map(u => (
+                                        <option key={u.id} value={u.id}>{u.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+                        <div className={isManager ? '' : 'col-span-2'}>
+                            <label className={FIELD_LABEL_CLASS}>Search</label>
+                            <input type="text" value={fSearch} onChange={e => setFSearch(e.target.value)}
+                                placeholder="Name, date, IP or remarks" className={FIELD_CLASS} />
+                        </div>
+                        <div className="flex items-end gap-2">
+                            <button onClick={() => { setFDateFrom(''); setFDateTo(''); setFStatus('all'); setFOfficer('all'); setFSearch(''); }}
+                                className="btn-secondary flex-1 px-3 py-1.5 text-xs">
+                                Clear
+                            </button>
+                        </div>
                     </div>
                 </div>
 
-                {/* Summary bar */}
-                <div className="flex flex-wrap items-center gap-4 mt-3 pt-3 border-t border-[var(--color-border)]">
-                    <p className="text-[11px] text-[var(--color-text-tertiary)]">{filteredRecords.length} records</p>
-                    <span className="text-[11px] font-semibold text-emerald-600">✅ {summaryStats.present} Present</span>
-                    <span className="text-[11px] font-semibold text-amber-600">⏰ {summaryStats.late} Late</span>
-                    <span className="text-[11px] font-semibold text-blue-600">✈️ {summaryStats.leave} Leave</span>
-                    <span className="text-[11px] font-semibold text-red-600">❌ {summaryStats.absent} Absent</span>
-                    <span className="text-[11px] font-semibold text-[var(--color-text-secondary)] ml-auto">Total: {summaryStats.totalHrs.toFixed(1)}h</span>
+                {/* Summary of the filtered records */}
+                <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-3 lg:grid-cols-6`}>
+                    <KpiCell label="Records" value={filteredRecords.length} />
+                    <KpiCell label="Present" value={summaryStats.present} />
+                    <KpiCell label="Late" value={summaryStats.late} tone={summaryStats.late > 0 ? 'warn' : undefined} />
+                    <KpiCell label="On leave" value={summaryStats.leave} />
+                    <KpiCell label="Absent" value={summaryStats.absent} tone={summaryStats.absent > 0 ? 'bad' : undefined} />
+                    <KpiCell label="Total hours" value={`${summaryStats.totalHrs.toFixed(1)}h`} />
                 </div>
-            </div>
 
-            {/* Attendance Table */}
-            <div className="panel rounded-xl overflow-hidden">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                        <thead>
-                            <tr className="text-[var(--color-text-tertiary)] text-[10px] uppercase tracking-wider border-b border-[var(--color-border)] bg-[var(--color-bg-tertiary)]">
-                                <th className="text-left py-2.5 px-3 whitespace-nowrap">Date</th>
-                                {isManager && <th className="text-left py-2.5 px-3">Officer</th>}
-                                <th className="text-left py-2.5 px-3">Status</th>
-                                <th className="text-left py-2.5 px-3 min-w-[160px]">Sessions · IP</th>
-                                <th className="text-center py-2.5 px-3">Hrs</th>
-                                <th className="text-left py-2.5 px-3">Leave</th>
-                                <th className="text-left py-2.5 px-3 min-w-[180px]">Remarks</th>
-                                <th className="text-center py-2.5 px-3 whitespace-nowrap">Tracing</th>
-                                <th className="text-center py-2.5 px-3 whitespace-nowrap">Files</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--color-border)]/30">
-                            {filteredRecords.length === 0 ? (
+                {/* Attendance table */}
+                <div className={`${PANEL_CLASS} overflow-hidden`}>
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                            <thead>
                                 <tr>
-                                    <td colSpan={isManager ? 9 : 8} className="py-12 text-center text-[var(--color-text-tertiary)]">
-                                        <p className="text-2xl mb-2">📋</p>
-                                        <p>No attendance records found</p>
-                                    </td>
+                                    <th scope="col" className={`${TH_CLASS} whitespace-nowrap`}>Date</th>
+                                    {isManager && <th scope="col" className={TH_CLASS}>Officer</th>}
+                                    <th scope="col" className={TH_CLASS}>Status</th>
+                                    <th scope="col" className={`${TH_CLASS} min-w-[160px]`}>Sessions and IP</th>
+                                    <th scope="col" className={`${TH_CLASS} !text-right`}>Hours</th>
+                                    <th scope="col" className={TH_CLASS}>Leave</th>
+                                    <th scope="col" className={`${TH_CLASS} min-w-[180px]`}>Remarks</th>
+                                    <th scope="col" className={`${TH_CLASS} whitespace-nowrap`}>Tracing</th>
+                                    <th scope="col" className={`${TH_CLASS} whitespace-nowrap`}>Files</th>
                                 </tr>
-                            ) : filteredRecords.map(r => (
-                                <tr key={r.id} className="hover:bg-[var(--color-bg-tertiary)] transition">
-
-                                    {/* Date */}
-                                    <td className="py-2.5 px-3 whitespace-nowrap font-medium text-[var(--color-text-primary)]">
-                                        {new Date(r.date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
-                                        <div className="text-[9px] text-[var(--color-text-tertiary)]">{r.date}</div>
-                                    </td>
-
-                                    {/* Officer (manager only) */}
-                                    {isManager && (
-                                        <td className="py-2.5 px-3">
-                                            <div className="font-semibold text-[var(--color-text-primary)]">{r.officerName}</div>
+                            </thead>
+                            <tbody className="divide-y divide-[var(--color-border)]">
+                                {filteredRecords.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={isManager ? 9 : 8} className="py-12 text-center text-sm text-text-tertiary">
+                                            No attendance records found
                                         </td>
-                                    )}
+                                    </tr>
+                                ) : filteredRecords.map(r => (
+                                    <tr key={r.id} className="hover:bg-[var(--color-bg-tertiary)]">
 
-                                    {/* Status */}
-                                    <td className="py-2.5 px-3">
-                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusColor(r.status)}`}>
-                                            {r.status.charAt(0).toUpperCase() + r.status.slice(1).replace('-', ' ')}
-                                        </span>
-                                    </td>
+                                        {/* Date */}
+                                        <td className="whitespace-nowrap px-3 py-2.5 font-medium text-text-primary">
+                                            {shortDate(r.date)}
+                                            <div className="font-mono text-[10px] font-normal text-text-tertiary">{r.date}</div>
+                                        </td>
 
-                                    {/* Sessions + IP */}
-                                    <td className="py-2.5 px-3">
-                                        {r.sessions.length === 0
-                                            ? <span className="text-[var(--color-text-tertiary)]">—</span>
-                                            : <div className="space-y-0.5">
-                                                {r.sessions.map((s, i) => (
-                                                    <div key={i} className="flex items-center gap-1.5 text-[10px]">
-                                                        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${!s.checkOut ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'}`} />
-                                                        <span className="text-emerald-700 font-mono">{fmtTime(s.checkIn)}</span>
-                                                        {s.checkOut
-                                                            ? <><span className="text-[var(--color-text-tertiary)]">→</span><span className="text-red-500 font-mono">{fmtTime(s.checkOut)}</span></>
-                                                            : <span className="text-emerald-600 font-bold">LIVE</span>
-                                                        }
-                                                        <span title={`${s.networkName}: ${s.ipAddress}`} className="text-[9px] text-[var(--color-text-tertiary)] cursor-help truncate max-w-[80px]">· {s.ipAddress}</span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        }
-                                    </td>
+                                        {/* Officer (manager only) */}
+                                        {isManager && (
+                                            <td className="px-3 py-2.5 font-medium text-text-primary">{r.officerName}</td>
+                                        )}
 
-                                    {/* Hours */}
-                                    <td className="py-2.5 px-3 text-center font-semibold text-[var(--color-text-primary)]">
-                                        {r.totalHours > 0 ? `${r.totalHours}h` : '—'}
-                                    </td>
+                                        {/* Status */}
+                                        <td className="px-3 py-2.5">
+                                            <span className={`px-2 py-0.5 text-[11px] ${statusColor(r.status)}`}>
+                                                {statusLabel(r.status)}
+                                            </span>
+                                        </td>
 
-                                    {/* Leave type */}
-                                    <td className="py-2.5 px-3">
-                                        {r.leaveType
-                                            ? <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-700">{r.leaveType}</span>
-                                            : <button onClick={() => setLeaveModal({ open: true, recordId: r.id })}
-                                                className="text-[9px] px-1.5 py-0.5 rounded border border-dashed border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:border-blue-400 hover:text-blue-600 transition whitespace-nowrap">
-                                                + Leave
-                                              </button>
-                                        }
-                                    </td>
+                                        {/* Sessions and IP */}
+                                        <td className="px-3 py-2.5">
+                                            {r.sessions.length === 0
+                                                ? <span className="text-text-tertiary">—</span>
+                                                : <div className="space-y-0.5">
+                                                    {r.sessions.map((s, i) => (
+                                                        <div key={i} className="flex items-center gap-1.5 text-[11px]">
+                                                            <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${!s.checkOut ? 'animate-pulse bg-[var(--color-success)]' : 'bg-[var(--color-border-strong)]'}`} />
+                                                            <span className="font-mono text-text-primary">{fmtTime(s.checkIn)}</span>
+                                                            {s.checkOut
+                                                                ? <><span className="text-text-tertiary">→</span><span className="font-mono text-text-primary">{fmtTime(s.checkOut)}</span></>
+                                                                : <span className="text-[var(--color-success)]">Live</span>
+                                                            }
+                                                            <span title={`${s.networkName}: ${s.ipAddress}`} className="max-w-[80px] cursor-help truncate font-mono text-[10px] text-text-tertiary">· {s.ipAddress}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            }
+                                        </td>
 
-                                    {/* Remarks — inline editable */}
-                                    <td className="py-2.5 px-3">
-                                        <input
-                                            type="text"
-                                            value={r.remarks}
-                                            onChange={e => updateRecord(r.id, rec => ({ ...rec, remarks: e.target.value }))}
-                                            placeholder="Add remark..."
-                                            className="w-full text-[11px] bg-transparent border-b border-dashed border-[var(--color-border)] focus:border-[var(--color-accent)] outline-none py-0.5 text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)]"
-                                        />
-                                    </td>
+                                        {/* Hours */}
+                                        <td className="px-3 py-2.5 text-right font-mono text-text-primary">
+                                            {r.totalHours > 0 ? `${r.totalHours}h` : '—'}
+                                        </td>
 
-                                    {/* Tracing button */}
-                                    <td className="py-2.5 px-3 text-center">
-                                        <button
-                                            onClick={() => { setTracingModal({ open: true, recordId: r.id }); setTracingInput(''); }}
-                                            className="px-2 py-1 text-[10px] font-semibold rounded-lg bg-teal-100 text-teal-700 hover:bg-teal-200 transition whitespace-nowrap"
-                                        >
-                                            🔍 {r.tracingNotes.length > 0 ? r.tracingNotes.length : '+'}
-                                        </button>
-                                    </td>
+                                        {/* Leave type */}
+                                        <td className="px-3 py-2.5">
+                                            {r.leaveType
+                                                ? <span className="pill-info px-1.5 py-0.5 text-[11px]">{r.leaveType}</span>
+                                                : <button onClick={() => setLeaveModal({ open: true, recordId: r.id })}
+                                                    className="whitespace-nowrap rounded-md border border-dashed border-[var(--color-border-strong)] px-1.5 py-0.5 text-[11px] text-text-tertiary hover:text-text-primary">
+                                                    Add leave
+                                                  </button>
+                                            }
+                                        </td>
 
-                                    {/* Files button */}
-                                    <td className="py-2.5 px-3 text-center">
-                                        <button
-                                            onClick={() => setAttachModal({ open: true, recordId: r.id })}
-                                            className="px-2 py-1 text-[10px] font-semibold rounded-lg bg-orange-100 text-orange-700 hover:bg-orange-200 transition whitespace-nowrap"
-                                        >
-                                            📎 {r.attachments.length > 0 ? r.attachments.length : '+'}
-                                        </button>
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                                        {/* Remarks, inline editable */}
+                                        <td className="px-3 py-2.5">
+                                            <input
+                                                type="text"
+                                                value={r.remarks}
+                                                onChange={e => updateRecord(r.id, rec => ({ ...rec, remarks: e.target.value }))}
+                                                placeholder="Add remark"
+                                                className="w-full border-b border-dashed border-[var(--color-border)] bg-transparent py-0.5 text-[11px] text-text-primary outline-none placeholder:text-text-tertiary focus:border-[var(--color-accent)]"
+                                            />
+                                        </td>
+
+                                        {/* Tracing notes */}
+                                        <td className="px-3 py-2.5">
+                                            <button
+                                                onClick={() => { setTracingModal({ open: true, recordId: r.id }); setTracingInput(''); }}
+                                                className={ROW_BUTTON_CLASS}
+                                                aria-label={`Tracing notes for ${r.officerName} on ${r.date}`}
+                                            >
+                                                Notes <span className="font-mono">{r.tracingNotes.length}</span>
+                                            </button>
+                                        </td>
+
+                                        {/* Files */}
+                                        <td className="px-3 py-2.5">
+                                            <button
+                                                onClick={() => setAttachModal({ open: true, recordId: r.id })}
+                                                className={ROW_BUTTON_CLASS}
+                                                aria-label={`Files for ${r.officerName} on ${r.date}`}
+                                            >
+                                                Files <span className="font-mono">{r.attachments.length}</span>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
 
             {/* Hidden file input */}
             <input ref={fileInputRef} type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xlsx" className="hidden" onChange={handleFileUpload} />
 
-            {/* ── Tracing Modal ───────────────────────────────────────────── */}
+            {/* Tracing modal */}
             {tracingModal.open && tracingRecord && (
-                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setTracingModal({ open: false, recordId: null })}>
-                    <div className="bg-[var(--color-bg-secondary)] rounded-2xl shadow-2xl w-full max-w-md border border-[var(--color-border)]" onClick={e => e.stopPropagation()}>
-                        <div className="px-5 py-4 border-b border-[var(--color-border)] flex items-center justify-between rounded-t-2xl" style={{ background: '#1B2A4A' }}>
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setTracingModal({ open: false, recordId: null })}>
+                    <div className={`${MODAL_CLASS} max-w-md`} onClick={e => e.stopPropagation()}>
+                        <div className={MODAL_HEAD_CLASS}>
                             <div>
-                                <p className="text-sm font-bold text-white">Tracing Notes</p>
-                                <p className="text-[10px] text-blue-200/60">
-                                    {tracingRecord.officerName} · {new Date(tracingRecord.date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
-                                </p>
+                                <p className="text-sm font-semibold text-text-primary">Tracing notes</p>
+                                <p className="text-[12px] text-text-tertiary">{tracingRecord.officerName} · {shortDate(tracingRecord.date)}</p>
                             </div>
-                            <button onClick={() => setTracingModal({ open: false, recordId: null })} className="text-white/50 hover:text-white text-lg leading-none">✕</button>
+                            <button onClick={() => setTracingModal({ open: false, recordId: null })} aria-label="Close" className={MODAL_CLOSE_CLASS}>✕</button>
                         </div>
-                        <div className="p-4 space-y-2.5 max-h-64 overflow-y-auto">
+                        <div className="max-h-64 space-y-2 overflow-y-auto p-4">
                             {tracingRecord.tracingNotes.length === 0
-                                ? <p className="text-center text-[var(--color-text-tertiary)] text-sm py-6">No tracing notes yet</p>
+                                ? <p className="py-6 text-center text-sm text-text-tertiary">No tracing notes yet</p>
                                 : tracingRecord.tracingNotes.map(n => (
-                                    <div key={n.id} className="p-2.5 rounded-lg bg-[var(--color-bg-tertiary)]">
-                                        <p className="text-xs text-[var(--color-text-primary)]">{n.note}</p>
-                                        <p className="text-[10px] text-[var(--color-text-tertiary)] mt-1">{n.addedBy} · {new Date(n.addedAt).toLocaleString()}</p>
+                                    <div key={n.id} className="rounded-md bg-[var(--color-bg-tertiary)] p-2.5">
+                                        <p className="text-xs text-text-primary">{n.note}</p>
+                                        <p className="mt-1 text-[11px] text-text-tertiary">{n.addedBy} · {new Date(n.addedAt).toLocaleString()}</p>
                                     </div>
                                 ))
                             }
                         </div>
-                        <div className="px-4 pb-4 flex gap-2">
+                        <div className="flex gap-2 px-4 pb-4">
                             <input
                                 type="text"
                                 value={tracingInput}
                                 onChange={e => setTracingInput(e.target.value)}
                                 onKeyDown={e => e.key === 'Enter' && addTracingNote(tracingModal.recordId!)}
-                                placeholder="Add tracing note and press Enter..."
-                                className="flex-1 text-sm border border-[var(--color-border)] rounded-xl px-3 py-2 bg-[var(--color-bg-secondary)] outline-none focus:border-[var(--color-accent)]"
+                                placeholder="Add a tracing note and press Enter"
+                                className="flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-3 py-2 text-sm text-text-primary"
                                 autoFocus
                             />
                             <button onClick={() => addTracingNote(tracingModal.recordId!)} disabled={!tracingInput.trim()}
-                                className="px-3 py-2 text-xs font-bold text-white rounded-xl disabled:opacity-40 transition"
-                                style={{ background: '#F28C28' }}>
+                                className="btn-primary px-3 py-2 text-xs disabled:opacity-40">
                                 Add
                             </button>
                         </div>
@@ -692,73 +673,69 @@ const AttendancePortal: React.FC<Props> = ({ currentUser, allUsers = [] }) => {
                 </div>
             )}
 
-            {/* ── Attachments Modal ──────────────────────────────────────── */}
+            {/* Attachments modal */}
             {attachModal.open && attachRecord && (
-                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setAttachModal({ open: false, recordId: null })}>
-                    <div className="bg-[var(--color-bg-secondary)] rounded-2xl shadow-2xl w-full max-w-md border border-[var(--color-border)]" onClick={e => e.stopPropagation()}>
-                        <div className="px-5 py-4 border-b border-[var(--color-border)] flex items-center justify-between rounded-t-2xl" style={{ background: '#1B2A4A' }}>
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setAttachModal({ open: false, recordId: null })}>
+                    <div className={`${MODAL_CLASS} max-w-md`} onClick={e => e.stopPropagation()}>
+                        <div className={MODAL_HEAD_CLASS}>
                             <div>
-                                <p className="text-sm font-bold text-white">Attachments</p>
-                                <p className="text-[10px] text-blue-200/60">{attachRecord.officerName} · {attachRecord.date}</p>
+                                <p className="text-sm font-semibold text-text-primary">Attachments</p>
+                                <p className="text-[12px] text-text-tertiary">{attachRecord.officerName} · <span className="font-mono">{attachRecord.date}</span></p>
                             </div>
-                            <button onClick={() => setAttachModal({ open: false, recordId: null })} className="text-white/50 hover:text-white text-lg leading-none">✕</button>
+                            <button onClick={() => setAttachModal({ open: false, recordId: null })} aria-label="Close" className={MODAL_CLOSE_CLASS}>✕</button>
                         </div>
-                        <div className="p-4 space-y-2 max-h-64 overflow-y-auto">
+                        <div className="max-h-64 space-y-2 overflow-y-auto p-4">
                             {attachRecord.attachments.length === 0
-                                ? <p className="text-center text-[var(--color-text-tertiary)] text-sm py-4">No files uploaded</p>
+                                ? <p className="py-4 text-center text-sm text-text-tertiary">No files uploaded</p>
                                 : attachRecord.attachments.map(f => (
-                                    <div key={f.id} className="flex items-center gap-3 p-2.5 rounded-lg bg-[var(--color-bg-tertiary)]">
-                                        <span className="text-lg">{f.name.endsWith('.pdf') ? '📄' : f.name.match(/\.(jpg|jpeg|png)$/i) ? '🖼️' : '📎'}</span>
-                                        <div className="flex-1 min-w-0">
-                                            <p className="text-xs font-semibold text-[var(--color-text-primary)] truncate">{f.name}</p>
-                                            <p className="text-[10px] text-[var(--color-text-tertiary)]">{new Date(f.uploadedAt).toLocaleString()}</p>
+                                    <div key={f.id} className="flex items-center gap-3 rounded-md bg-[var(--color-bg-tertiary)] p-2.5">
+                                        <div className="min-w-0 flex-1">
+                                            <p className="truncate text-xs font-medium text-text-primary">{f.name}</p>
+                                            <p className="text-[11px] text-text-tertiary">{new Date(f.uploadedAt).toLocaleString()}</p>
                                         </div>
-                                        <a href={f.dataUrl} download={f.name}
-                                            className="text-[10px] px-2 py-1 rounded bg-[var(--color-accent)] text-white font-bold">↓</a>
+                                        <a href={f.dataUrl} download={f.name} className="btn-secondary px-2 py-1 text-[11px]">Download</a>
                                     </div>
                                 ))
                             }
                         </div>
                         <div className="px-4 pb-4">
                             <button onClick={() => { setUploadingId(attachRecord.id); setTimeout(() => fileInputRef.current?.click(), 50); }}
-                                className="w-full py-2.5 text-sm font-bold rounded-xl border-2 border-dashed border-[var(--color-accent)] text-[var(--color-accent)] hover:bg-orange-50 transition">
-                                + Upload Files (PDF, Image, Doc)
+                                className="w-full rounded-md border border-dashed border-[var(--color-border-strong)] py-2.5 text-sm font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)]">
+                                Upload files (PDF, image, document)
                             </button>
                         </div>
                     </div>
                 </div>
             )}
 
-            {/* ── Leave Modal ────────────────────────────────────────────── */}
+            {/* Leave modal */}
             {leaveModal.open && (
-                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setLeaveModal({ open: false })}>
-                    <div className="bg-[var(--color-bg-secondary)] rounded-2xl shadow-2xl w-full max-w-sm border border-[var(--color-border)]" onClick={e => e.stopPropagation()}>
-                        <div className="px-5 py-4 border-b border-[var(--color-border)] rounded-t-2xl flex items-center justify-between" style={{ background: '#1B2A4A' }}>
-                            <p className="text-sm font-bold text-white">Mark Leave</p>
-                            <button onClick={() => setLeaveModal({ open: false })} className="text-white/50 hover:text-white text-lg leading-none">✕</button>
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setLeaveModal({ open: false })}>
+                    <div className={`${MODAL_CLASS} max-w-sm`} onClick={e => e.stopPropagation()}>
+                        <div className={MODAL_HEAD_CLASS}>
+                            <p className="text-sm font-semibold text-text-primary">Mark leave</p>
+                            <button onClick={() => setLeaveModal({ open: false })} aria-label="Close" className={MODAL_CLOSE_CLASS}>✕</button>
                         </div>
-                        <div className="p-5 space-y-4">
+                        <div className="space-y-4 p-5">
                             <div>
-                                <p className="text-xs font-semibold text-[var(--color-text-secondary)] mb-2">Leave Type</p>
+                                <p className="mb-2 text-xs font-medium text-text-secondary">Leave type</p>
                                 <div className="grid grid-cols-2 gap-2">
                                     {(['Sick', 'Annual', 'Emergency', 'Unpaid'] as const).map(t => (
-                                        <button key={t} onClick={() => setLeaveType(t)}
-                                            className={`py-2.5 text-xs font-semibold rounded-xl border-2 transition ${leaveType === t ? 'border-[var(--color-accent)] text-[var(--color-accent)] bg-orange-50' : 'border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]'}`}>
-                                            {t === 'Sick' ? '🤒' : t === 'Annual' ? '🌴' : t === 'Emergency' ? '🚨' : '💰'} {t}
+                                        <button key={t} onClick={() => setLeaveType(t)} aria-pressed={leaveType === t}
+                                            className={`rounded-md border py-2 text-xs ${leaveType === t ? 'border-[var(--color-accent)] bg-[var(--color-bg-tertiary)] font-medium text-text-primary' : 'border-[var(--color-border)] text-text-secondary hover:border-[var(--color-border-strong)]'}`}>
+                                            {t}
                                         </button>
                                     ))}
                                 </div>
                             </div>
                             <div>
-                                <p className="text-xs font-semibold text-[var(--color-text-secondary)] mb-1.5">Reason (optional)</p>
+                                <p className="mb-1.5 text-xs font-medium text-text-secondary">Reason (optional)</p>
                                 <input type="text" value={leaveNote} onChange={e => setLeaveNote(e.target.value)}
-                                    placeholder="Brief reason..."
-                                    className="w-full text-sm border border-[var(--color-border)] rounded-xl px-3 py-2 bg-[var(--color-bg-secondary)] outline-none focus:border-[var(--color-accent)]" />
+                                    placeholder="Brief reason"
+                                    className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-3 py-2 text-sm text-text-primary" />
                             </div>
-                            <button onClick={() => handleMarkLeave(leaveModal.recordId)}
-                                className="w-full py-3 text-sm font-bold text-white rounded-xl transition hover:scale-105"
-                                style={{ background: 'linear-gradient(135deg,#1B2A4A,#2D4470)' }}>
-                                Confirm Leave
+                            <button onClick={() => handleMarkLeave(leaveModal.recordId)} className="btn-primary w-full py-2.5 text-sm">
+                                Confirm leave
                             </button>
                         </div>
                     </div>

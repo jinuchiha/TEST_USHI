@@ -1,6 +1,8 @@
 import React, { useMemo } from 'react';
-import { EnrichedCase, User, ActionType, Role } from '../../types';
+import { EnrichedCase, User, ActionType } from '../../types';
 import { formatCurrency, convertToAED } from '../../utils';
+import { PageHeader } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 interface Props {
   allCases: EnrichedCase[];
@@ -9,6 +11,10 @@ interface Props {
 
 const AGENT_RATE = 0.0075;   // 0.75%
 const MANAGER_RATE = 0.0025; // 0.25% of total team recovery
+
+const PANEL_CLASS = 'overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const TH_CLASS = 'px-3 py-2 font-medium';
+const NUM_CLASS = 'px-3 py-2 text-right font-mono text-text-primary';
 
 const CommissionCalculator: React.FC<Props> = ({ allCases, coordinators }) => {
   const now = new Date();
@@ -98,178 +104,159 @@ const CommissionCalculator: React.FC<Props> = ({ allCases, coordinators }) => {
   const managerTotalPending = managerData.filter(m => m.isPending).reduce((s, m) => s + m.managerCommission, 0);
   const teamGrandTotal = agentData.reduce((s, a) => s + a.currentMonth.collected, 0);
 
+  const agentPayableTotal = agentData.reduce((s, a) => s + a.payableCommission, 0);
+  const agentPendingTotal = agentData.reduce((s, a) => s + a.pendingCommission, 0);
+
   return (
-    <div className="p-4 sm:p-6 space-y-5 animate-fade-in-up">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-extrabold" style={{ color: '#1B2A4A' }}>Commission Report</h2>
-          <p className="text-xs text-text-secondary">Agent: 0.75% of collections · Manager: 0.25% of team total · Payable after 3 months</p>
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Reports"
+        title="Commission report"
+        meta="Agents earn 0.75% of their own collections, the manager 0.25% of the team total. Commission becomes payable three months after the collection month."
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-2 lg:grid-cols-4`}>
+          <KpiCell label="Recovery this month" value={formatCurrency(teamGrandTotal, 'AED')} />
+          <KpiCell label="Agent commission pending" value={formatCurrency(agentPendingTotal, 'AED')} sub="Inside the three-month hold" />
+          <KpiCell label="Agent commission payable" value={formatCurrency(agentPayableTotal, 'AED')} sub="Ready to disburse" />
+          <KpiCell
+            label="Manager commission"
+            value={formatCurrency(managerTotalPayable + managerTotalPending, 'AED')}
+            sub={`${formatCurrency(managerTotalPayable, 'AED')} payable · ${formatCurrency(managerTotalPending, 'AED')} pending`}
+          />
         </div>
-      </div>
+      </PageHeader>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 stagger-children">
-        <div className="panel p-4 hover-lift kpi-shine">
-          <p className="text-[10px] text-text-tertiary uppercase font-semibold">Current Month Recovery</p>
-          <p className="text-xl font-extrabold animate-number-pop" style={{ color: '#1B2A4A' }}>{formatCurrency(teamGrandTotal, 'AED')}</p>
-        </div>
-        <div className="panel p-4 hover-lift kpi-shine">
-          <p className="text-[10px] text-text-tertiary uppercase font-semibold">Agent Commissions (Pending)</p>
-          <p className="text-xl font-extrabold animate-number-pop" style={{ color: '#F28C28', animationDelay: '0.1s' }}>{formatCurrency(agentData.reduce((s, a) => s + a.pendingCommission, 0), 'AED')}</p>
-          <p className="text-[10px] text-text-tertiary mt-0.5">Payable in 3 months</p>
-        </div>
-        <div className="panel p-4 hover-lift kpi-shine">
-          <p className="text-[10px] text-text-tertiary uppercase font-semibold">Agent Commissions (Payable)</p>
-          <p className="text-xl font-extrabold animate-number-pop text-emerald-600" style={{ animationDelay: '0.2s' }}>{formatCurrency(agentData.reduce((s, a) => s + a.payableCommission, 0), 'AED')}</p>
-          <p className="text-[10px] text-emerald-600 mt-0.5">Ready to disburse</p>
-        </div>
-        <div className="panel p-4 hover-lift kpi-shine border-l-4" style={{ borderLeftColor: '#F28C28' }}>
-          <p className="text-[10px] text-text-tertiary uppercase font-semibold">Manager Commission</p>
-          <p className="text-xl font-extrabold animate-number-pop" style={{ color: '#F28C28', animationDelay: '0.3s' }}>{formatCurrency(managerTotalPayable + managerTotalPending, 'AED')}</p>
-          <p className="text-[10px] text-text-tertiary mt-0.5">{formatCurrency(managerTotalPayable, 'AED')} payable · {formatCurrency(managerTotalPending, 'AED')} pending</p>
-        </div>
-      </div>
-
-      {/* Rate Info */}
-      <div className="panel p-3 flex items-center gap-6 text-[11px]">
-        <div className="flex items-center gap-2">
-          <span className="w-3 h-3 rounded" style={{ background: '#1B2A4A' }} />
-          <span><strong>Agent Rate:</strong> 0.75% of own collections</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="w-3 h-3 rounded" style={{ background: '#F28C28' }} />
-          <span><strong>Manager Rate:</strong> 0.25% of total team recovery</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="w-3 h-3 rounded bg-emerald-500" />
-          <span><strong>Payment:</strong> After 3 months from collection month</span>
-        </div>
-      </div>
-
-      {/* Agent Commission Table */}
-      <div className="panel overflow-hidden">
-        <div className="px-4 py-3 border-b border-[var(--color-border)]">
-          <h3 className="text-sm font-bold text-text-primary">Agent Commissions (0.75%)</h3>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-[11px] whitespace-nowrap">
-            <thead>
-              <tr style={{ background: '#1B2A4A' }} className="text-white">
-                <th className="px-3 py-2.5 text-left font-semibold sticky left-0" style={{ background: '#1B2A4A' }}>Agent</th>
-                {months.map(m => (
-                  <th key={m.monthKey} className="px-3 py-2.5 text-center font-semibold" colSpan={2}>
-                    <div>{m.label}</div>
-                    <div className="text-[9px] font-normal opacity-70">{m.isPayable ? '✅ Payable' : `⏳ ${m.monthsUntilPayable}m left`}</div>
-                  </th>
-                ))}
-                <th className="px-3 py-2.5 text-right font-semibold" style={{ background: '#F28C28' }}>Total Payable</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Total Pending</th>
-              </tr>
-              <tr className="text-[9px] text-text-tertiary bg-[var(--color-bg-tertiary)] border-b border-[var(--color-border)]">
-                <th className="px-3 py-1 sticky left-0 bg-[var(--color-bg-tertiary)]"></th>
-                {months.map(m => (
-                  <React.Fragment key={m.monthKey + '-sub'}>
-                    <th className="px-2 py-1 text-right">Collected</th>
-                    <th className="px-2 py-1 text-right">Commission</th>
-                  </React.Fragment>
-                ))}
-                <th className="px-3 py-1"></th>
-                <th className="px-3 py-1"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {agentData.map((agent, i) => (
-                <tr key={agent.name} className={`border-b border-[var(--color-border)] ${i % 2 ? 'bg-[var(--color-bg-tertiary)]' : ''}`}>
-                  <td className={`px-3 py-2 font-semibold sticky left-0 ${i % 2 ? 'bg-[var(--color-bg-tertiary)]' : 'bg-[var(--color-bg-secondary)]'}`} style={{ color: '#1B2A4A' }}>
-                    {agent.name}
-                    {agent.agentCode && <span className="text-text-tertiary font-normal ml-1">({agent.agentCode})</span>}
-                  </td>
-                  {agent.monthlyData.map(md => (
-                    <React.Fragment key={md.monthKey}>
-                      <td className="px-2 py-2 text-right font-mono">{md.collected > 0 ? formatCurrency(md.collected, 'AED') : '—'}</td>
-                      <td className={`px-2 py-2 text-right font-mono ${md.isPayable ? 'text-emerald-600 font-semibold' : 'text-text-tertiary'}`}>
-                        {md.commission > 0 ? formatCurrency(md.commission, 'AED') : '—'}
-                      </td>
+      <div className="flex-1 space-y-5 pt-5">
+        {/* Agent commission table */}
+        <section className={PANEL_CLASS} aria-labelledby="agent-commission-title">
+          <div className="border-b border-[var(--color-border)] px-4 py-3">
+            <h2 id="agent-commission-title" className="text-[15px] font-semibold text-text-primary">Agent commission</h2>
+            <p className="mt-0.5 text-[12px] text-text-tertiary">0.75% of each agent&rsquo;s own collections, last six months.</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full whitespace-nowrap text-[13px]">
+              <thead className="bg-[var(--color-bg-tertiary)] text-[12px] text-text-tertiary">
+                <tr>
+                  <th scope="col" rowSpan={2} className={`${TH_CLASS} sticky left-0 bg-[var(--color-bg-tertiary)] text-left align-bottom`}>Agent</th>
+                  {months.map(m => (
+                    <th key={m.monthKey} scope="colgroup" colSpan={2} className={`${TH_CLASS} border-l border-[var(--color-border)] text-center`}>
+                      <span className="text-text-secondary">{m.label}</span>
+                      <span className="ml-1.5">{m.isPayable ? 'payable' : `${m.monthsUntilPayable} mo left`}</span>
+                    </th>
+                  ))}
+                  <th scope="col" rowSpan={2} className={`${TH_CLASS} border-l border-[var(--color-border)] text-right align-bottom`}>Total payable</th>
+                  <th scope="col" rowSpan={2} className={`${TH_CLASS} text-right align-bottom`}>Total pending</th>
+                </tr>
+                <tr className="border-b border-[var(--color-border)]">
+                  {months.map(m => (
+                    <React.Fragment key={m.monthKey + '-sub'}>
+                      <th scope="col" className="border-l border-[var(--color-border)] px-3 pb-2 text-right font-normal">Collected</th>
+                      <th scope="col" className="px-3 pb-2 text-right font-normal">Commission</th>
                     </React.Fragment>
                   ))}
-                  <td className="px-3 py-2 text-right font-mono font-bold text-emerald-600">{formatCurrency(agent.payableCommission, 'AED')}</td>
-                  <td className="px-3 py-2 text-right font-mono" style={{ color: '#F28C28' }}>{formatCurrency(agent.pendingCommission, 'AED')}</td>
                 </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="font-bold" style={{ background: '#1B2A4A', color: 'white' }}>
-                <td className="px-3 py-2.5 sticky left-0" style={{ background: '#1B2A4A' }}>TOTAL AGENTS</td>
-                {months.map(m => {
-                  const mTotal = agentData.reduce((s, a) => s + (a.monthlyData.find(md => md.monthKey === m.monthKey)?.collected || 0), 0);
-                  const mComm = agentData.reduce((s, a) => s + (a.monthlyData.find(md => md.monthKey === m.monthKey)?.commission || 0), 0);
+              </thead>
+              <tbody className="divide-y divide-[var(--color-border)]">
+                {agentData.map(agent => (
+                  <tr key={agent.name}>
+                    <td className="sticky left-0 bg-[var(--color-bg-secondary)] px-3 py-2 text-text-primary">
+                      {agent.name}
+                      {agent.agentCode && <span className="ml-1.5 font-mono text-[12px] text-text-tertiary">{agent.agentCode}</span>}
+                    </td>
+                    {agent.monthlyData.map(md => (
+                      <React.Fragment key={md.monthKey}>
+                        <td className={`${NUM_CLASS} border-l border-[var(--color-border)]`}>{md.collected > 0 ? formatCurrency(md.collected, 'AED') : '—'}</td>
+                        <td className={`px-3 py-2 text-right font-mono ${md.isPayable ? 'text-text-primary' : 'text-text-tertiary'}`}>
+                          {md.commission > 0 ? formatCurrency(md.commission, 'AED') : '—'}
+                        </td>
+                      </React.Fragment>
+                    ))}
+                    <td className={`${NUM_CLASS} border-l border-[var(--color-border)] font-medium`}>{formatCurrency(agent.payableCommission, 'AED')}</td>
+                    <td className="px-3 py-2 text-right font-mono text-text-tertiary">{formatCurrency(agent.pendingCommission, 'AED')}</td>
+                  </tr>
+                ))}
+                {agentData.length === 0 && (
+                  <tr>
+                    <td colSpan={months.length * 2 + 3} className="px-3 py-8 text-center text-text-secondary">No agents to report on.</td>
+                  </tr>
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-[var(--color-border-strong)] bg-[var(--color-bg-tertiary)] font-medium">
+                  <td className="sticky left-0 bg-[var(--color-bg-tertiary)] px-3 py-2.5 text-text-primary">All agents</td>
+                  {months.map(m => {
+                    const mTotal = agentData.reduce((s, a) => s + (a.monthlyData.find(md => md.monthKey === m.monthKey)?.collected || 0), 0);
+                    const mComm = agentData.reduce((s, a) => s + (a.monthlyData.find(md => md.monthKey === m.monthKey)?.commission || 0), 0);
+                    return (
+                      <React.Fragment key={m.monthKey + '-total'}>
+                        <td className={`${NUM_CLASS} border-l border-[var(--color-border)]`}>{formatCurrency(mTotal, 'AED')}</td>
+                        <td className={NUM_CLASS}>{formatCurrency(mComm, 'AED')}</td>
+                      </React.Fragment>
+                    );
+                  })}
+                  <td className={`${NUM_CLASS} border-l border-[var(--color-border)]`}>{formatCurrency(agentPayableTotal, 'AED')}</td>
+                  <td className={NUM_CLASS}>{formatCurrency(agentPendingTotal, 'AED')}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </section>
+
+        {/* Manager commission table */}
+        <section className={PANEL_CLASS} aria-labelledby="manager-commission-title">
+          <div className="border-b border-[var(--color-border)] px-4 py-3">
+            <h2 id="manager-commission-title" className="text-[15px] font-semibold text-text-primary">Manager commission</h2>
+            <p className="mt-0.5 text-[12px] text-text-tertiary">0.25% of total team recovery.</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full whitespace-nowrap text-[13px]">
+              <thead className="bg-[var(--color-bg-tertiary)] text-[12px] text-text-tertiary">
+                <tr>
+                  <th scope="col" className={`${TH_CLASS} text-left`}>Month</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Team recovery</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Manager commission</th>
+                  <th scope="col" className={`${TH_CLASS} text-left`}>Status</th>
+                  <th scope="col" className={`${TH_CLASS} text-left`}>Payable from</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--color-border)]">
+                {managerData.map(m => {
+                  const payableDate = new Date(m.start);
+                  payableDate.setMonth(payableDate.getMonth() + 3);
                   return (
-                    <React.Fragment key={m.monthKey + '-total'}>
-                      <td className="px-2 py-2.5 text-right font-mono">{formatCurrency(mTotal, 'AED')}</td>
-                      <td className="px-2 py-2.5 text-right font-mono">{formatCurrency(mComm, 'AED')}</td>
-                    </React.Fragment>
+                    <tr key={m.monthKey}>
+                      <td className="px-3 py-2.5 text-text-primary">{m.label}</td>
+                      <td className={NUM_CLASS}>{formatCurrency(m.teamTotal, 'AED')}</td>
+                      <td className={NUM_CLASS}>{formatCurrency(m.managerCommission, 'AED')}</td>
+                      <td className="px-3 py-2.5">
+                        {m.isPayable ? (
+                          <span className="rounded-sm bg-[var(--color-success-light)] px-1.5 py-0.5 text-[12px] text-[var(--color-success)]">Payable</span>
+                        ) : (
+                          <span className="text-[12px] text-text-secondary">
+                            Pending, <span className="font-mono">{m.monthsUntilPayable}</span> mo left
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-[12px] text-text-secondary">
+                        {payableDate.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
+                      </td>
+                    </tr>
                   );
                 })}
-                <td className="px-3 py-2.5 text-right font-mono" style={{ color: '#34D399' }}>{formatCurrency(agentData.reduce((s, a) => s + a.payableCommission, 0), 'AED')}</td>
-                <td className="px-3 py-2.5 text-right font-mono" style={{ color: '#F2A860' }}>{formatCurrency(agentData.reduce((s, a) => s + a.pendingCommission, 0), 'AED')}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>
-
-      {/* Manager Commission Table */}
-      <div className="panel overflow-hidden">
-        <div className="px-4 py-3 border-b border-[var(--color-border)]">
-          <h3 className="text-sm font-bold text-text-primary">Manager Commission (0.25% of Total Team Recovery)</h3>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-[11px] whitespace-nowrap">
-            <thead>
-              <tr style={{ background: '#F28C28' }} className="text-white">
-                <th className="px-3 py-2.5 text-left font-semibold">Month</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Team Total Recovery</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Manager Commission (0.25%)</th>
-                <th className="px-3 py-2.5 text-center font-semibold">Status</th>
-                <th className="px-3 py-2.5 text-center font-semibold">Payable Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {managerData.map((m, i) => {
-                const payableDate = new Date(m.start);
-                payableDate.setMonth(payableDate.getMonth() + 3);
-                return (
-                  <tr key={m.monthKey} className={`border-b border-[var(--color-border)] ${i % 2 ? 'bg-[var(--color-bg-tertiary)]' : ''}`}>
-                    <td className="px-3 py-2.5 font-semibold" style={{ color: '#1B2A4A' }}>{m.label}</td>
-                    <td className="px-3 py-2.5 text-right font-mono font-semibold">{formatCurrency(m.teamTotal, 'AED')}</td>
-                    <td className="px-3 py-2.5 text-right font-mono font-bold" style={{ color: '#F28C28' }}>{formatCurrency(m.managerCommission, 'AED')}</td>
-                    <td className="px-3 py-2.5 text-center">
-                      {m.isPayable ? (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700">PAYABLE</span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700">PENDING ({m.monthsUntilPayable}m)</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2.5 text-center text-text-secondary">
-                      {payableDate.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="font-bold" style={{ background: '#1B2A4A', color: 'white' }}>
-                <td className="px-3 py-2.5">TOTAL</td>
-                <td className="px-3 py-2.5 text-right font-mono">{formatCurrency(managerData.reduce((s, m) => s + m.teamTotal, 0), 'AED')}</td>
-                <td className="px-3 py-2.5 text-right font-mono" style={{ color: '#F2A860' }}>{formatCurrency(managerData.reduce((s, m) => s + m.managerCommission, 0), 'AED')}</td>
-                <td className="px-3 py-2.5 text-center">
-                  <span className="text-emerald-400">{formatCurrency(managerTotalPayable, 'AED')} payable</span>
-                </td>
-                <td className="px-3 py-2.5"></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-[var(--color-border-strong)] bg-[var(--color-bg-tertiary)] font-medium">
+                  <td className="px-3 py-2.5 text-text-primary">Total</td>
+                  <td className={NUM_CLASS}>{formatCurrency(managerData.reduce((s, m) => s + m.teamTotal, 0), 'AED')}</td>
+                  <td className={NUM_CLASS}>{formatCurrency(managerData.reduce((s, m) => s + m.managerCommission, 0), 'AED')}</td>
+                  <td className="px-3 py-2.5 text-[12px] font-normal text-text-secondary" colSpan={2}>
+                    <span className="font-mono text-text-primary">{formatCurrency(managerTotalPayable, 'AED')}</span> payable
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </section>
       </div>
     </div>
   );

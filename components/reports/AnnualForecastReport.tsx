@@ -4,7 +4,7 @@ import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, Legend, Ca
 import Card from '../shared/Card';
 import KpiCard from '../shared/KpiCard';
 import { ICONS, banks } from '../../constants';
-import { convertToAED, formatCurrency } from '../../utils';
+import { convertToAED, formatCurrency, formatAxisNumber } from '../../utils';
 
 interface AnnualForecastReportProps {
   cases: EnrichedCase[];
@@ -138,7 +138,7 @@ const AnnualForecastReport: React.FC<AnnualForecastReportProps> = ({ cases, coor
                 </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
               <XAxis dataKey="name" stroke="var(--color-text-secondary)" className="text-xs" tickLine={false} axisLine={false} />
-              <YAxis stroke="var(--color-text-secondary)" className="text-xs" tickFormatter={val => `${val / 1000}k`} tickLine={false} axisLine={false}/>
+              <YAxis stroke="var(--color-text-secondary)" className="text-xs" tickFormatter={formatAxisNumber} tickLine={false} axisLine={false}/>
               <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(59, 130, 246, 0.1)' }}/>
               <Legend wrapperStyle={{ color: 'var(--color-text-secondary)' }} />
               <Area type="monotone" dataKey="Projected" stroke="var(--gradient-end)" fill="url(#areaGradient2)" strokeWidth={2} />

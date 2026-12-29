@@ -91,163 +91,24 @@ export const STATUS_MAP: Record<CRMStatus, SubStatus[]> = {
 
 export const UNASSIGNED_USER: User = { id: 'unassigned-user-id', name: 'Unassigned', role: Role.OFFICER };
 
-// Demo mode credentials are validated in AuthContext — not stored in plain text here
-export const USERS: User[] = [
-  UNASSIGNED_USER,
-  { id: 'user-0', name: 'Admin', role: Role.ADMIN },
-  { id: 'user-ceo', name: 'CEO', role: Role.CEO },
-  { id: 'user-1', name: 'Manager', role: Role.MANAGER },
-  { id: 'user-finance', name: 'Finance', role: Role.FINANCE },
-];
+export const USERS: User[] = [UNASSIGNED_USER];
 
 export const COORDINATORS: User[] = USERS.filter(u => u.role === Role.OFFICER);
 
 
-// --- DATA GENERATION ---
-let generatedDebtors: Debtor[] = [];
-let generatedLoans: Loan[] = [];
-let generatedCases: Case[] = [];
-
-const productTypes = ['Personal Loan', 'Auto Loan', 'Credit Card', 'Mortgage'];
-const subProductTypes = ['VISA CARD', 'MASTER CARD', 'PL', 'SME', 'OD'];
+// No sample records. Users, debtors, loans and cases come only from the server;
+// these start empty so a failed load shows an empty screen, never invented people.
 export const banks = [
     'ABK', 'ADIB', 'AL-RAJHI', 'ALAB', 'ALAMANA', 'ALGHANIM', 'ALSALAM-BAH', 'AMEX-BAH', 
     'AMEX-QAR', 'AMLAK', 'BURGAN', 'CREDI', 'DIB', 'DUKHAN', 'EIB', 'FAB', 'FLOOSS', 'GBK', 
     'GF', 'KFH-BAH', 'KFH-KWT', 'MASH', 'MASH-QAR', 'MUSCAT', 'NBF', 'NBK', 'NBO', 'NBUQ', 
     'NFO', 'QNB', 'RAK', 'RIYAD', 'SAB', 'SIB', 'SNB'
 ];
-const bankCurrencyMap: Record<string, 'AED' | 'SAR' | 'BHD' | 'KWD'> = {
-    'ALAB': 'AED', 'DIB': 'AED', 'ADIB': 'AED', 'ABK': 'AED', 'ALAMANA': 'AED', 'AMLAK': 'AED', 'EIB': 'AED', 'FAB': 'AED', 'MASH': 'AED', 'NBF': 'AED', 'RAK': 'AED', 'SIB': 'AED', 'FLOOSS': 'AED', 'NFO': 'AED',
-    'SAB': 'SAR', 'SNB': 'SAR', 'AL-RAJHI': 'SAR', 'RIYAD': 'SAR',
-    'ALSALAM-BAH': 'BHD', 'AMEX-BAH': 'BHD', 'CREDI': 'BHD', 'KFH-BAH': 'BHD', 'GF': 'BHD',
-    'ALGHANIM': 'KWD', 'BURGAN': 'KWD', 'GBK': 'KWD', 'KFH-KWT': 'KWD', 'NBK': 'KWD',
-};
 
-const firstNames = ['James', 'Mary', 'Robert', 'Patricia', 'John', 'Jennifer', 'Michael', 'Linda', 'David', 'Elizabeth', 'William', 'Barbara', 'SHAH', 'SAMI', 'MUHAMMAD', 'RIZWAN', 'SYED', 'IMRAN', 'FURQAN', 'ALLEN', 'TABISH', 'WASEEM', 'SALAH', 'FAZAL', 'NAUMAN', 'ABDULKHALIQ', 'GHOZIR'];
-const lastNames = ['Smith', 'Jones', 'Williams', 'Brown', 'Davis', 'Miller', 'Wilson', 'Moore', 'Taylor', 'Anderson', 'Thomas', 'Jackson', 'SHEHRYAR', 'MOHAMMAD', 'MUBIN', 'KHAN', 'NAZIR', 'WAHAB', 'IQBAL', 'ATIQ', 'SAQIB', 'ALI', 'AZAM'];
-const crmStatuses = Object.values(CRMStatus);
-const statusCodes = ['NEW', 'CB', 'FRESHCASE', 'RE-ASSIGN', 'Inactive to Active', 'UNASSIGNED'];
+export const DEBTORS: Debtor[] = [];
+export const LOANS: Loan[] = [];
+export const CASES: Case[] = [];
 
-let caseCounter = 1;
-
-const createCase = (officer: User | null, bank: string | null) => {
-    const debtorId = `debtor-gen-${caseCounter}`;
-    const loanId = `loan-gen-${caseCounter}`;
-    const caseId = `case-gen-${caseCounter}`;
-    const randomFirstName = firstNames[Math.floor(Math.random() * firstNames.length)];
-    const randomLastName = lastNames[Math.floor(Math.random() * lastNames.length)];
-    const assignedCoordinator = officer || UNASSIGNED_USER;
-
-    const newDebtor: Debtor = {
-        id: debtorId,
-        name: `${randomFirstName} ${randomLastName}`,
-        emails: [`user${caseCounter}@example.com`],
-        phones: [`97150${String(Math.floor(Math.random()*9000000)+1000000)}`],
-        address: `${caseCounter} Generated St, Codeville, USA`,
-        passport: `P${Math.floor(Math.random() * 900000) + 100000}`,
-        cnic: `${Math.floor(Math.random() * 90000)}-${Math.floor(Math.random() * 9000000)}-${Math.floor(Math.random()*9)}`,
-        eid: `EID${Math.floor(Math.random() * 90000000) + 10000000}`,
-        dob: new Date(Date.now() - (18 + Math.floor(Math.random() * 50)) * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-        tracingHistory: [],
-    };
-    
-    if (Math.random() > 0.8) {
-        newDebtor.tracingHistory.push({
-            timestamp: new Date(Date.now() - (30 * 24 * 60 * 60 * 1000)).toISOString(),
-            note: 'Found potential new employer through online search: "Global Innovations Inc."',
-            officerId: assignedCoordinator.id,
-        });
-    }
-
-
-    generatedDebtors.push(newDebtor);
-
-    if (Math.random() > 0.5) {
-        newDebtor.emails.push(`alt.${randomLastName.toLowerCase()}${caseCounter}@example.com`);
-    }
-    if (Math.random() > 0.3) {
-        newDebtor.phones.push(`97155${String(Math.floor(Math.random()*9000000)+1000000)}`);
-    }
-     if (Math.random() > 0.8) {
-        newDebtor.phones.push(`97152${String(Math.floor(Math.random()*9000000)+1000000)}`);
-    }
-
-
-    const originalAmount = Math.floor(Math.random() * 45000) + 5000;
-    const currentBalance = Math.floor(Math.random() * originalAmount);
-    const selectedBank = bank || banks[Math.floor(Math.random() * banks.length)];
-    const lpdDate = new Date(Date.now() - Math.floor(Math.random() * 180 * 24 * 60 * 60 * 1000));
-
-    generatedLoans.push({
-        id: loanId,
-        debtorId: debtorId,
-        accountNumber: `MA${Math.floor(Math.random() * 900000)}`,
-        originalAmount: originalAmount,
-        currentBalance: currentBalance,
-        product: productTypes[Math.floor(Math.random() * productTypes.length)],
-        bank: selectedBank,
-        currency: bankCurrencyMap[selectedBank] || 'AED',
-        subProduct: subProductTypes[Math.floor(Math.random() * subProductTypes.length)],
-        bucket: `Recovery`,
-        lpd: lpdDate.toISOString().split('T')[0],
-        wod: Math.random() > 0.95 ? new Date(Date.now() - Math.floor(Math.random() * 30 * 24 * 60 * 60 * 1000)).toISOString().split('T')[0] : undefined,
-        cif: `CIF${Math.floor(Math.random() * 900000) + 100000}`,
-    });
-    
-    let statusCode = statusCodes[Math.floor(Math.random() * statusCodes.length)];
-    if (!officer) {
-        statusCode = 'UNASSIGNED';
-    }
-
-    const creationDate = new Date(Date.now() - Math.floor(Math.random() * 90) * 24 * 60 * 60 * 1000);
-    
-    const crmStatus = crmStatuses[Math.floor(Math.random() * crmStatuses.length)];
-    const possibleSubStatuses = STATUS_MAP[crmStatus] || [];
-    const subStatus = possibleSubStatuses.length > 0 
-        ? possibleSubStatuses[Math.floor(Math.random() * possibleSubStatuses.length)] 
-        : SubStatus.NONE;
-    
-    const actionDate = new Date(creationDate.getTime() + Math.random() * (new Date().getTime() - creationDate.getTime()));
-    const nextFollowUpDate = crmStatus !== CRMStatus.CLOSED ? new Date(Date.now() + Math.floor(Math.random() * 14 - 4) * 24 * 60 * 60 * 1000) : null;
-
-    const history: Action[] = [{
-        id: `act-gen-${caseCounter}-1`, caseId: caseId, type: ActionType.SOFT_CALL,
-        timestamp: actionDate.toISOString(), officerId: assignedCoordinator.id, notes: 'Initial contact attempt made.',
-        nextFollowUp: nextFollowUpDate ? nextFollowUpDate.toISOString() : null,
-    }];
-
-    generatedCases.push({
-        id: caseId, debtorId: debtorId, loanId: loanId, assignedOfficerId: assignedCoordinator.id,
-        crmStatus: crmStatus, subStatus: subStatus, creationDate: creationDate.toISOString(),
-        lastContactDate: actionDate.toISOString(), contactStatus: Math.random() > 0.5 ? 'Contact' : 'Non Contact',
-        workStatus: Math.random() > 0.3 ? 'Work' : 'Non Work', tracingStatus: Math.random() > 0.8 ? 'Pending Tracing' : 'Tracing Not Avail',
-        statusCode: statusCode, cyber: Math.random() > 0.5 ? 'Yes' : 'No', history: history,
-        auditLog: [{
-            id: `log-gen-${caseCounter}-1`, caseId: caseId, timestamp: creationDate.toISOString(),
-            userId: 'user-1', details: `Case assigned to ${assignedCoordinator.name}.`,
-        }],
-    });
-
-    caseCounter++;
-}
-
-// Generate exactly 3 cases for each bank
-const assignableCoordinators = COORDINATORS.filter(c => c.id !== UNASSIGNED_USER.id);
-let coordinatorIndex = 0;
-for (const bank of banks) {
-    for (let i = 0; i < 3; i++) {
-        const officer = assignableCoordinators.length > 0 ? assignableCoordinators[coordinatorIndex % assignableCoordinators.length] : UNASSIGNED_USER;
-        createCase(officer, bank);
-        coordinatorIndex++;
-    }
-}
-
-
-export let DEBTORS: Debtor[] = generatedDebtors;
-export let LOANS: Loan[] = generatedLoans;
-export let CASES: Case[] = generatedCases;
-
-// --- END DATA GENERATION ---
 
 
 export const WORKFLOW_STEPS = [
@@ -262,135 +123,134 @@ export const SIDEBAR_NAV_ITEMS: NavItem[] = [
     // ═══ OFFICER: Clean, minimal — only what they need daily ═══
     { label: 'Dashboard', view: 'dashboard-officer', icon: ICONS.dashboard, roles: [Role.OFFICER] },
     { label: 'Today\'s Focus', view: 'daily-focus', icon: ICONS.bolt, roles: [Role.OFFICER] },
-    { label: 'Work Queue', view: 'work-queue', icon: ICONS.bolt, roles: [Role.OFFICER] },
-    { label: 'Call Logger', view: 'call-logger', icon: ICONS.activities, roles: [Role.OFFICER] },
-    { label: 'Field Visits', view: 'field-visits', icon: ICONS.mapPin, roles: [Role.OFFICER] },
-    { label: 'Team Floor', view: 'team-floor', icon: ICONS.team, roles: [Role.OFFICER] },
-    { label: 'New Allocations', view: 'new-allocations', icon: ICONS.plus, roles: [Role.OFFICER] },
-    { label: 'My Cases', view: 'cases', icon: ICONS.case, roles: [Role.OFFICER] },
-    { label: 'My Tasks', view: 'productivity', icon: ICONS.activities, roles: [Role.OFFICER] },
-    { label: 'Liability Emails', view: 'liability-emails', icon: ICONS.payment, roles: [Role.OFFICER] },
+    { label: 'Work queue', view: 'work-queue', icon: ICONS.bolt, roles: [Role.OFFICER] },
+    { label: 'Call logger', view: 'call-logger', icon: ICONS.activities, roles: [Role.OFFICER] },
+    { label: 'Field visits', view: 'field-visits', icon: ICONS.mapPin, roles: [Role.OFFICER] },
+    { label: 'Team floor', view: 'team-floor', icon: ICONS.team, roles: [Role.OFFICER] },
+    { label: 'New allocations', view: 'new-allocations', icon: ICONS.plus, roles: [Role.OFFICER] },
+    { label: 'My cases', view: 'cases', icon: ICONS.case, roles: [Role.OFFICER] },
+    { label: 'My tasks', view: 'productivity', icon: ICONS.activities, roles: [Role.OFFICER] },
+    // 'liability-emails' is deliberately not in the menu: the screen drafts letters in a bank's own name
+    // with an invented principal/interest split. It must not be reachable until the owner decides its future.
     { label: 'Attendance', view: 'attendance-portal', icon: ICONS.calendar, roles: [Role.OFFICER] },
-    { label: 'Skip Tracing (PK)', view: 'pk-tracing', icon: ICONS.search, roles: [Role.OFFICER] },
-    { label: 'Recovery Coach', view: 'recovery-coach', icon: ICONS.lightbulb, roles: [Role.OFFICER] },
-    { label: 'Voice Call Studio', view: 'voice-studio', icon: ICONS.phone, roles: [Role.OFFICER] },
-    { label: 'Crystal Ball', view: 'crystal-ball', icon: ICONS.eye, roles: [Role.OFFICER] },
-    { label: 'My XP & Badges', view: 'officer-xp', icon: ICONS.performance, roles: [Role.OFFICER] },
-    { label: 'Negotiation Simulator', view: 'negotiation-sim', icon: ICONS.activities, roles: [Role.OFFICER] },
-    { label: 'Recall Engine', view: 'recall-engine', icon: ICONS.bell, roles: [Role.OFFICER] },
-    { label: 'Bulk Send', view: 'bulk-comms', icon: ICONS.email, roles: [Role.OFFICER] },
-    { label: 'Day-End Report', view: 'daily-report', icon: ICONS.documentReport, roles: [Role.OFFICER] },
+    { label: 'Skip tracing (PK)', view: 'pk-tracing', icon: ICONS.search, roles: [Role.OFFICER] },
+    { label: 'Recovery coach', view: 'recovery-coach', icon: ICONS.lightbulb, roles: [Role.OFFICER] },
+    { label: 'Voice call studio', view: 'voice-studio', icon: ICONS.phone, roles: [Role.OFFICER] },
+    { label: 'Crystal ball', view: 'crystal-ball', icon: ICONS.eye, roles: [Role.OFFICER] },
+    { label: 'My XP & badges', view: 'officer-xp', icon: ICONS.performance, roles: [Role.OFFICER] },
+    { label: 'Negotiation simulator', view: 'negotiation-sim', icon: ICONS.activities, roles: [Role.OFFICER] },
+    { label: 'Recall engine', view: 'recall-engine', icon: ICONS.bell, roles: [Role.OFFICER] },
+    { label: 'Bulk send', view: 'bulk-comms', icon: ICONS.email, roles: [Role.OFFICER] },
+    { label: 'Day-end report', view: 'daily-report', icon: ICONS.documentReport, roles: [Role.OFFICER] },
 
     // ═══ MANAGER: Operations focused ═══
     { label: 'Dashboard', view: 'dashboard-manager', icon: ICONS.dashboard, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Executive View', view: 'exec-dashboard', icon: ICONS.performance, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Team Focus', view: 'daily-focus', icon: ICONS.bolt, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Executive view', view: 'exec-dashboard', icon: ICONS.performance, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Team focus', view: 'daily-focus', icon: ICONS.bolt, roles: [Role.MANAGER, Role.ADMIN] },
     { label: 'Cases', view: '', isHeading: true, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'All Cases', view: 'cases', icon: ICONS.case, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'All cases', view: 'cases', icon: ICONS.case, roles: [Role.MANAGER, Role.ADMIN] },
     { label: 'Import & Google Sheets', view: 'import-center', icon: ICONS.upload, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Search Cases', view: 'search', icon: ICONS.search, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Skip Tracing (PK)', view: 'pk-tracing', icon: ICONS.search, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Recall Engine', view: 'recall-engine', icon: ICONS.bell, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Connected Debtors', view: 'connected-debtors', icon: ICONS.filter, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Bulk Send', view: 'bulk-comms', icon: ICONS.email, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Pipeline Board', view: 'kanban', icon: ICONS.filter, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Team Allocation', view: 'team', icon: ICONS.team, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Pending Withdrawals', view: 'pending-withdrawals', icon: ICONS.archive, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Withdrawn Cases', view: 'withdrawn-cases', icon: ICONS.archive, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Field Visits', view: 'field-visits', icon: ICONS.mapPin, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Bank Drafts', view: 'bank-drafts', icon: ICONS.payment, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Search cases', view: 'search', icon: ICONS.search, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Skip tracing (PK)', view: 'pk-tracing', icon: ICONS.search, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Recall engine', view: 'recall-engine', icon: ICONS.bell, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Connected debtors', view: 'connected-debtors', icon: ICONS.filter, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Bulk send', view: 'bulk-comms', icon: ICONS.email, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Pipeline board', view: 'kanban', icon: ICONS.filter, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Team allocation', view: 'team', icon: ICONS.team, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Pending withdrawals', view: 'pending-withdrawals', icon: ICONS.archive, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Inactive cases', view: 'withdrawn-cases', icon: ICONS.archive, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Field visits', view: 'field-visits', icon: ICONS.mapPin, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Bank drafts', view: 'bank-drafts', icon: ICONS.payment, roles: [Role.MANAGER, Role.ADMIN] },
     { label: 'Reports', view: '', isHeading: true, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Summary Report', view: 'summary-report', icon: ICONS.performance, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Status Matrix', view: 'status-matrix', icon: ICONS.filter, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Allocation Report', view: 'allocation-report', icon: ICONS.documentReport, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Annual Forecast', view: 'annual-forecast', icon: ICONS.documentReport, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Day-End Report', view: 'daily-report', icon: ICONS.documentReport, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Promise Dashboard', view: 'promise-dashboard', icon: ICONS.calendar, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Summary report', view: 'summary-report', icon: ICONS.performance, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Status matrix', view: 'status-matrix', icon: ICONS.filter, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Allocation report', view: 'allocation-report', icon: ICONS.documentReport, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Annual forecast', view: 'annual-forecast', icon: ICONS.documentReport, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Day-end report', view: 'daily-report', icon: ICONS.documentReport, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Promise dashboard', view: 'promise-dashboard', icon: ICONS.calendar, roles: [Role.MANAGER, Role.ADMIN] },
     { label: 'Analytics', view: '', isHeading: true, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Portfolio Insights', view: 'ai-insights', icon: ICONS.performance, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Vintage Analyzer', view: 'vintage-ai', icon: ICONS.lightbulb, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Case Intake', view: 'case-intake', icon: ICONS.plus, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Bank Intelligence', view: 'bank-intel', icon: ICONS.payment, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Negotiation Simulator', view: 'negotiation-sim', icon: ICONS.activities, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Crystal Ball', view: 'crystal-ball', icon: ICONS.eye, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Family Network', view: 'family-network', icon: ICONS.team, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Voice Call Studio', view: 'voice-studio', icon: ICONS.phone, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Team XP Leaderboard', view: 'officer-xp', icon: ICONS.performance, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Portfolio Intelligence', view: 'portfolio-intelligence', icon: ICONS.filter, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Portfolio Aging', view: 'portfolio-aging-ai', icon: ICONS.export, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Team Leaderboard', view: 'productivity', icon: ICONS.performance, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Portfolio insights', view: 'ai-insights', icon: ICONS.performance, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Vintage analyzer', view: 'vintage-ai', icon: ICONS.lightbulb, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Case intake', view: 'case-intake', icon: ICONS.plus, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Bank intelligence', view: 'bank-intel', icon: ICONS.payment, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Negotiation simulator', view: 'negotiation-sim', icon: ICONS.activities, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Crystal ball', view: 'crystal-ball', icon: ICONS.eye, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Family network', view: 'family-network', icon: ICONS.team, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Voice call studio', view: 'voice-studio', icon: ICONS.phone, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Team XP leaderboard', view: 'officer-xp', icon: ICONS.performance, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Portfolio intelligence', view: 'portfolio-intelligence', icon: ICONS.filter, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Portfolio aging', view: 'portfolio-aging-ai', icon: ICONS.export, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Team leaderboard', view: 'productivity', icon: ICONS.performance, roles: [Role.MANAGER, Role.ADMIN] },
     { label: 'People', view: '', isHeading: true, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'User Management', view: 'users', icon: ICONS.team, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Team Floor', view: 'team-floor', icon: ICONS.team, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Officer Activity Log', view: 'activity-log', icon: ICONS.activities, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Recovery Coach', view: 'recovery-coach', icon: ICONS.lightbulb, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'HR Dashboard', view: 'hr-dashboard', icon: ICONS.user, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Notification Center', view: 'notification-center', icon: ICONS.bell, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Help Requests', view: 'help-requests', icon: ICONS.info, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Duplicates Review', view: 'duplicates-review', icon: ICONS.search, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'User management', view: 'users', icon: ICONS.team, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Team floor', view: 'team-floor', icon: ICONS.team, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Officer activity log', view: 'activity-log', icon: ICONS.activities, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Recovery coach', view: 'recovery-coach', icon: ICONS.lightbulb, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'HR dashboard', view: 'hr-dashboard', icon: ICONS.user, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Notification center', view: 'notification-center', icon: ICONS.bell, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Help requests', view: 'help-requests', icon: ICONS.info, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Duplicates review', view: 'duplicates-review', icon: ICONS.search, roles: [Role.MANAGER, Role.ADMIN] },
     { label: 'Reports', view: '', isHeading: true, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Custom Reports', view: 'custom-reports', icon: ICONS.documentReport, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Debtor Portal Preview', view: 'debtor-portal', icon: ICONS.user, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Legal & Finance', view: '', isHeading: true, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Bank Legal Tracker', view: 'legal', icon: ICONS.legal, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Cheque / PDC Tracker', view: 'cheque-tracker', icon: ICONS.payment, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Custom reports', view: 'custom-reports', icon: ICONS.documentReport, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Legal & finance', view: '', isHeading: true, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Bank legal tracker', view: 'legal', icon: ICONS.legal, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Cheque / PDC tracker', view: 'cheque-tracker', icon: ICONS.payment, roles: [Role.MANAGER, Role.ADMIN] },
     { label: 'Automation', view: '', isHeading: true, roles: [Role.MANAGER, Role.ADMIN] },
-    { label: 'Workflow Rules', view: 'workflow-automation', icon: ICONS.bolt, roles: [Role.MANAGER, Role.ADMIN] },
+    { label: 'Workflow rules', view: 'workflow-automation', icon: ICONS.bolt, roles: [Role.MANAGER, Role.ADMIN] },
 
     // ═══ CEO: Strategic view ═══
-    { label: 'Command Center', view: 'ceo-command', icon: ICONS.dashboard, roles: [Role.CEO] },
-    { label: 'Executive View', view: 'exec-dashboard', icon: ICONS.performance, roles: [Role.CEO] },
-    { label: 'Crystal Ball', view: 'crystal-ball', icon: ICONS.eye, roles: [Role.CEO] },
-    { label: 'Family Network', view: 'family-network', icon: ICONS.team, roles: [Role.CEO] },
-    { label: 'Team XP Leaderboard', view: 'officer-xp', icon: ICONS.performance, roles: [Role.CEO] },
+    { label: 'Headline figures', view: 'ceo-command', icon: ICONS.dashboard, roles: [Role.CEO] },
+    { label: 'Executive view', view: 'exec-dashboard', icon: ICONS.performance, roles: [Role.CEO] },
+    { label: 'Crystal ball', view: 'crystal-ball', icon: ICONS.eye, roles: [Role.CEO] },
+    { label: 'Family network', view: 'family-network', icon: ICONS.team, roles: [Role.CEO] },
+    { label: 'Team XP leaderboard', view: 'officer-xp', icon: ICONS.performance, roles: [Role.CEO] },
     { label: 'Overview', view: 'dashboard-ceo', icon: ICONS.performance, roles: [Role.CEO] },
     { label: 'Intelligence', view: '', isHeading: true, roles: [Role.CEO] },
-    { label: 'Portfolio Analytics', view: 'ai-insights', icon: ICONS.performance, roles: [Role.CEO] },
-    { label: 'Vintage Analyzer', view: 'vintage-ai', icon: ICONS.lightbulb, roles: [Role.CEO] },
-    { label: 'Case Intake', view: 'case-intake', icon: ICONS.plus, roles: [Role.CEO] },
-    { label: 'Bank Intelligence', view: 'bank-intel', icon: ICONS.payment, roles: [Role.CEO] },
-    { label: 'Recovery Forecast', view: 'ai-forecast', icon: ICONS.documentReport, roles: [Role.CEO] },
-    { label: 'Portfolio Intelligence', view: 'portfolio-intelligence', icon: ICONS.filter, roles: [Role.CEO] },
-    { label: 'Portfolio Aging', view: 'portfolio-aging', icon: ICONS.export, roles: [Role.CEO] },
+    { label: 'Portfolio analytics', view: 'ai-insights', icon: ICONS.performance, roles: [Role.CEO] },
+    { label: 'Vintage analyzer', view: 'vintage-ai', icon: ICONS.lightbulb, roles: [Role.CEO] },
+    { label: 'Case intake', view: 'case-intake', icon: ICONS.plus, roles: [Role.CEO] },
+    { label: 'Bank intelligence', view: 'bank-intel', icon: ICONS.payment, roles: [Role.CEO] },
+    { label: 'Recovery forecast', view: 'ai-forecast', icon: ICONS.documentReport, roles: [Role.CEO] },
+    { label: 'Portfolio intelligence', view: 'portfolio-intelligence', icon: ICONS.filter, roles: [Role.CEO] },
+    { label: 'Portfolio aging', view: 'portfolio-aging', icon: ICONS.export, roles: [Role.CEO] },
     { label: 'Operations', view: '', isHeading: true, roles: [Role.CEO] },
-    { label: 'All Cases', view: 'cases', icon: ICONS.case, roles: [Role.CEO] },
+    { label: 'All cases', view: 'cases', icon: ICONS.case, roles: [Role.CEO] },
     { label: 'Import & Google Sheets', view: 'import-center', icon: ICONS.upload, roles: [Role.CEO] },
-    { label: 'Search Cases', view: 'search', icon: ICONS.search, roles: [Role.CEO] },
-    { label: 'Skip Tracing (PK)', view: 'pk-tracing', icon: ICONS.search, roles: [Role.CEO] },
-    { label: 'Recall Engine', view: 'recall-engine', icon: ICONS.bell, roles: [Role.CEO] },
-    { label: 'Connected Debtors', view: 'connected-debtors', icon: ICONS.filter, roles: [Role.CEO] },
-    { label: 'Bulk Send', view: 'bulk-comms', icon: ICONS.email, roles: [Role.CEO] },
-    { label: 'Pipeline Board', view: 'kanban', icon: ICONS.filter, roles: [Role.CEO] },
-    { label: 'Field Visits', view: 'field-visits', icon: ICONS.mapPin, roles: [Role.CEO] },
-    { label: 'Summary Report', view: 'summary-report', icon: ICONS.performance, roles: [Role.CEO] },
-    { label: 'Status Matrix', view: 'status-matrix', icon: ICONS.filter, roles: [Role.CEO] },
-    { label: 'Annual Forecast', view: 'annual-forecast', icon: ICONS.documentReport, roles: [Role.CEO] },
-    { label: 'Allocation Report', view: 'allocation-report', icon: ICONS.documentReport, roles: [Role.CEO] },
-    { label: 'Promise Dashboard', view: 'promise-dashboard', icon: ICONS.calendar, roles: [Role.CEO] },
-    { label: 'Commission Report', view: 'commission', icon: ICONS.recovered, roles: [Role.CEO] },
-    { label: 'Team Leaderboard', view: 'productivity', icon: ICONS.performance, roles: [Role.CEO] },
-    { label: 'User Management', view: 'users', icon: ICONS.team, roles: [Role.CEO] },
-    { label: 'Team Floor', view: 'team-floor', icon: ICONS.team, roles: [Role.CEO] },
-    { label: 'Officer Activity Log', view: 'activity-log', icon: ICONS.activities, roles: [Role.CEO] },
-    { label: 'Recovery Coach', view: 'recovery-coach', icon: ICONS.lightbulb, roles: [Role.CEO] },
-    { label: 'HR Dashboard', view: 'hr-dashboard', icon: ICONS.user, roles: [Role.CEO] },
-    { label: 'Notification Center', view: 'notification-center', icon: ICONS.bell, roles: [Role.CEO] },
+    { label: 'Search cases', view: 'search', icon: ICONS.search, roles: [Role.CEO] },
+    { label: 'Skip tracing (PK)', view: 'pk-tracing', icon: ICONS.search, roles: [Role.CEO] },
+    { label: 'Recall engine', view: 'recall-engine', icon: ICONS.bell, roles: [Role.CEO] },
+    { label: 'Connected debtors', view: 'connected-debtors', icon: ICONS.filter, roles: [Role.CEO] },
+    { label: 'Bulk send', view: 'bulk-comms', icon: ICONS.email, roles: [Role.CEO] },
+    { label: 'Pipeline board', view: 'kanban', icon: ICONS.filter, roles: [Role.CEO] },
+    { label: 'Field visits', view: 'field-visits', icon: ICONS.mapPin, roles: [Role.CEO] },
+    { label: 'Summary report', view: 'summary-report', icon: ICONS.performance, roles: [Role.CEO] },
+    { label: 'Status matrix', view: 'status-matrix', icon: ICONS.filter, roles: [Role.CEO] },
+    { label: 'Annual forecast', view: 'annual-forecast', icon: ICONS.documentReport, roles: [Role.CEO] },
+    { label: 'Allocation report', view: 'allocation-report', icon: ICONS.documentReport, roles: [Role.CEO] },
+    { label: 'Promise dashboard', view: 'promise-dashboard', icon: ICONS.calendar, roles: [Role.CEO] },
+    { label: 'Commission report', view: 'commission', icon: ICONS.recovered, roles: [Role.CEO] },
+    { label: 'Team leaderboard', view: 'productivity', icon: ICONS.performance, roles: [Role.CEO] },
+    { label: 'User management', view: 'users', icon: ICONS.team, roles: [Role.CEO] },
+    { label: 'Team floor', view: 'team-floor', icon: ICONS.team, roles: [Role.CEO] },
+    { label: 'Officer activity log', view: 'activity-log', icon: ICONS.activities, roles: [Role.CEO] },
+    { label: 'Recovery coach', view: 'recovery-coach', icon: ICONS.lightbulb, roles: [Role.CEO] },
+    { label: 'HR dashboard', view: 'hr-dashboard', icon: ICONS.user, roles: [Role.CEO] },
+    { label: 'Notification center', view: 'notification-center', icon: ICONS.bell, roles: [Role.CEO] },
     { label: 'Tools', view: '', isHeading: true, roles: [Role.CEO] },
-    { label: 'Bank Legal Tracker', view: 'legal', icon: ICONS.legal, roles: [Role.CEO] },
-    { label: 'Cheque / PDC Tracker', view: 'cheque-tracker', icon: ICONS.payment, roles: [Role.CEO] },
-    { label: 'Custom Reports', view: 'custom-reports', icon: ICONS.documentReport, roles: [Role.CEO] },
-    { label: 'Debtor Portal Preview', view: 'debtor-portal', icon: ICONS.user, roles: [Role.CEO] },
-    { label: 'Workflow Rules', view: 'workflow-automation', icon: ICONS.bolt, roles: [Role.CEO] },
+    { label: 'Bank legal tracker', view: 'legal', icon: ICONS.legal, roles: [Role.CEO] },
+    { label: 'Cheque / PDC tracker', view: 'cheque-tracker', icon: ICONS.payment, roles: [Role.CEO] },
+    { label: 'Custom reports', view: 'custom-reports', icon: ICONS.documentReport, roles: [Role.CEO] },
+    { label: 'Workflow rules', view: 'workflow-automation', icon: ICONS.bolt, roles: [Role.CEO] },
 
     // ═══ FINANCE/ACCOUNTANT: Payments focused ═══
     { label: 'Dashboard', view: 'dashboard-accountant', icon: ICONS.dashboard, roles: [Role.FINANCE] },
-    { label: 'Paid Cases', view: 'payments', icon: ICONS.payment, roles: [Role.FINANCE] },
-    { label: 'Payment Reconciliation', view: 'payment-reconciliation', icon: ICONS.payment, roles: [Role.FINANCE, Role.ADMIN, Role.MANAGER, Role.CEO] },
-    { label: 'Commission Verify', view: 'commission', icon: ICONS.recovered, roles: [Role.FINANCE] },
-    { label: 'All Cases', view: 'cases', icon: ICONS.case, roles: [Role.FINANCE] },
-    { label: 'Search Cases', view: 'search', icon: ICONS.search, roles: [Role.FINANCE] },
+    { label: 'Paid cases', view: 'payments', icon: ICONS.payment, roles: [Role.FINANCE] },
+    { label: 'Payment reconciliation', view: 'payment-reconciliation', icon: ICONS.payment, roles: [Role.FINANCE, Role.ADMIN, Role.MANAGER, Role.CEO] },
+    { label: 'Commission verify', view: 'commission', icon: ICONS.recovered, roles: [Role.FINANCE] },
+    { label: 'All cases', view: 'cases', icon: ICONS.case, roles: [Role.FINANCE] },
+    { label: 'Search cases', view: 'search', icon: ICONS.search, roles: [Role.FINANCE] },
 
     // ═══ ADMIN: same as Manager + system audit (Admin == Manager merged) ═══
-    { label: 'System Audit', view: 'system-audit', icon: ICONS.documentReport, roles: [Role.ADMIN, Role.MANAGER] },
-    { label: 'Compliance Trail', view: 'compliance-trail', icon: ICONS.legal, roles: [Role.ADMIN, Role.CEO] },
+    { label: 'System audit', view: 'system-audit', icon: ICONS.documentReport, roles: [Role.ADMIN, Role.MANAGER] },
+    { label: 'Compliance trail', view: 'compliance-trail', icon: ICONS.legal, roles: [Role.ADMIN, Role.CEO] },
 ];

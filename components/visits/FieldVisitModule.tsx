@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
 import { formatCurrency, formatDate } from '../../utils';
 import { ICONS } from '../../constants';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type VisitOutcome =
@@ -68,6 +69,7 @@ const OUTCOME_COLORS: Record<VisitOutcome, string> = {
 const FieldVisitModule: React.FC<FieldVisitModuleProps> = ({ cases, currentUser, onSelectCase }) => {
   const [visits, setVisits] = useState<FieldVisit[]>(load);
   const [showForm, setShowForm] = useState(false);
+  const { showToast, confirm } = useFeedback();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [filterOutcome, setFilterOutcome] = useState<string>('all');
   const [filterDate, setFilterDate] = useState<'today' | 'week' | 'month' | 'all'>('week');
@@ -135,7 +137,7 @@ const FieldVisitModule: React.FC<FieldVisitModuleProps> = ({ cases, currentUser,
   };
 
   const captureGps = () => {
-    if (!navigator.geolocation) { alert('GPS not supported on this device'); return; }
+    if (!navigator.geolocation) { showToast('GPS is not supported on this device.', 'error'); return; }
     setGpsCapturing(true);
     navigator.geolocation.getCurrentPosition(
       pos => {
@@ -143,7 +145,7 @@ const FieldVisitModule: React.FC<FieldVisitModuleProps> = ({ cases, currentUser,
         setFormGpsLng(parseFloat(pos.coords.longitude.toFixed(6)));
         setGpsCapturing(false);
       },
-      err => { alert(`GPS error: ${err.message}`); setGpsCapturing(false); },
+      err => { showToast(`Could not get the GPS location: ${err.message}`, 'error'); setGpsCapturing(false); },
       { enableHighAccuracy: true, timeout: 10000 },
     );
   };
@@ -191,8 +193,8 @@ const FieldVisitModule: React.FC<FieldVisitModuleProps> = ({ cases, currentUser,
     resetForm();
   };
 
-  const handleDelete = (id: string) => {
-    if (!confirm('Delete this visit log?')) return;
+  const handleDelete = async (id: string) => {
+    if (!(await confirm({ title: 'Delete this visit log?', message: 'This cannot be undone.', confirmText: 'Delete', isDestructive: true }))) return;
     const updated = visits.filter(v => v.id !== id);
     setVisits(updated); save(updated);
   };

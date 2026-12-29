@@ -17,8 +17,7 @@ const SummarySourceBadge: React.FC<SummarySourceBadgeProps> = ({ isLoading, isEs
       <span
         role="status"
         title="Live totals could not be loaded; figures are estimated from the cases loaded in this browser."
-        className={`inline-block text-[9px] font-bold uppercase tracking-wider rounded px-1.5 py-0.5 ${className}`}
-        style={{ color: '#FBBF24', background: 'rgba(251,191,36,0.12)', border: '1px solid rgba(251,191,36,0.3)' }}
+        className={`inline-block rounded-sm bg-[var(--color-warning-light)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-warning)] ${className}`}
       >
         offline estimate
       </span>
@@ -26,7 +25,7 @@ const SummarySourceBadge: React.FC<SummarySourceBadgeProps> = ({ isLoading, isEs
   }
   if (isLoading) {
     return (
-      <span role="status" className={`inline-block text-[9px] uppercase tracking-wider opacity-60 ${className}`} style={{ color: 'var(--color-text-tertiary)' }}>
+      <span role="status" className={`inline-block text-[11px] text-text-tertiary ${className}`}>
         updating…
       </span>
     );

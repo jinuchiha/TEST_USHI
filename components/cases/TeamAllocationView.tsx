@@ -5,6 +5,7 @@ import { formatCurrency, formatDate, exportToCsv, convertToAED } from '../../uti
 import KpiCard from '../shared/KpiCard';
 import { ICONS, UNASSIGNED_USER } from '../../constants';
 import EmptyState from '../shared/EmptyState';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 interface TeamAllocationViewProps {
   cases: EnrichedCase[];
@@ -17,6 +18,7 @@ type SortableKey = 'debtor.name' | 'loan.bank' | 'loan.currentBalance' | 'creati
 
 const TeamAllocationView: React.FC<TeamAllocationViewProps> = ({ cases, coordinators, onSelectCase, onReassign }) => {
   const [selectedCaseIds, setSelectedCaseIds] = useState<string[]>([]);
+  const { showToast, confirm } = useFeedback();
   const [targetOfficerId, setTargetOfficerId] = useState<string>('');
   const [numCasesToAssign, setNumCasesToAssign] = useState(10);
   const [sortConfig, setSortConfig] = useState<{ key: SortableKey; direction: 'descending' | 'ascending' }>({ key: 'creationDate', direction: 'descending' });
@@ -79,7 +81,7 @@ const TeamAllocationView: React.FC<TeamAllocationViewProps> = ({ cases, coordina
   const handleBankAssignAll = (bank: string) => {
     const officerId = bankOfficerMap[bank];
     if (!officerId) {
-      alert('Please select a coordinator first.');
+      showToast('Select a coordinator first.', 'error');
       return;
     }
     const stat = bankStats.find(s => s.bank === bank);
@@ -104,7 +106,7 @@ const TeamAllocationView: React.FC<TeamAllocationViewProps> = ({ cases, coordina
 
   const handleAssign = () => {
     if (selectedCaseIds.length === 0 || !targetOfficerId) {
-      alert('Please select at least one case and a coordinator to assign.');
+      showToast('Select at least one case and a coordinator.', 'error');
       return;
     }
     onReassign(selectedCaseIds, targetOfficerId);
@@ -112,9 +114,9 @@ const TeamAllocationView: React.FC<TeamAllocationViewProps> = ({ cases, coordina
     setTargetOfficerId('');
   };
 
-  const handleAutoAssign = () => {
+  const handleAutoAssign = async () => {
     if (numCasesToAssign <= 0 || coordinators.length === 0) {
-        alert("Please enter a valid number of cases to assign and ensure there are coordinators available.");
+        showToast('Enter how many cases each coordinator gets. At least one coordinator must be available.', 'error');
         return;
     }
 
@@ -122,9 +124,12 @@ const TeamAllocationView: React.FC<TeamAllocationViewProps> = ({ cases, coordina
     let caseIndex = 0;
 
     if (shuffledCases.length < numCasesToAssign * coordinators.length) {
-        if (!window.confirm("There aren't enough new cases to assign the desired amount to every coordinator. Continue with available cases?")) {
-            return;
-        }
+        const isConfirmed = await confirm({
+            title: 'Assign only the available cases?',
+            message: `${shuffledCases.length} new cases are available, fewer than the ${numCasesToAssign * coordinators.length} needed to give every coordinator ${numCasesToAssign}. Some coordinators get fewer or none.`,
+            confirmText: 'Assign',
+        });
+        if (!isConfirmed) return;
     }
     
     coordinators.forEach(coordinator => {
@@ -140,7 +145,7 @@ const TeamAllocationView: React.FC<TeamAllocationViewProps> = ({ cases, coordina
         }
     });
 
-    alert(`Auto-assignment process completed. ${caseIndex} cases were distributed.`);
+    showToast(`Auto-assign finished. ${caseIndex} ${caseIndex === 1 ? 'case was' : 'cases were'} distributed.`, 'success');
     setSelectedCaseIds([]);
   };
   

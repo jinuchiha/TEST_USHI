@@ -52,7 +52,7 @@ const NavItem: React.FC<{
     }, [isChildActive]);
 
     if (item.isHeading) {
-        return <h3 className="px-4 pt-4 pb-2 text-xs font-bold uppercase text-text-secondary/60 tracking-wider">{item.label}</h3>
+        return <h3 className="px-5 pt-5 pb-1.5 text-[11px] font-medium uppercase tracking-[0.09em] text-white/40">{item.label}</h3>
     }
 
     const isDirectlyActive = activeView === item.view;
@@ -67,20 +67,20 @@ const NavItem: React.FC<{
         }
     };
 
-    const iconClasses = `h-5 w-5 mr-3 shrink-0 ${isActive ? 'text-[var(--color-sidebar-active)]' : 'text-[var(--color-sidebar-text)] group-hover:text-white'}`;
+    const iconClasses = `h-[18px] w-[18px] mr-2.5 shrink-0 ${isActive ? 'text-[var(--color-sidebar-active)]' : 'text-[var(--color-sidebar-text)] group-hover:text-white'}`;
 
     return (
         <li className="my-0.5 px-2">
             <button
                 onClick={handleClick}
                 aria-current={isDirectlyActive ? 'page' : undefined}
-                className={`w-full flex items-center px-3 py-2 text-[13px] font-medium rounded-lg text-left transition-colors duration-150 group relative ${isActive ? 'text-white font-semibold bg-white/10' : 'text-[var(--color-sidebar-text)] hover:text-white hover:bg-white/5'}`}
+                className={`w-full flex items-center px-3 py-[7px] text-[13.5px] rounded-md text-left group relative ${isActive ? 'text-white font-medium bg-white/[0.08]' : 'text-[var(--color-sidebar-text)] hover:text-white hover:bg-white/5'}`}
             >
-               {isActive && <div className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-r-full bg-[var(--color-sidebar-active)]"></div>}
+               {isActive && <div className="absolute -left-2 top-1/2 -translate-y-1/2 h-4 w-[2px] bg-[var(--color-sidebar-active)]"></div>}
                 {item.icon && item.icon(iconClasses)}
                 <span className="flex-grow">{item.label}</span>
                 {item.view === 'cases' && totalCasesCount && totalCasesCount > 0 ? (
-                    <span className="ml-auto text-[10px] font-bold bg-primary/10 text-primary rounded-full px-2 py-0.5 mr-1">
+                    <span className="ml-auto mr-1 font-mono text-[11px] text-white/50">
                         {totalCasesCount.toLocaleString()}
                     </span>
                 ) : null}
@@ -142,15 +142,13 @@ const Sidebar: React.FC<{
         <>
              <div className="flex items-center justify-between px-4 h-14 border-b border-white/10">
                 <button onClick={onHomeClick} className="flex items-center space-x-2.5">
-                    <div className="p-1.5 rounded-lg bg-[var(--color-sidebar-active)]">
+                    <div className="p-1.5 rounded-md bg-[var(--color-accent)]">
                         <svg aria-hidden="true" className="w-5 h-5" viewBox="0 0 24 24" fill="none">
                           <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10c1.85 0 3.58-.5 5.07-1.38" stroke="white" strokeWidth="2" strokeLinecap="round"/>
                           <path d="M8 12l3 3 8-8" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
                         </svg>
                     </div>
-                    <span className="text-sm font-extrabold tracking-tight text-white">
-                        Reco<span className="text-[var(--color-sidebar-active)]">V</span>antage
-                    </span>
+                    <span className="text-[15px] font-semibold tracking-tight text-white">RecoVantage</span>
                 </button>
               </div>
             <nav className="flex-1 py-2 overflow-y-auto">
@@ -266,38 +264,38 @@ const Header: React.FC<{
     };
 
     const HeaderButton: React.FC<{onClick?: () => void, children: React.ReactNode, hasBadge?: boolean}> = ({ onClick, children, hasBadge }) => (
-        <button onClick={onClick} className="p-2.5 rounded-full text-text-secondary hover:text-text-primary bg-[var(--color-bg-input)] border border-[var(--color-border)] relative">
+        <button onClick={onClick} className="relative grid h-9 w-9 place-items-center rounded-md text-text-secondary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary">
             {children}
             {hasBadge && <span className="absolute top-1 right-1 block h-2.5 w-2.5 rounded-full bg-danger border-2 border-[var(--color-bg-secondary)]"></span>}
         </button>
     );
 
     return (
-        <header className="bg-transparent h-16 flex items-center justify-between px-6 flex-shrink-0">
+        <header className="h-14 flex items-center justify-between px-4 sm:px-6 flex-shrink-0 border-b border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
             <div className="flex items-center gap-4">
-              <button onClick={onToggleSidebar} aria-label="Toggle sidebar" className="text-text-secondary p-2.5 rounded-full bg-[var(--color-bg-input)] border border-[var(--color-border)]">
-                  {ICONS.menu('h-6 w-6')}
+              <button onClick={onToggleSidebar} aria-label="Toggle sidebar" className="grid h-9 w-9 place-items-center rounded-md text-text-secondary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary">
+                  {ICONS.menu('h-5 w-5')}
               </button>
             </div>
             <div className="flex items-center space-x-2 sm:space-x-4">
               <div className="relative hidden sm:block">
                 <form onSubmit={handleSearchSubmit}>
-                    <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none">
-                        {ICONS.search('w-5 h-5 text-text-secondary')}
+                    <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
+                        {ICONS.search('w-4 h-4 text-text-tertiary')}
                     </div>
                     <input 
                         type="text" 
                         placeholder="Search cases..." 
                         value={globalSearchTerm}
                         onChange={e => setGlobalSearchTerm(e.target.value)}
-                        className="text-sm rounded-lg pl-12 pr-4 py-2.5 w-72"
+                        className="h-9 w-72 rounded-md pl-10 pr-3 text-sm"
                     />
                 </form>
               </div>
               
               {/* Real-time sync indicator */}
-              <div className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold transition-all ${isLive ? 'bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-400' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'}`}>
-                <span className={`h-1.5 w-1.5 rounded-full ${isLive ? 'bg-green-500 animate-pulse' : 'bg-gray-400'}`} />
+              <div className={`hidden sm:flex items-center gap-1.5 text-xs font-medium ${isLive ? 'text-[var(--color-success)]' : 'text-text-tertiary'}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${isLive ? 'bg-[var(--color-success)]' : 'bg-[var(--color-border-strong)]'}`} />
                 {isLive ? 'Live' : 'Offline'}
               </div>
               {/* Check-out button for officers */}
@@ -322,12 +320,12 @@ const Header: React.FC<{
                   ) : (
                     <button
                       onClick={() => setShowCheckoutConfirm(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:border-red-800 dark:hover:bg-red-900/30 transition-colors"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-xs font-medium text-text-primary transition-colors hover:bg-[var(--color-bg-tertiary)]"
                     >
                       <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
                       </svg>
-                      Check Out
+                      Check out
                     </button>
                   )}
                 </div>
@@ -348,7 +346,7 @@ const Header: React.FC<{
                   onClick={onExportBackup}
                   title="Export Backup"
                   aria-label="Export Backup"
-                  className="p-2.5 rounded-full text-text-secondary hover:text-text-primary bg-[var(--color-bg-input)] border border-[var(--color-border)]"
+                  className="grid h-9 w-9 place-items-center rounded-md text-text-secondary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary"
                 >
                   <svg aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
@@ -448,7 +446,7 @@ const Header: React.FC<{
                 </div>
               )}
                <div className="relative" ref={profileRef}>
-                  <button onClick={() => setIsProfileOpen(prev => !prev)} className="flex items-center gap-2 p-1 rounded-full bg-[var(--color-bg-input)] border border-[var(--color-border)]">
+                  <button onClick={() => setIsProfileOpen(prev => !prev)} className="flex items-center gap-2 rounded-md py-1 pl-1 pr-1 hover:bg-[var(--color-bg-tertiary)]">
                      <Avatar name={currentUser.name} size="sm"/>
                      <div className="hidden sm:block text-left pr-2">
                         <p className="font-semibold text-sm text-text-primary leading-tight">{currentUser.name}</p>
@@ -534,7 +532,7 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
             onClick={() => setIsSidebarOpen(false)}
             aria-hidden="true"
         />
-      <aside aria-label="Primary navigation" className={`fixed inset-y-0 left-0 z-40 bg-[var(--color-sidebar-bg)] flex-shrink-0 flex flex-col transform transition-all duration-200 ease-out shadow-lg ${hideSidebar ? '!hidden' : ''} ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:relative lg:translate-x-0 ${isSidebarCollapsed ? 'lg:w-0 lg:overflow-hidden' : 'w-64'}`}>
+      <aside aria-label="Primary navigation" className={`fixed inset-y-0 left-0 z-40 bg-[var(--color-sidebar-bg)] flex-shrink-0 flex flex-col transform transition-all duration-200 ease-out ${hideSidebar ? '!hidden' : ''} ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:relative lg:translate-x-0 ${isSidebarCollapsed ? 'lg:w-0 lg:overflow-hidden' : 'w-64'}`}>
         <Sidebar
           navItems={navItems}
           activeView={activeView}
@@ -566,7 +564,7 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
                 lang={lang}
                 onToggleLang={handleToggleLang}
             />
-            <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto px-4 pb-4">
+            <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto px-4 pb-6 pt-4 sm:px-6">
                 {children}
             </main>
        </div>

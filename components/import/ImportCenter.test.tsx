@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { ImportPreview, ImportResult, SheetSource } from '../../src/api';
 import { Role, type User } from '../../types';
 import ImportCenter from './ImportCenter';
+import { FeedbackProvider } from '../../src/contexts/FeedbackContext';
 
 const api = vi.hoisted(() => ({
   importApi: { preview: vi.fn(), importCases: vi.fn() },
@@ -43,7 +44,7 @@ const result: ImportResult = {
 };
 
 const renderCenter = (currentUser: User = manager, onImported = vi.fn()) =>
-  render(<ImportCenter users={[manager, ...officers]} currentUser={currentUser} onImported={onImported} />);
+  render(<FeedbackProvider><ImportCenter users={[manager, ...officers]} currentUser={currentUser} onImported={onImported} /></FeedbackProvider>);
 
 const linkInput = () => screen.getByRole('textbox', { name: 'Google Sheet link' });
 const previewButton = () => screen.getByRole('button', { name: /Preview/ });
@@ -249,6 +250,38 @@ describe('ImportCenter', () => {
       expect(sheetSourcesApi.update).toHaveBeenCalledWith('s1', { autoSync: false });
       expect(await screen.findByRole('alert')).toHaveTextContent('Forbidden');
       expect(screen.getByRole('switch', { name: 'Auto-sync ENBD May' })).toHaveAttribute('aria-checked', 'true');
+    });
+  });
+
+  describe('unlinking a sheet', () => {
+    it('unlinks only after the dialog is confirmed', async () => {
+      const user = userEvent.setup();
+      sheetSourcesApi.list.mockResolvedValue({ data: [makeSource()] });
+      sheetSourcesApi.remove.mockResolvedValue({ data: null });
+      renderCenter();
+
+      await user.click(await screen.findByRole('button', { name: 'Unlink ENBD May' }));
+      const dialog = screen.getByRole('alertdialog');
+      expect(dialog).toHaveTextContent('Unlink "ENBD May"?');
+      expect(dialog).toHaveTextContent('Cases already imported stay in the CRM.');
+      expect(sheetSourcesApi.remove).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Unlink' }));
+      expect(sheetSourcesApi.remove).toHaveBeenCalledWith('s1');
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Unlink ENBD May' })).not.toBeInTheDocument());
+    });
+
+    it('keeps the sheet linked when the dialog is cancelled', async () => {
+      const user = userEvent.setup();
+      sheetSourcesApi.list.mockResolvedValue({ data: [makeSource()] });
+      renderCenter();
+
+      await user.click(await screen.findByRole('button', { name: 'Unlink ENBD May' }));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(sheetSourcesApi.remove).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Unlink ENBD May' })).toBeInTheDocument();
     });
   });
 });

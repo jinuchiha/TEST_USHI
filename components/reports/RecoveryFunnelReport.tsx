@@ -3,7 +3,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGri
 import { EnrichedCase, User } from '../../types';
 import Card from '../shared/Card';
 import { ICONS, banks } from '../../constants';
-import { convertToAED, formatCurrency, getAge } from '../../utils';
+import { convertToAED, formatCurrency, getAge, formatAxisNumber } from '../../utils';
 import KpiCard from '../shared/KpiCard';
 
 interface PortfolioAgingReportProps {
@@ -181,7 +181,7 @@ const PortfolioAgingReport: React.FC<PortfolioAgingReportProps> = ({ allCases, c
                 <BarChart data={reportData.chartData}>
                     <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
                     <XAxis dataKey="name" stroke="currentColor" className="text-xs" />
-                    <YAxis stroke="currentColor" className="text-xs" tickFormatter={val => `${val / 1000}k`} />
+                    <YAxis stroke="currentColor" className="text-xs" tickFormatter={formatAxisNumber} />
                     <Tooltip content={<CustomTooltipContent />} cursor={{ fill: 'rgba(59, 130, 246, 0.1)' }}/>
                     <Bar dataKey="amount" name="Outstanding Amount" fill="#3b82f6" barSize={40} />
                 </BarChart>

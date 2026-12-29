@@ -1,6 +1,9 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { EnrichedCase, User, CRMStatus, Role } from '../../types';
 import { formatCurrency } from '../../utils';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+import { TabBar } from '../shared/TabBar';
 
 interface WorkQueueProps {
   cases: EnrichedCase[];
@@ -207,18 +210,6 @@ const WorkQueue: React.FC<WorkQueueProps> = ({ cases, currentUser, onSelectCase 
     }
   }, [filteredCases, handleSelectCase]);
 
-  const getScoreColor = (score: number): string => {
-    if (score > 80) return 'var(--color-success)';
-    if (score >= 50) return 'var(--color-accent)';
-    return 'var(--color-danger)';
-  };
-
-  const getScoreBg = (score: number): string => {
-    if (score > 80) return 'rgba(34,197,94,0.12)';
-    if (score >= 50) return 'rgba(249,115,22,0.12)';
-    return 'rgba(239,68,68,0.12)';
-  };
-
   const getDPD = (c: EnrichedCase): number => parseInt(c.statusCode, 10) || 0;
 
   const getLastActionInfo = (c: EnrichedCase): { date: string; type: string } => {
@@ -235,9 +226,9 @@ const WorkQueue: React.FC<WorkQueueProps> = ({ cases, currentUser, onSelectCase 
 
   const filters: { key: FilterType; label: string; count: number }[] = useMemo(() => [
     { key: 'all', label: 'All', count: scoredCases.length },
-    { key: 'ptp_due', label: 'PTP Due', count: scoredCases.filter(s => s.caseData.crmStatus === CRMStatus.PTP).length },
-    { key: 'high_value', label: 'High Value', count: scoredCases.filter(s => (s.caseData.loan?.currentBalance || 0) > 50000).length },
-    { key: 'new_cases', label: 'New Cases', count: scoredCases.filter(s => s.caseData.crmStatus === CRMStatus.NEW || s.caseData.crmStatus === CRMStatus.RTP).length },
+    { key: 'ptp_due', label: 'PTP due', count: scoredCases.filter(s => s.caseData.crmStatus === CRMStatus.PTP).length },
+    { key: 'high_value', label: 'High value', count: scoredCases.filter(s => (s.caseData.loan?.currentBalance || 0) > 50000).length },
+    { key: 'new_cases', label: 'New cases', count: scoredCases.filter(s => s.caseData.crmStatus === CRMStatus.NEW || s.caseData.crmStatus === CRMStatus.RTP).length },
     { key: 'stale', label: 'Stale', count: scoredCases.filter(s => {
       if (!s.caseData.lastContactDate) return true;
       return Math.floor((Date.now() - new Date(s.caseData.lastContactDate).getTime()) / 86400000) >= 3;
@@ -245,274 +236,133 @@ const WorkQueue: React.FC<WorkQueueProps> = ({ cases, currentUser, onSelectCase 
     { key: 'callbacks', label: 'Callbacks', count: scoredCases.filter(s => s.caseData.crmStatus === CRMStatus.CB).length },
   ], [scoredCases]);
 
+  const tabs = filters.map(f => ({ id: f.key, label: f.label, count: f.count }));
+
   return (
-    <div className="p-4 sm:p-6 animate-fade-in-up">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div
-              className="w-9 h-9 rounded-lg flex items-center justify-center"
-              style={{ background: 'var(--color-primary)', color: '#fff' }}
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 0 1 0 3.75H5.625a1.875 1.875 0 0 1 0-3.75Z" />
-              </svg>
-            </div>
-            <div>
-              <h2 className="text-xl font-extrabold" style={{ color: 'var(--color-text-primary)' }}>
-                Smart Work Queue
-              </h2>
-              <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
-                AI-prioritized cases for maximum recovery
-              </p>
-            </div>
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Cases"
+        title="Work queue"
+        meta="Your open cases, ranked by a rule-based priority score: promises due, callbacks, balance, days past due and time since last contact."
+        actions={
+          <HeaderButton primary onClick={handleNextCase} disabled={filteredCases.length === 0}>
+            Next case
+          </HeaderButton>
+        }
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-3`}>
+          <KpiCell label="In queue" value={officerCases.length} />
+          <KpiCell label="Worked today" value={workedToday} />
+          <KpiCell label="Remaining" value={remaining} />
+        </div>
+        <TabBar<FilterType> tabs={tabs} active={activeFilter} onChange={setActiveFilter} label="Queue filter" />
+      </PageHeader>
+
+      <div className="flex-1 pt-5">
+        {filteredCases.length === 0 ? (
+          <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-14 text-center">
+            <p className="text-sm font-medium text-text-primary">{scoredCases.length === 0 ? 'Your queue is empty' : 'No cases match this filter'}</p>
+            <p className="mt-1 text-xs text-text-tertiary">{scoredCases.length === 0 ? 'Cases appear here once they are assigned to you.' : 'Try a different category.'}</p>
           </div>
-        </div>
-        <div className="flex items-center gap-3">
-          {/* Stats */}
-          <div className="hidden sm:flex items-center gap-1 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-            <span className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>{officerCases.length}</span> in queue
-            <span style={{ color: 'var(--color-border)' }}>|</span>
-            <span className="font-semibold" style={{ color: 'var(--color-success)' }}>{workedToday}</span> worked
-            <span style={{ color: 'var(--color-border)' }}>|</span>
-            <span className="font-semibold" style={{ color: 'var(--color-accent)' }}>{remaining}</span> remaining
-          </div>
-          {/* Next Case button */}
-          <button
-            onClick={handleNextCase}
-            disabled={filteredCases.length === 0}
-            className="px-4 py-2 rounded-lg text-sm font-bold text-white transition-all hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
-            style={{ background: 'var(--color-accent)' }}
-          >
-            Next Case →
-          </button>
-        </div>
-      </div>
+        ) : (
+          <div className="divide-y divide-[var(--color-border)] overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+            {filteredCases.map(({ caseData: c, score, reasons }, index) => {
+              const isWorked = workedSet.has(c.id);
+              const lastAction = getLastActionInfo(c);
+              const dpd = getDPD(c);
+              const dpdTone = dpd > 180 ? 'text-[var(--color-danger)]' : dpd > 90 ? 'text-[var(--color-warning)]' : 'text-text-secondary';
 
-      {/* Mobile stats */}
-      <div className="flex sm:hidden items-center gap-2 text-xs mb-4 px-1" style={{ color: 'var(--color-text-secondary)' }}>
-        <span className="font-semibold" style={{ color: 'var(--color-text-primary)' }}>{officerCases.length}</span> in queue
-        <span style={{ color: 'var(--color-border)' }}>|</span>
-        <span className="font-semibold" style={{ color: 'var(--color-success)' }}>{workedToday}</span> worked
-        <span style={{ color: 'var(--color-border)' }}>|</span>
-        <span className="font-semibold" style={{ color: 'var(--color-accent)' }}>{remaining}</span> remaining
-      </div>
-
-      {/* Filter Bar */}
-      <div className="flex items-center gap-2 mb-4 overflow-x-auto pb-1">
-        {filters.map(f => (
-          <button
-            key={f.key}
-            onClick={() => setActiveFilter(f.key)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border"
-            style={{
-              background: activeFilter === f.key ? 'var(--color-primary)' : 'var(--color-bg-tertiary)',
-              color: activeFilter === f.key ? '#fff' : 'var(--color-text-secondary)',
-              borderColor: activeFilter === f.key ? 'var(--color-primary)' : 'var(--color-border)',
-            }}
-          >
-            {f.label}
-            <span
-              className="px-1.5 py-0.5 rounded-full text-[10px] font-bold"
-              style={{
-                background: activeFilter === f.key ? 'rgba(255,255,255,0.2)' : 'var(--color-border)',
-                color: activeFilter === f.key ? '#fff' : 'var(--color-text-tertiary)',
-              }}
-            >
-              {f.count}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      {/* Queue List */}
-      {filteredCases.length === 0 ? (
-        <div
-          className="flex flex-col items-center justify-center py-16 rounded-xl border"
-          style={{ background: 'var(--color-bg-tertiary)', borderColor: 'var(--color-border)' }}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="w-12 h-12 mb-3" style={{ color: 'var(--color-text-tertiary)' }} fill="none" viewBox="0 0 24 24" strokeWidth={1} stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-          </svg>
-          <p className="text-sm font-semibold" style={{ color: 'var(--color-text-secondary)' }}>No cases match this filter</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--color-text-tertiary)' }}>Try selecting a different category</p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {filteredCases.map(({ caseData: c, score, reasons }, index) => {
-            const isWorked = workedSet.has(c.id);
-            const lastAction = getLastActionInfo(c);
-            const dpd = getDPD(c);
-
-            return (
-              <div
-                key={c.id}
-                onClick={() => handleSelectCase(c.id)}
-                className="group flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all"
-                style={{
-                  background: isWorked ? 'var(--color-bg-tertiary)' : 'var(--glass-bg)',
-                  borderColor: 'var(--color-border)',
-                  opacity: isWorked ? 0.65 : 1,
-                }}
-                onMouseEnter={e => {
-                  (e.currentTarget as HTMLElement).style.borderColor = 'var(--color-primary)';
-                  (e.currentTarget as HTMLElement).style.transform = 'translateY(-1px)';
-                }}
-                onMouseLeave={e => {
-                  (e.currentTarget as HTMLElement).style.borderColor = 'var(--color-border)';
-                  (e.currentTarget as HTMLElement).style.transform = 'translateY(0)';
-                }}
-              >
-                {/* Rank */}
+              return (
                 <div
-                  className="hidden sm:flex flex-shrink-0 w-7 h-7 rounded-full items-center justify-center text-[10px] font-extrabold"
-                  style={{
-                    background: index < 3 ? 'var(--color-primary)' : 'var(--color-bg-tertiary)',
-                    color: index < 3 ? '#fff' : 'var(--color-text-tertiary)',
-                  }}
+                  key={c.id}
+                  onClick={() => handleSelectCase(c.id)}
+                  className={`group flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-[var(--color-bg-tertiary)] ${isWorked ? 'opacity-60' : ''}`}
                 >
-                  {index + 1}
-                </div>
+                  {/* Rank */}
+                  <span className="hidden w-6 flex-shrink-0 font-mono text-[11px] text-text-tertiary sm:block">{index + 1}</span>
 
-                {/* Score Badge */}
-                <div
-                  className="flex-shrink-0 w-11 h-11 rounded-lg flex flex-col items-center justify-center"
-                  style={{ background: getScoreBg(score) }}
-                >
-                  <span className="text-sm font-extrabold leading-none" style={{ color: getScoreColor(score) }}>
-                    {score}
-                  </span>
-                  <span className="text-[8px] font-bold uppercase" style={{ color: getScoreColor(score) }}>
-                    pts
-                  </span>
-                </div>
+                  {/* Score */}
+                  <div className="w-11 flex-shrink-0 text-center" title="Priority score, out of 100">
+                    <p className="font-mono text-[17px] font-medium leading-none text-text-primary">{score}</p>
+                    <p className="mt-0.5 text-[10px] text-text-tertiary">score</p>
+                  </div>
 
-                {/* Main info */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-0.5">
-                    <span className="text-sm font-bold truncate" style={{ color: 'var(--color-text-primary)' }}>
-                      {c.debtor?.name || 'Unknown'}
-                    </span>
-                    {isWorked && (
-                      <span
-                        className="text-[9px] font-bold px-1.5 py-0.5 rounded-full"
-                        style={{ background: 'var(--color-success)', color: '#fff' }}
-                      >
-                        WORKED
-                      </span>
-                    )}
+                  {/* Main info */}
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-0.5 flex items-center gap-2">
+                      <span className="truncate text-sm font-medium text-text-primary">{c.debtor?.name || 'Unknown'}</span>
+                      {isWorked && <span className="pill-success px-1.5 py-0.5 text-[10px]">Worked</span>}
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] text-text-tertiary">
+                      <span className="font-mono">{c.loan?.accountNumber || 'N/A'}</span>
+                      <span>·</span>
+                      <span>{c.loan?.bank || 'N/A'}</span>
+                    </div>
+                    {/* Reason tags */}
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      {reasons.slice(0, 3).map((reason, i) => (
+                        <span key={i} className="rounded-sm border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 text-[10px] text-text-secondary">
+                          {reason}
+                        </span>
+                      ))}
+                      {reasons.length > 3 && <span className="text-[10px] text-text-tertiary">+{reasons.length - 3}</span>}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                    <span className="font-mono">{c.loan?.accountNumber || 'N/A'}</span>
-                    <span>·</span>
-                    <span>{c.loan?.bank || 'N/A'}</span>
-                  </div>
-                  {/* Reason tags */}
-                  <div className="flex items-center gap-1 mt-1 flex-wrap">
-                    {reasons.slice(0, 3).map((reason, i) => (
-                      <span
-                        key={i}
-                        className="text-[9px] font-semibold px-1.5 py-0.5 rounded"
-                        style={{
-                          background: 'var(--color-bg-tertiary)',
-                          color: 'var(--color-text-accent)',
-                          border: '1px solid var(--color-border)',
-                        }}
-                      >
-                        {reason}
-                      </span>
-                    ))}
-                    {reasons.length > 3 && (
-                      <span className="text-[9px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                        +{reasons.length - 3}
-                      </span>
-                    )}
-                  </div>
-                </div>
 
-                {/* Balance */}
-                <div className="hidden md:block text-right flex-shrink-0" style={{ minWidth: '100px' }}>
-                  <div className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
-                    {formatCurrency(c.loan?.currentBalance, c.loan?.currency)}
+                  {/* Balance */}
+                  <div className="hidden min-w-[100px] flex-shrink-0 text-right md:block">
+                    <div className="font-mono text-sm font-medium text-text-primary">{formatCurrency(c.loan?.currentBalance, c.loan?.currency)}</div>
+                    <div className="text-[11px] text-text-tertiary">Outstanding</div>
                   </div>
-                  <div className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>Outstanding</div>
-                </div>
 
-                {/* Last Action */}
-                <div className="hidden lg:block text-right flex-shrink-0" style={{ minWidth: '80px' }}>
-                  <div className="text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
-                    {lastAction.date}
+                  {/* Last action */}
+                  <div className="hidden min-w-[80px] flex-shrink-0 text-right lg:block">
+                    <div className="text-xs text-text-secondary">{lastAction.date}</div>
+                    <div className="max-w-[80px] truncate text-[11px] text-text-tertiary">{lastAction.type}</div>
                   </div>
-                  <div className="text-[10px] truncate" style={{ color: 'var(--color-text-tertiary)', maxWidth: '80px' }}>
-                    {lastAction.type}
-                  </div>
-                </div>
 
-                {/* Status + DPD */}
-                <div className="hidden sm:flex flex-col items-end gap-1 flex-shrink-0">
-                  <span
-                    className="text-[10px] font-bold px-2 py-0.5 rounded-full"
-                    style={{
-                      background: 'var(--color-bg-tertiary)',
-                      color: 'var(--color-text-secondary)',
-                      border: '1px solid var(--color-border)',
-                    }}
+                  {/* Status and days past due */}
+                  <div className="hidden flex-shrink-0 flex-col items-end gap-1 sm:flex">
+                    <span className="pill-secondary px-2 py-0.5 text-[11px]">{c.crmStatus}</span>
+                    {dpd > 0 && <span className={`font-mono text-[11px] ${dpdTone}`}>{dpd} DPD</span>}
+                  </div>
+
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    className="h-4 w-4 flex-shrink-0 text-text-tertiary opacity-0 transition-opacity group-hover:opacity-100"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth={2}
+                    stroke="currentColor"
+                    aria-hidden="true"
                   >
-                    {c.crmStatus}
-                  </span>
-                  {dpd > 0 && (
-                    <span
-                      className="text-[9px] font-bold px-1.5 py-0.5 rounded"
-                      style={{
-                        background: dpd > 180 ? 'rgba(239,68,68,0.1)' : dpd > 90 ? 'rgba(249,115,22,0.1)' : 'rgba(34,197,94,0.1)',
-                        color: dpd > 180 ? 'var(--color-danger)' : dpd > 90 ? 'var(--color-accent)' : 'var(--color-success)',
-                      }}
-                    >
-                      {dpd} DPD
-                    </span>
-                  )}
+                    <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+                  </svg>
                 </div>
+              );
+            })}
+          </div>
+        )}
 
-                {/* Arrow */}
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="w-4 h-4 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                  style={{ color: 'var(--color-primary)' }}
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth={2}
-                  stroke="currentColor"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
-                </svg>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Footer summary */}
-      {filteredCases.length > 0 && (
-        <div
-          className="mt-4 flex items-center justify-between px-3 py-2 rounded-lg text-xs"
-          style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text-tertiary)' }}
-        >
-          <span>
-            Showing <strong style={{ color: 'var(--color-text-secondary)' }}>{filteredCases.length}</strong> of{' '}
-            <strong style={{ color: 'var(--color-text-secondary)' }}>{officerCases.length}</strong> cases
-          </span>
-          <span>
-            Total O/S:{' '}
-            <strong style={{ color: 'var(--color-text-primary)' }}>
-              {formatCurrency(
-                filteredCases.reduce((sum, s) => sum + (s.caseData.loan?.currentBalance || 0), 0),
-                'AED'
-              )}
-            </strong>
-          </span>
-        </div>
-      )}
+        {/* Footer summary */}
+        {filteredCases.length > 0 && (
+          <div className="mt-3 flex items-center justify-between px-1 text-xs text-text-tertiary">
+            <span>
+              Showing <span className="font-mono text-text-secondary">{filteredCases.length}</span> of{' '}
+              <span className="font-mono text-text-secondary">{officerCases.length}</span> cases
+            </span>
+            <span>
+              Total outstanding:{' '}
+              <span className="font-mono text-text-primary">
+                {formatCurrency(
+                  filteredCases.reduce((sum, s) => sum + (s.caseData.loan?.currentBalance || 0), 0),
+                  'AED'
+                )}
+              </span>
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

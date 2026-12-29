@@ -51,10 +51,6 @@ interface AttendancePopupProps {
 const STORAGE_KEY = 'rv_attendance_v2';
 const LEAVE_REQUESTS_KEY = 'rv_leave_requests';
 const LATE_THRESHOLD_HOUR = 9;
-const NAVY = 'var(--color-primary)';
-const NAVY_DARK = 'var(--gradient-start)';
-const ORANGE = 'var(--color-accent)';
-const ORANGE_LIGHT = 'var(--color-primary-glow)';
 
 // Leave policy
 const POLICY = {
@@ -103,14 +99,14 @@ const fmtTime = (iso: string) =>
   new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
 
 const getGreeting = (hour: number): string => {
-  if (hour < 12) return 'Good Morning';
-  if (hour < 17) return 'Good Afternoon';
-  return 'Good Evening';
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
 };
 
 const getNetworkInfo = (): Promise<{ ip: string; network: string }> =>
   new Promise(resolve => {
-    const fallback = () => resolve({ ip: '192.168.1.100', network: 'Office WiFi' });
+    const fallback = () => resolve({ ip: 'unknown', network: 'Not detected' });
     try {
       const pc = new RTCPeerConnection({ iceServers: [] });
       pc.createDataChannel('');
@@ -376,34 +372,32 @@ const AttendancePopup: React.FC<AttendancePopupProps> = ({ currentUser, onCheckI
   const statusBadge = (status?: string) => {
     switch (status) {
       case 'present':
-        return { bg: 'bg-emerald-100 dark:bg-emerald-900/30', text: 'text-emerald-700 dark:text-emerald-400', label: 'Present' };
+        return { pill: 'pill-success', label: 'Present' };
       case 'late':
-        return { bg: 'bg-amber-100 dark:bg-amber-900/30', text: 'text-amber-700 dark:text-amber-400', label: 'Late' };
+        return { pill: 'pill-warning', label: 'Late' };
       case 'leave':
-        return { bg: 'bg-blue-100 dark:bg-blue-900/30', text: 'text-blue-700 dark:text-blue-400', label: 'Leave' };
+        return { pill: 'pill-info', label: 'Leave' };
       case 'half-day':
-        return { bg: 'bg-purple-100 dark:bg-purple-900/30', text: 'text-purple-700 dark:text-purple-400', label: 'Half Day' };
+        return { pill: 'pill-secondary', label: 'Half day' };
       case 'absent':
-        return { bg: 'bg-red-100 dark:bg-red-900/30', text: 'text-red-700 dark:text-red-400', label: 'Absent' };
+        return { pill: 'pill-danger', label: 'Absent' };
       default:
-        return { bg: 'bg-gray-100 dark:bg-gray-800/30', text: 'text-gray-500 dark:text-gray-400', label: '--' };
+        return { pill: 'pill-secondary', label: '--' };
     }
   };
 
   // ── Leave Balance Bar ──────────────────────────────────────────────────────
-  const LeaveBar: React.FC<{ label: string; used: number; total: number; color: string }> = ({ label, used, total, color }) => {
+  const LeaveBar: React.FC<{ label: string; used: number; total: number }> = ({ label, used, total }) => {
     const pct = Math.min(100, (used / total) * 100);
+    const fill = pct >= 90 ? 'bg-[var(--color-danger)]' : pct >= 70 ? 'bg-[var(--color-warning)]' : 'bg-[var(--color-primary)]';
     return (
       <div className="space-y-1.5">
-        <div className="flex justify-between items-center">
-          <span className="text-xs font-semibold text-text-primary">{label}</span>
-          <span className="text-[11px] font-mono text-text-secondary">{used}/{total} used</span>
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-text-primary">{label}</span>
+          <span className="font-mono text-[11px] text-text-secondary">{used}/{total} used</span>
         </div>
-        <div className="w-full h-2 rounded-full bg-[var(--color-bg-tertiary)] overflow-hidden">
-          <div
-            className="h-full rounded-full transition-all duration-700 ease-out"
-            style={{ width: `${pct}%`, background: pct >= 90 ? 'var(--color-danger)' : pct >= 70 ? ORANGE : color }}
-          />
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-bg-tertiary)]">
+          <div className={`h-full rounded-full transition-all duration-700 ease-out ${fill}`} style={{ width: `${pct}%` }} />
         </div>
       </div>
     );
@@ -414,426 +408,252 @@ const AttendancePopup: React.FC<AttendancePopupProps> = ({ currentUser, onCheckI
   const timeStr = currentTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
   const dateStr = currentTime.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 
+  const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+  const PANEL_TITLE_CLASS = 'text-sm font-semibold text-text-primary';
+  const TH_CLASS = 'px-3 py-2 text-left text-xs font-medium text-text-secondary bg-[var(--color-bg-tertiary)]';
+  const FIELD_LABEL_CLASS = 'mb-1.5 block text-xs font-medium text-text-secondary';
+  const spinner = (
+    <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+    </svg>
+  );
+  const lateTone = leaveBalance.lateThisMonth >= 3 ? 'text-[var(--color-danger)]' : leaveBalance.lateThisMonth >= 2 ? 'text-[var(--color-warning)]' : 'text-text-primary';
+  const leavesTone = leaveBalance.leavesThisMonth >= POLICY.maxLeavesPerMonth ? 'text-[var(--color-danger)]' : 'text-text-primary';
+
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-fade-in"
-      style={{
-        background: 'linear-gradient(135deg, rgba(11,15,26,0.85) 0%, rgba(27,42,74,0.92) 50%, rgba(11,15,26,0.85) 100%)',
-        backdropFilter: 'blur(12px)',
-        WebkitBackdropFilter: 'blur(12px)',
-      }}
-    >
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--color-bg-primary)] p-4 animate-fade-in">
       <div
-        className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl animate-fade-in-up"
-        style={{
-          background: 'var(--glass-bg)',
-          border: '1px solid var(--glass-border)',
-          boxShadow: '0 24px 80px rgba(0,0,0,0.35), 0 0 40px rgba(27,42,74,0.15)',
-        }}
+        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-floating animate-fade-in-up"
         onClick={e => e.stopPropagation()}
       >
-        {/* ── Navy Gradient Header ── */}
-        <div
-          className="relative px-8 pt-8 pb-6 rounded-t-2xl overflow-hidden"
-          style={{ background: 'linear-gradient(135deg, var(--gradient-start) 0%, var(--gradient-end) 60%, var(--gradient-start) 100%)' }}
-        >
-          {/* Decorative circles */}
-          <div className="absolute -top-10 -right-10 w-40 h-40 rounded-full opacity-10" style={{ background: ORANGE }} />
-          <div className="absolute -bottom-6 -left-6 w-24 h-24 rounded-full opacity-5" style={{ background: ORANGE }} />
-
-          <div className="relative z-10 text-center">
-            {/* Logo / Title */}
-            <div className="inline-flex items-center gap-2 mb-4">
-              <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-extrabold text-lg"
-                style={{ background: ORANGE }}
-              >
-                R
-              </div>
-              <span className="text-white/80 text-sm font-semibold tracking-wide">RecoVantage HR</span>
+        {/* Header */}
+        <div className="border-b border-[var(--color-border)] px-6 pb-5 pt-6">
+          <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-text-tertiary">RecoVantage HR</p>
+          <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-text-primary">
+                {greeting}, {currentUser.name}
+              </h2>
+              <p className="mt-1 text-[13px] text-text-secondary">Check in to start your work day.</p>
             </div>
-
-            {/* Clock */}
-            <div className="text-white text-4xl font-bold font-mono tracking-wider mb-1">
-              {timeStr}
+            <div className="text-right">
+              <p className="font-mono text-[26px] font-medium leading-tight text-text-primary">{timeStr}</p>
+              <p className="text-[12px] text-text-tertiary">{dateStr}</p>
             </div>
-            <p className="text-white/60 text-sm">{dateStr}</p>
-
-            {/* Greeting */}
-            <h2 className="text-white text-xl font-bold mt-4">
-              {greeting}, <span style={{ color: ORANGE }}>{currentUser.name}</span>
-            </h2>
-            <p className="text-white/50 text-xs mt-1">Please check in to start your work day</p>
           </div>
         </div>
 
-        {/* ── Body ── */}
-        <div className="px-6 py-5 space-y-5">
+        {/* Body */}
+        <div className="space-y-5 px-6 py-5">
 
-          {/* ═══ Location Status ═══ */}
-          <div className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg" style={{ background: 'var(--color-bg-tertiary)', border: '1px solid var(--color-border)' }}>
+          {/* Location status */}
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-3 py-2 text-xs">
             {locationInfo.status === 'detecting' ? (
               <>
-                <svg className="animate-spin w-4 h-4 text-text-tertiary" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
-                <span className="text-xs text-text-tertiary">Detecting your location...</span>
+                <span className="text-text-tertiary">{spinner}</span>
+                <span className="text-text-secondary">Detecting your location</span>
               </>
             ) : locationInfo.status === 'granted' && locationInfo.data ? (
               <>
-                <svg className="w-4 h-4 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" /></svg>
-                <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">Location captured</span>
-                <span className="text-[10px] text-text-tertiary font-mono">({locationInfo.data.latitude.toFixed(4)}, {locationInfo.data.longitude.toFixed(4)})</span>
-                <span className="text-[10px] text-text-tertiary">&middot; {locationInfo.data.accuracy}m accuracy</span>
+                <span className="h-2 w-2 rounded-full bg-[var(--color-success)]" aria-hidden="true" />
+                <span className="font-medium text-[var(--color-success)]">Location captured</span>
+                <span className="font-mono text-[11px] text-text-tertiary">({locationInfo.data.latitude.toFixed(4)}, {locationInfo.data.longitude.toFixed(4)})</span>
+                <span className="text-[11px] text-text-tertiary">&middot; <span className="font-mono">{locationInfo.data.accuracy}m</span> accuracy</span>
               </>
             ) : (
               <>
-                <svg className="w-4 h-4 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" /></svg>
-                <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">Location access denied</span>
-                <span className="text-[10px] text-text-tertiary">— Allow location in browser settings</span>
+                <span className="h-2 w-2 rounded-full bg-[var(--color-warning)]" aria-hidden="true" />
+                <span className="font-medium text-[var(--color-warning)]">Location access denied</span>
+                <span className="text-[11px] text-text-tertiary">Allow location in browser settings.</span>
               </>
             )}
           </div>
 
-          {/* ═══ Check-in Button ═══ */}
+          {/* Check-in */}
           {!checkedIn ? (
-            <div className="text-center">
+            <div>
               <button
                 onClick={handleCheckIn}
                 disabled={checkingIn || locationInfo.status === 'detecting'}
-                className="relative inline-flex items-center justify-center gap-3 px-10 py-4 text-white font-bold text-sm rounded-xl transition-all duration-200 hover:scale-[1.03] active:scale-[0.98] disabled:opacity-70 disabled:cursor-not-allowed"
-                style={{
-                  background: 'linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-dark, #E07B1F) 100%)',
-                  boxShadow: '0 4px 20px rgba(242,140,40,0.4)',
-                }}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-[var(--color-accent)] px-8 text-sm font-medium text-[var(--color-bg-secondary)] hover:bg-[var(--color-accent-dark)] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {checkingIn ? (
-                  <>
-                    <svg className="animate-spin w-5 h-5" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                    </svg>
-                    Recording Check-in...
-                  </>
+                  <>{spinner} Recording check-in</>
                 ) : locationInfo.status === 'detecting' ? (
-                  <>
-                    <svg className="animate-spin w-5 h-5" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
-                    Waiting for Location...
-                  </>
+                  <>{spinner} Waiting for location</>
                 ) : (
-                  <>
-                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    Check In Now
-                  </>
+                  'Check in now'
                 )}
               </button>
-              <p className="text-[11px] text-text-tertiary mt-2">
+              <p className="mt-2 text-[12px] text-text-tertiary">
                 {currentTime.getHours() >= LATE_THRESHOLD_HOUR
-                  ? 'Note: Check-in after 9:00 AM will be marked as late'
-                  : 'Office hours start at 9:00 AM'}
+                  ? 'Check-in after 9:00 AM is marked as late.'
+                  : 'Office hours start at 9:00 AM.'}
               </p>
             </div>
           ) : (
             <div
-              className="text-center py-4 px-6 rounded-xl animate-fade-in-up"
-              style={{
-                background: isLate
-                  ? 'linear-gradient(135deg, #FEF3C7 0%, #FFFBEB 100%)'
-                  : 'linear-gradient(135deg, #D1FAE5 0%, #ECFDF5 100%)',
-                border: `1px solid ${isLate ? '#F59E0B' : '#10B981'}`,
-              }}
+              role="status"
+              className={`rounded-lg px-4 py-3 animate-fade-in-up ${isLate ? 'bg-[var(--color-warning-light)] text-[var(--color-warning)]' : 'bg-[var(--color-success-light)] text-[var(--color-success)]'}`}
             >
-              <div className="flex items-center justify-center gap-2 mb-1">
-                {isLate ? (
-                  <svg className="w-6 h-6 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
-                  </svg>
-                ) : (
-                  <svg className="w-6 h-6 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                )}
-                <span className={`font-bold text-sm ${isLate ? 'text-amber-800' : 'text-emerald-800'}`}>
-                  {isLate ? 'Late Check-in Recorded' : 'Checked In Successfully'}
-                </span>
-              </div>
-              <p className={`text-xs ${isLate ? 'text-amber-700' : 'text-emerald-700'}`}>
+              <p className="text-sm font-medium">{isLate ? 'Late check-in recorded' : 'Checked in'}</p>
+              <p className="mt-0.5 text-xs">
                 {isLate
-                  ? 'Your late arrival has been noted. Please ensure punctuality.'
-                  : 'Welcome! Have a productive day.'}
+                  ? 'Your late arrival has been noted. Your manager has been notified.'
+                  : 'Your check-in has been recorded.'}
               </p>
               {locationInfo.data && (
-                <p className="text-[10px] text-text-tertiary mt-2 font-mono">
+                <p className="mt-1.5 font-mono text-[11px] text-text-tertiary">
                   Location recorded: {locationInfo.data.latitude.toFixed(4)}, {locationInfo.data.longitude.toFixed(4)}
                 </p>
               )}
-              {isLate && (
-                <p className="text-[10px] text-red-600 dark:text-red-400 font-semibold mt-2">
-                  Your manager has been notified about this late arrival.
-                </p>
-              )}
             </div>
           )}
 
-          {/* ═══ Daily Target Briefing (after check-in) ═══ */}
+          {/* Monthly target (after check-in) */}
           {checkedIn && currentUser.target && (
-            <div className="panel p-4 space-y-3 animate-fade-in-up" style={{ animationDelay: '0.2s' }}>
-              <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
-                <svg className="w-4 h-4" style={{ color: ORANGE }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
-                </svg>
-                Today's Target
-              </h3>
-              <div className="flex items-center gap-4">
-                <div className="flex-1">
-                  <div className="flex justify-between items-center mb-1">
-                    <span className="text-xs text-text-secondary">Monthly Collection Target</span>
-                    <span className="text-xs font-bold" style={{ color: ORANGE }}>AED {currentUser.target?.toLocaleString()}</span>
-                  </div>
-                  <div className="w-full h-2.5 rounded-full bg-[var(--color-bg-tertiary)] overflow-hidden">
-                    <div className="h-full rounded-full" style={{ width: '0%', background: ORANGE, transition: 'width 1s ease-out' }} />
-                  </div>
-                  <p className="text-[10px] text-text-tertiary mt-1">Start making calls to hit your target!</p>
-                </div>
-              </div>
+            <div className={`${PANEL_CLASS} flex items-center justify-between p-4 animate-fade-in-up`}>
+              <span className="text-xs text-text-secondary">Monthly collection target</span>
+              <span className="font-mono text-sm font-medium text-text-primary">AED {currentUser.target?.toLocaleString()}</span>
             </div>
           )}
 
-          {/* ═══ Leave Balance Dashboard ═══ */}
-          <div className="panel p-5 space-y-4">
+          {/* Leave balance */}
+          <div className={`${PANEL_CLASS} space-y-4 p-5`}>
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
-                <svg className="w-4 h-4" style={{ color: NAVY }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0h18" />
-                </svg>
-                Leave Balance — {currentYear}
-              </h3>
-              <span
-                className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                style={{ background: ORANGE_LIGHT, color: ORANGE }}
-              >
-                {leaveBalance.sickRemaining + leaveBalance.casualRemaining + leaveBalance.annualRemaining} days remaining
+              <h3 className={PANEL_TITLE_CLASS}>Leave balance, {currentYear}</h3>
+              <span className="text-[12px] text-text-secondary">
+                <span className="font-mono text-text-primary">{leaveBalance.sickRemaining + leaveBalance.casualRemaining + leaveBalance.annualRemaining}</span> days remaining
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <LeaveBar label="Sick Leave" used={leaveBalance.sickUsed} total={POLICY.sickPerYear} color="#3B82F6" />
-              <LeaveBar label="Casual Leave" used={leaveBalance.casualUsed} total={POLICY.casualPerYear} color="#8B5CF6" />
-              <LeaveBar label="Annual Leave" used={leaveBalance.annualUsed} total={POLICY.annualPerYear} color="#0EA5E9" />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <LeaveBar label="Sick leave" used={leaveBalance.sickUsed} total={POLICY.sickPerYear} />
+              <LeaveBar label="Casual leave" used={leaveBalance.casualUsed} total={POLICY.casualPerYear} />
+              <LeaveBar label="Annual leave" used={leaveBalance.annualUsed} total={POLICY.annualPerYear} />
             </div>
 
-            {/* Late count warning */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="flex items-center gap-3 p-3 rounded-lg" style={{ background: 'var(--color-bg-tertiary)' }}>
-                <div
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-white text-sm font-bold"
-                  style={{ background: leaveBalance.lateThisMonth >= 3 ? 'var(--color-danger)' : leaveBalance.lateThisMonth >= 2 ? ORANGE : '#6B7280' }}
-                >
-                  {leaveBalance.lateThisMonth}
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-text-primary">Lates This Month</p>
-                  {leaveBalance.lateThisMonth >= 3 ? (
-                    <p className="text-[10px] text-red-600 dark:text-red-400 font-medium">
-                      {leaveBalance.lateThisMonth} lates this month — 1 more and a leave will be deducted
-                    </p>
-                  ) : leaveBalance.lateThisMonth >= 2 ? (
-                    <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
-                      {4 - leaveBalance.lateThisMonth} more lates until leave deduction
-                    </p>
-                  ) : (
-                    <p className="text-[10px] text-text-tertiary">4 lates = 1 leave deducted</p>
-                  )}
-                </div>
+            {/* Late and leave counts for the month */}
+            <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-border)] sm:grid-cols-2">
+              <div className="bg-[var(--color-bg-secondary)] px-3.5 py-3">
+                <p className="text-[12px] text-text-tertiary">Lates this month</p>
+                <p className={`mt-1 font-mono text-[19px] font-medium leading-tight ${lateTone}`}>{leaveBalance.lateThisMonth}</p>
+                <p className="mt-0.5 text-[11px] text-text-tertiary">
+                  {leaveBalance.lateThisMonth >= 3
+                    ? `${leaveBalance.lateThisMonth} lates this month. One more and a leave is deducted.`
+                    : leaveBalance.lateThisMonth >= 2
+                      ? `${4 - leaveBalance.lateThisMonth} more lates until leave deduction`
+                      : '4 lates = 1 leave deducted'}
+                </p>
               </div>
 
-              <div className="flex items-center gap-3 p-3 rounded-lg" style={{ background: 'var(--color-bg-tertiary)' }}>
-                <div
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-white text-sm font-bold"
-                  style={{ background: leaveBalance.leavesThisMonth >= POLICY.maxLeavesPerMonth ? 'var(--color-danger)' : leaveBalance.leavesThisMonth >= 1 ? ORANGE : '#6B7280' }}
-                >
-                  {leaveBalance.leavesThisMonth}
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-text-primary">Leaves This Month</p>
-                  {leaveBalance.leavesThisMonth >= POLICY.maxLeavesPerMonth ? (
-                    <p className="text-[10px] text-red-600 dark:text-red-400 font-medium">
-                      Limit reached — further leaves will cause salary deduction
-                    </p>
-                  ) : (
-                    <p className="text-[10px] text-text-tertiary">
-                      {leaveBalance.leavesThisMonth}/{POLICY.maxLeavesPerMonth} used (max {POLICY.maxLeavesPerMonth}/month)
-                    </p>
-                  )}
-                </div>
+              <div className="bg-[var(--color-bg-secondary)] px-3.5 py-3">
+                <p className="text-[12px] text-text-tertiary">Leaves this month</p>
+                <p className={`mt-1 font-mono text-[19px] font-medium leading-tight ${leavesTone}`}>{leaveBalance.leavesThisMonth}</p>
+                <p className="mt-0.5 text-[11px] text-text-tertiary">
+                  {leaveBalance.leavesThisMonth >= POLICY.maxLeavesPerMonth
+                    ? 'Limit reached. Further leaves cause salary deduction.'
+                    : `${leaveBalance.leavesThisMonth}/${POLICY.maxLeavesPerMonth} used (max ${POLICY.maxLeavesPerMonth} per month)`}
+                </p>
               </div>
             </div>
 
             {/* Policy note */}
-            <div
-              className="flex items-start gap-2 px-3 py-2 rounded-lg text-[10px]"
-              style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text-tertiary)' }}
-            >
-              <svg className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="m11.25 11.25.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
-              </svg>
-              <span>
-                Policy: 4 late arrivals = 1 leave deducted | 8 Sick + 8 Casual + 16 Annual leaves per year | Max 2 leaves per month before salary deduction
-              </span>
-            </div>
+            <p className="text-[11px] text-text-tertiary">
+              Policy: 4 late arrivals = 1 leave deducted. 8 sick, 8 casual and 16 annual leaves per year. Max 2 leaves per month before salary deduction.
+            </p>
           </div>
 
-          {/* ═══ Recent Attendance History — Last 7 Days ═══ */}
-          <div className="panel p-5 space-y-3">
-            <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
-              <svg className="w-4 h-4" style={{ color: NAVY }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              Recent Attendance — Last 7 Days
-            </h3>
-
-            <div className="overflow-hidden rounded-lg" style={{ border: '1px solid var(--color-border)' }}>
-              <table className="w-full text-xs">
-                <thead>
-                  <tr style={{ background: 'var(--color-bg-tertiary)' }}>
-                    <th className="text-left py-2.5 px-3 text-text-tertiary font-semibold">Date</th>
-                    <th className="text-left py-2.5 px-3 text-text-tertiary font-semibold">Check-in</th>
-                    <th className="text-left py-2.5 px-3 text-text-tertiary font-semibold">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recentHistory.map((day, idx) => {
-                    const badge = statusBadge(day.record?.status);
-                    const checkInTime = day.record?.sessions?.[0]?.checkIn;
-                    const isToday = day.date === today;
-                    return (
-                      <tr
-                        key={day.date}
-                        className="transition-colors"
-                        style={{
-                          borderTop: idx > 0 ? '1px solid var(--color-border)' : undefined,
-                          background: isToday ? 'var(--color-bg-muted)' : undefined,
-                        }}
-                      >
-                        <td className="py-2.5 px-3">
-                          <div className="flex items-center gap-1.5">
-                            {isToday && (
-                              <span
-                                className="w-1.5 h-1.5 rounded-full flex-shrink-0"
-                                style={{ background: ORANGE }}
-                              />
-                            )}
-                            <span className={`font-medium ${isToday ? 'text-text-primary' : 'text-text-secondary'}`}>
-                              {day.dayLabel}
-                            </span>
-                            {isToday && (
-                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: ORANGE_LIGHT, color: ORANGE }}>
-                                TODAY
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-text-secondary">
-                          {checkInTime ? fmtTime(checkInTime) : '--'}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${badge.bg} ${badge.text}`}>
-                            {badge.label}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+          {/* Last 7 days */}
+          <div className={`${PANEL_CLASS} overflow-hidden`}>
+            <h3 className={`${PANEL_TITLE_CLASS} border-b border-[var(--color-border)] px-4 py-2.5`}>Attendance, last 7 days</h3>
+            <table className="w-full text-xs">
+              <thead>
+                <tr>
+                  <th scope="col" className={TH_CLASS}>Date</th>
+                  <th scope="col" className={TH_CLASS}>Check-in</th>
+                  <th scope="col" className={TH_CLASS}>Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--color-border)]">
+                {recentHistory.map(day => {
+                  const badge = statusBadge(day.record?.status);
+                  const checkInTime = day.record?.sessions?.[0]?.checkIn;
+                  const isToday = day.date === today;
+                  return (
+                    <tr key={day.date} className={isToday ? 'bg-[var(--color-bg-muted)]' : undefined}>
+                      <td className="px-3 py-2">
+                        <span className={isToday ? 'font-medium text-text-primary' : 'text-text-secondary'}>{day.dayLabel}</span>
+                        {isToday && <span className="ml-2 text-[11px] text-text-accent">Today</span>}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-text-secondary">
+                        {checkInTime ? fmtTime(checkInTime) : '--'}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className={`inline-block px-2 py-0.5 text-[11px] ${badge.pill}`}>{badge.label}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
 
-          {/* ═══ Leave Request Button ═══ */}
-          <div className="flex justify-center">
-            <button
-              onClick={() => setShowLeaveModal(true)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-lg transition-all duration-200 hover:scale-[1.02]"
-              style={{
-                background: 'var(--color-bg-tertiary)',
-                color: 'var(--color-text-primary)',
-                border: '1px solid var(--color-border)',
-              }}
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-              </svg>
-              Apply for Leave
+          {/* Leave request */}
+          <div>
+            <button onClick={() => setShowLeaveModal(true)} className="btn-secondary px-4 py-2 text-xs">
+              Apply for leave
             </button>
           </div>
         </div>
 
-        {/* ── Footer ── */}
-        <div
-          className="px-6 py-3 text-center rounded-b-2xl"
-          style={{ background: 'var(--color-bg-tertiary)', borderTop: '1px solid var(--color-border)' }}
-        >
-          <p className="text-[10px] text-text-tertiary">
-            RecoVantage Attendance System v2 &middot; IP: {networkInfo.ip} &middot; {networkInfo.network}
-            {locationInfo.data && (<> &middot; GPS: {locationInfo.data.latitude.toFixed(4)}, {locationInfo.data.longitude.toFixed(4)}</>)}
+        {/* Footer */}
+        <div className="border-t border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-6 py-2.5">
+          <p className="font-mono text-[11px] text-text-tertiary">
+            IP {networkInfo.ip} &middot; {networkInfo.network}
+            {locationInfo.data && (<> &middot; GPS {locationInfo.data.latitude.toFixed(4)}, {locationInfo.data.longitude.toFixed(4)}</>)}
           </p>
         </div>
       </div>
 
-      {/* ═══════════════════════════════════════════════════════════════════════
-         Leave Request Modal
-      ═══════════════════════════════════════════════════════════════════════ */}
+      {/* Leave request modal */}
       {showLeaveModal && (
         <div
-          className="fixed inset-0 z-[110] flex items-center justify-center p-4 animate-fade-in"
-          style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4 animate-fade-in"
           onClick={() => !leaveSubmitted && setShowLeaveModal(false)}
         >
           <div
-            className="w-full max-w-md rounded-xl overflow-hidden animate-fade-in-up"
-            style={{
-              background: 'var(--glass-bg)',
-              border: '1px solid var(--glass-border)',
-              boxShadow: '0 16px 48px rgba(0,0,0,0.3)',
-            }}
+            className="w-full max-w-md overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-floating animate-fade-in-up"
             onClick={e => e.stopPropagation()}
           >
             {/* Modal header */}
-            <div
-              className="flex items-center justify-between px-5 py-4"
-              style={{ background: 'linear-gradient(135deg, var(--gradient-start) 0%, var(--gradient-end) 100%)' }}
-            >
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0h18" />
-                </svg>
-                Apply for Leave
-              </h3>
+            <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-3">
+              <h3 className={PANEL_TITLE_CLASS}>Apply for leave</h3>
               <button
                 onClick={() => setShowLeaveModal(false)}
-                className="text-white/60 hover:text-white transition-colors"
+                aria-label="Close"
+                className="text-text-tertiary hover:text-text-primary"
               >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
             </div>
 
             {leaveSubmitted ? (
-              <div className="p-8 text-center animate-fade-in-up">
-                <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-emerald-100 mb-3">
-                  <svg className="w-7 h-7 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                </div>
-                <h4 className="text-sm font-bold text-text-primary">Leave Request Submitted</h4>
-                <p className="text-xs text-text-tertiary mt-1">Your manager will review the request</p>
+              <div role="status" className="p-8 text-center animate-fade-in-up">
+                <svg className="mx-auto mb-2 h-7 w-7 text-[var(--color-success)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <h4 className="text-sm font-medium text-text-primary">Leave request submitted</h4>
+                <p className="mt-1 text-xs text-text-tertiary">Your manager will review the request</p>
               </div>
             ) : (
-              <div className="p-5 space-y-4">
-                {/* Leave Type */}
+              <div className="space-y-4 p-5">
+                {/* Leave type */}
                 <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1.5">Leave Type</label>
+                  <label className={FIELD_LABEL_CLASS}>Leave type</label>
                   <div className="grid grid-cols-3 gap-2">
                     {(['Sick', 'Casual', 'Annual'] as const).map(type => {
                       const active = leaveType === type;
@@ -844,21 +664,16 @@ const AttendancePopup: React.FC<AttendancePopupProps> = ({ currentUser, onCheckI
                         <button
                           key={type}
                           onClick={() => setLeaveType(type)}
-                          className="relative p-3 rounded-lg text-center transition-all duration-200 text-xs font-semibold"
-                          style={{
-                            background: active
-                              ? 'linear-gradient(135deg, var(--gradient-start) 0%, var(--gradient-end) 100%)'
-                              : 'var(--color-bg-tertiary)',
-                            color: active ? 'white' : 'var(--color-text-primary)',
-                            border: `1.5px solid ${active ? 'var(--color-primary)' : 'var(--color-border)'}`,
-                          }}
+                          aria-pressed={active}
+                          className={`rounded-md border p-2.5 text-center text-xs ${
+                            active
+                              ? 'border-[var(--color-accent)] bg-[var(--color-bg-tertiary)] font-medium text-text-primary'
+                              : 'border-[var(--color-border)] text-text-secondary hover:border-[var(--color-border-strong)]'
+                          }`}
                         >
                           {type}
-                          <span
-                            className="block text-[10px] mt-0.5 font-normal"
-                            style={{ color: active ? 'rgba(255,255,255,0.7)' : 'var(--color-text-tertiary)' }}
-                          >
-                            {remaining} left
+                          <span className="mt-0.5 block text-[11px] font-normal text-text-tertiary">
+                            <span className="font-mono">{remaining}</span> left
                           </span>
                         </button>
                       );
@@ -868,61 +683,46 @@ const AttendancePopup: React.FC<AttendancePopupProps> = ({ currentUser, onCheckI
 
                 {/* Date */}
                 <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1.5">Date</label>
+                  <label className={FIELD_LABEL_CLASS}>Date</label>
                   <input
                     type="date"
                     value={leaveDate}
                     onChange={e => setLeaveDate(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm rounded-lg"
+                    className="w-full rounded-md px-3 py-2 text-sm"
                     min={toDateStr(new Date())}
                   />
                 </div>
 
                 {/* Reason */}
                 <div>
-                  <label className="block text-xs font-semibold text-text-primary mb-1.5">Reason</label>
+                  <label className={FIELD_LABEL_CLASS}>Reason</label>
                   <textarea
                     value={leaveReason}
                     onChange={e => setLeaveReason(e.target.value)}
-                    placeholder="Brief reason for leave..."
+                    placeholder="Brief reason for leave"
                     rows={3}
-                    className="w-full px-3 py-2.5 text-sm rounded-lg resize-none"
+                    className="w-full resize-none rounded-md px-3 py-2 text-sm"
                   />
                 </div>
 
                 {/* Monthly warning */}
                 {leaveBalance.leavesThisMonth >= POLICY.maxLeavesPerMonth && (
-                  <div className="flex items-start gap-2 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-xs text-red-700 dark:text-red-400">
-                    <svg className="w-4 h-4 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
-                    </svg>
-                    <span>You have already used {leaveBalance.leavesThisMonth} leaves this month. Additional leaves may result in salary deduction.</span>
-                  </div>
+                  <p role="alert" className="rounded-md bg-[var(--color-danger-light)] px-3 py-2 text-xs text-[var(--color-danger)]">
+                    You have already used {leaveBalance.leavesThisMonth} leaves this month. Additional leaves may result in salary deduction.
+                  </p>
                 )}
 
                 {/* Actions */}
-                <div className="flex items-center justify-end gap-3 pt-2">
-                  <button
-                    onClick={() => setShowLeaveModal(false)}
-                    className="px-4 py-2 text-xs font-semibold rounded-lg transition-colors"
-                    style={{
-                      background: 'var(--color-bg-tertiary)',
-                      color: 'var(--color-text-secondary)',
-                      border: '1px solid var(--color-border)',
-                    }}
-                  >
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button onClick={() => setShowLeaveModal(false)} className="btn-secondary px-4 py-2 text-xs">
                     Cancel
                   </button>
                   <button
                     onClick={handleLeaveSubmit}
                     disabled={!leaveDate || !leaveReason.trim()}
-                    className="px-5 py-2 text-xs font-bold text-white rounded-lg transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed hover:scale-[1.02]"
-                    style={{
-                      background: 'linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-dark, #E07B1F) 100%)',
-                      boxShadow: '0 2px 10px rgba(242,140,40,0.3)',
-                    }}
+                    className="btn-primary px-5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    Submit Request
+                    Submit request
                   </button>
                 </div>
               </div>

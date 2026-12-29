@@ -2,6 +2,8 @@ import React, { useState, useMemo } from 'react';
 import { Notification, User, Role } from '../../types';
 import Card from '../shared/Card';
 import Avatar from '../shared/Avatar';
+import { PageHeader } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 interface NotificationCenterViewProps {
   notifications: Notification[];
@@ -43,34 +45,20 @@ const NotificationCenterView: React.FC<NotificationCenterViewProps> = ({ notific
   const pendingTaskCount = relevantNotifications.filter(n => n.isTask && n.taskStatus !== 'done').length;
 
   return (
-    <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
-      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
-        <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
-          <div>
-            <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>COMMS</p>
-            <h1 className="text-4xl font-black text-white leading-none tracking-tight">Notification Center</h1>
-            <p className="text-[12px] text-white/60 mt-2">All tasks and communications sent to officers.</p>
-          </div>
-          <div className="flex items-center gap-5">
-            <div className="text-right">
-              <p className="text-[10px] uppercase tracking-wider text-white/50">Total Sent</p>
-              <p className="text-2xl font-black text-white">{relevantNotifications.length}</p>
-            </div>
-            <div className="w-px h-9 bg-white/15" />
-            <div className="text-right">
-              <p className="text-[10px] uppercase tracking-wider text-white/50">Tasks</p>
-              <p className="text-2xl font-black text-white">{taskCount}</p>
-            </div>
-            <div className="w-px h-9 bg-white/15" />
-            <div className="text-right">
-              <p className="text-[10px] uppercase tracking-wider text-white/50">Open Tasks</p>
-              <p className="text-2xl font-black" style={{ color: '#F28C28' }}>{pendingTaskCount}</p>
-            </div>
-          </div>
+    <div className="min-h-full flex flex-col">
+      <PageHeader
+        eyebrow="Communications"
+        title="Sent notifications"
+        meta="Tasks and messages sent to officers."
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-3 sm:max-w-xl`}>
+          <KpiCell label="Total sent" value={relevantNotifications.length} />
+          <KpiCell label="Tasks" value={taskCount} />
+          <KpiCell label="Open tasks" value={pendingTaskCount} tone={pendingTaskCount > 0 ? 'warn' : undefined} />
         </div>
-      </div>
+      </PageHeader>
 
-      <div className="p-4 md:p-6 flex-1">
+      <div className="flex-1 pt-5">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-1">
           <Card className="!p-0 h-[75vh] flex flex-col">

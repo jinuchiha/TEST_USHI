@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { useAuth } from '../../../src/contexts/AuthContext';
+import { useFeedback } from '../../../src/contexts/FeedbackContext';
 import { apiClient } from '../../../src/api/client';
 import { EnrichedCase, User } from '../../../types';
 
@@ -66,7 +66,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] }) => {
-  const { useApi } = useAuth();
+  const { showToast } = useFeedback();
   const [activeTab, setActiveTab] = useState<'contacts' | 'skip' | 'ai' | 'remarks'>('contacts');
   const [searchResult, setSearchResult] = useState<{ tool: string; result: string; matches: number } | null>(null);
   const [dedupResults, setDedupResults] = useState<EnrichedCase[] | null>(null);
@@ -86,20 +86,24 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
   const [showAddRef, setShowAddRef] = useState(false);
 
   useEffect(() => {
-    if (useApi) {
-      apiClient.get<any>(`/api/tracing/contacts/${caseData.debtorId}`).then(r => {
-        const data = (r.data || []).map((c: any) => ({
-          ...c, category: c.type || 'mobile', countryCode: '', number: c.value, fullValue: c.value, attempts: c.attemptCount || 0, lastAttempt: c.lastAttemptAt, notes: c.notes || '',
-        }));
-        setContacts(data);
-      }).catch(() => {});
-    } else {
-      buildDemoData();
-    }
+    let isCurrent = true;
+    apiClient.get<any>(`/api/tracing/contacts/${caseData.debtorId}`).then(r => {
+      if (!isCurrent) return;
+      const data = (r.data || []).map((c: any) => ({
+        ...c, category: c.type || 'mobile', countryCode: '', number: c.value, fullValue: c.value, attempts: c.attemptCount || 0, lastAttempt: c.lastAttemptAt, notes: c.notes || '',
+      }));
+      setContacts(data);
+    }).catch(() => {
+      if (!isCurrent) return;
+      // Server contacts unavailable: fall back to what is on the case record, and say so.
+      loadContactsFromCase();
+      showToast('Saved contacts could not be loaded. Showing the case record only.', 'error');
+    });
     generateAiSuggestions();
+    return () => { isCurrent = false; };
   }, [caseData.id]);
 
-  const buildDemoData = () => {
+  const loadContactsFromCase = () => {
     // Offline: only contact details actually on the case record. No invented numbers,
     // attempt counts, verification statuses, references, skip traces or remarks.
     const c: ContactSlot[] = [];
@@ -130,7 +134,10 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
     const full = newContact.countryCode + newContact.number;
     const c: ContactSlot = { id: `new-${Date.now()}`, category: newContact.category as any, label: newContact.label || `${newContact.category} ${contacts.filter(x => x.category === newContact.category).length + 1}`, countryCode: newContact.countryCode, number: newContact.number, fullValue: full, status: 'unverified', source: newContact.source, attempts: 0, lastAttempt: null, notes: '' };
     setContacts(prev => [...prev, c]);
-    if (useApi) apiClient.post('/api/tracing/contacts', { debtorId: caseData.debtorId, caseId: caseData.id, type: newContact.category, value: full, label: newContact.label, source: newContact.source }).catch(() => {});
+    apiClient.post('/api/tracing/contacts', { debtorId: caseData.debtorId, caseId: caseData.id, type: newContact.category, value: full, label: newContact.label, source: newContact.source }).catch(() => {
+      setContacts(prev => prev.filter(x => x.id !== c.id));
+      showToast('The contact was not saved. Try again.', 'error');
+    });
     setNewContact({ category: 'mobile', countryCode: '00971', number: '', label: '', source: 'Manual' });
     setShowAddContact(false);
   };
@@ -155,12 +162,16 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
 
   const updateContactStatus = (id: string, status: ContactSlot['status']) => {
     setContacts(prev => prev.map(c => c.id === id ? { ...c, status } : c));
-    if (useApi) apiClient.patch(`/api/tracing/contacts/${id}/status`, { status }).catch(() => {});
+    apiClient.patch(`/api/tracing/contacts/${id}/status`, { status }).catch(() => {
+      showToast('The contact status was not saved.', 'error');
+    });
   };
 
   const logAttempt = (id: string, success: boolean) => {
     setContacts(prev => prev.map(c => c.id === id ? { ...c, attempts: c.attempts + 1, lastAttempt: new Date().toISOString() } : c));
-    if (useApi) apiClient.post(`/api/tracing/contacts/${id}/attempt`, { success }).catch(() => {});
+    apiClient.post(`/api/tracing/contacts/${id}/attempt`, { success }).catch(() => {
+      showToast('The call attempt was not recorded.', 'error');
+    });
   };
 
   const getLink = (cat: string, val: string) => {
@@ -272,6 +283,9 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
 
           {/* Reference Contacts */}
           <div>
+            <p role="note" className="rounded-sm border-l-2 border-[var(--color-warning)] bg-[var(--color-warning-light)] px-2 py-1.5 text-[11px] text-[var(--color-warning)]">
+              Not saved to the server yet. Entries here are lost when you leave this case.
+            </p>
             <div className="flex items-center justify-between mb-1">
               <h5 className="text-[10px] uppercase text-text-tertiary font-bold">Reference Contacts ({references.length})</h5>
               <button onClick={() => setShowAddRef(!showAddRef)} className="text-[10px] text-primary hover:underline">+ Add</button>
@@ -299,6 +313,9 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
       {/* ═══ SKIP TRACER TAB ═══ */}
       {activeTab === 'skip' && (
         <div className="space-y-2">
+          <p role="note" className="rounded-sm border-l-2 border-[var(--color-warning)] bg-[var(--color-warning-light)] px-2 py-1.5 text-[11px] text-[var(--color-warning)]">
+            Not saved to the server yet. Entries here are lost when you leave this case.
+          </p>
           <button onClick={() => setShowAddSkip(!showAddSkip)} className="w-full text-[11px] btn-primary py-1.5">+ Add Skiptracer Details</button>
           {showAddSkip && (
             <div className="p-2.5 border border-primary/20 rounded-lg bg-primary/5 space-y-1.5">
@@ -334,6 +351,9 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
       {/* ═══ REMARKS TAB ═══ */}
       {activeTab === 'remarks' && (
         <div className="space-y-2">
+          <p role="note" className="rounded-sm border-l-2 border-[var(--color-warning)] bg-[var(--color-warning-light)] px-2 py-1.5 text-[11px] text-[var(--color-warning)]">
+            Not saved to the server yet. Entries here are lost when you leave this case.
+          </p>
           <button onClick={() => setShowAddRemark(!showAddRemark)} className="w-full text-[11px] btn-primary py-1.5">+ Add New Remark</button>
           {showAddRemark && (
             <div className="p-2.5 border border-primary/20 rounded-lg bg-primary/5 space-y-1.5">

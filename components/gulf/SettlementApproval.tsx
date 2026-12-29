@@ -52,35 +52,38 @@ const SettlementApproval: React.FC<SettlementApprovalProps> = ({ caseData, curre
         setNotes('');
     };
 
+    const hasProposal = !!proposedAmount && parseFloat(proposedAmount) > 0;
+    const LABEL_CLASS = 'text-[12px] text-text-tertiary';
+
     return (
         <div className="space-y-4">
-            {/* Settlement Calculator */}
-            <div className="panel p-4 rounded-lg">
-                <h3 className="text-sm font-bold" style={{ color: '#1B2A4A' }}>Settlement Calculator</h3>
-                <div className="grid grid-cols-3 gap-3 mt-3">
-                    <div>
-                        <p className="text-[10px] text-gray-400 uppercase">Outstanding</p>
-                        <p className="text-sm font-bold text-red-600">{formatCurrency(balance, currency)}</p>
+            {/* Settlement calculator */}
+            <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
+                <h3 className="text-sm font-semibold text-text-primary">Settlement calculator</h3>
+                <div className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-border)]">
+                    <div className="bg-[var(--color-bg-secondary)] px-3 py-2.5">
+                        <p className={LABEL_CLASS}>Outstanding</p>
+                        <p className="mt-0.5 truncate font-mono text-sm font-medium text-text-primary">{formatCurrency(balance, currency)}</p>
                     </div>
-                    <div>
-                        <p className="text-[10px] text-gray-400 uppercase">Your Authority</p>
-                        <p className="text-sm font-bold" style={{ color: '#F28C28' }}>Up to {maxDiscount}% off</p>
+                    <div className="bg-[var(--color-bg-secondary)] px-3 py-2.5">
+                        <p className={LABEL_CLASS}>Your authority</p>
+                        <p className="mt-0.5 truncate font-mono text-sm font-medium text-text-primary">Up to {maxDiscount}% off</p>
                     </div>
-                    <div>
-                        <p className="text-[10px] text-gray-400 uppercase">Min Acceptable</p>
-                        <p className="text-sm font-bold text-emerald-600">{formatCurrency(minAcceptable, currency)}</p>
+                    <div className="bg-[var(--color-bg-secondary)] px-3 py-2.5">
+                        <p className={LABEL_CLASS}>Minimum acceptable</p>
+                        <p className="mt-0.5 truncate font-mono text-sm font-medium text-text-primary">{formatCurrency(minAcceptable, currency)}</p>
                     </div>
                 </div>
 
                 <form onSubmit={handleSubmit} className="mt-4 space-y-3">
                     <div>
-                        <label className="text-[10px] text-gray-400 uppercase tracking-wide">Proposed Settlement Amount ({currency})</label>
+                        <label className="text-xs font-medium text-text-secondary">Proposed settlement amount ({currency})</label>
                         <input
                             type="number"
                             value={proposedAmount}
                             onChange={e => setProposedAmount(e.target.value)}
                             placeholder={`Min: ${minAcceptable.toFixed(0)}`}
-                            className="w-full mt-1 px-3 py-2 text-sm rounded-lg"
+                            className="mt-1 w-full rounded-md px-3 py-2 font-mono text-sm"
                             min="1"
                             max={balance}
                             step="0.01"
@@ -88,70 +91,71 @@ const SettlementApproval: React.FC<SettlementApprovalProps> = ({ caseData, curre
                         />
                     </div>
 
-                    {proposedAmount && parseFloat(proposedAmount) > 0 && (
-                        <div className={`flex items-center gap-2 p-2.5 rounded-lg text-xs font-medium ${
-                            canAutoApprove ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                            needsApproval ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                            'bg-gray-50 text-gray-500 border border-gray-200'
+                    {hasProposal && (
+                        <div className={`rounded-md border px-3 py-2 text-xs ${
+                            canAutoApprove ? 'border-transparent bg-[var(--color-success-light)] text-[var(--color-success)]' :
+                            needsApproval ? 'border-transparent bg-[var(--color-warning-light)] text-[var(--color-warning)]' :
+                            'border-[var(--color-border)] bg-[var(--color-bg-tertiary)] text-text-secondary'
                         }`}>
-                            {canAutoApprove && <span>✓ {discountPercent}% discount — within your authority. Auto-approved.</span>}
-                            {needsApproval && <span>⚠ {discountPercent}% discount — exceeds your {maxDiscount}% limit. Needs manager approval.</span>}
-                            {discountPercent === 0 && <span>Full amount — no discount applied.</span>}
+                            {canAutoApprove && <span>{discountPercent}% discount, within your authority. Approved on submit.</span>}
+                            {needsApproval && <span>{discountPercent}% discount exceeds your {maxDiscount}% limit. Needs manager approval.</span>}
+                            {discountPercent === 0 && <span>Full amount, no discount applied.</span>}
                         </div>
                     )}
 
                     <textarea
                         value={notes}
                         onChange={e => setNotes(e.target.value)}
-                        placeholder="Settlement notes (reason for discount)..."
+                        placeholder="Settlement notes (reason for discount)"
                         rows={2}
-                        className="w-full px-3 py-2 text-xs rounded-lg"
+                        className="w-full rounded-md px-3 py-2 text-xs"
                     />
 
                     <button
                         type="submit"
                         disabled={!proposedAmount || parseFloat(proposedAmount) <= 0}
-                        className="w-full py-2 text-xs font-bold rounded-lg text-white disabled:opacity-50 transition"
-                        style={{ background: canAutoApprove ? '#16A34A' : '#F28C28' }}
+                        className="btn-primary w-full py-2 text-xs"
                     >
-                        {canAutoApprove ? 'Approve & Create Settlement' : needsApproval ? 'Submit for Approval' : 'Create Settlement Offer'}
+                        {canAutoApprove ? 'Approve and create settlement' : needsApproval ? 'Submit for approval' : 'Create settlement offer'}
                     </button>
                 </form>
             </div>
 
-            {/* Pending Approvals (Manager/CEO only) */}
+            {/* Pending approvals (manager/CEO only) */}
             {(currentUser.role === Role.MANAGER || currentUser.role === Role.CEO) && pendingRequests.length > 0 && (
-                <div className="panel p-4 rounded-lg">
-                    <h3 className="text-sm font-bold" style={{ color: '#1B2A4A' }}>Pending Settlement Approvals ({pendingRequests.length})</h3>
-                    <div className="mt-3 space-y-2">
+                <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
+                    <h3 className="text-sm font-semibold text-text-primary">
+                        Pending settlement approvals <span className="font-mono text-text-tertiary">{pendingRequests.length}</span>
+                    </h3>
+                    <div className="mt-3 divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
                         {pendingRequests.map(req => (
-                            <div key={req.id} className="p-3 rounded-lg border border-amber-200 bg-amber-50/50">
-                                <div className="flex justify-between items-start">
+                            <div key={req.id} className="p-3">
+                                <div className="flex items-start justify-between">
                                     <div>
-                                        <p className="text-xs font-bold text-gray-800">{req.debtorName}</p>
-                                        <p className="text-[10px] text-gray-500">{req.accountNumber} · {req.bank}</p>
+                                        <p className="text-xs font-medium text-text-primary">{req.debtorName}</p>
+                                        <p className="text-[11px] text-text-tertiary">{req.accountNumber} · {req.bank}</p>
                                     </div>
-                                    <span className="text-xs font-bold text-amber-600">{req.discountPercent}% off</span>
+                                    <span className="font-mono text-xs text-text-primary">{req.discountPercent}% off</span>
                                 </div>
-                                <div className="flex justify-between items-center mt-2">
-                                    <div className="text-[10px] text-gray-500">
-                                        {formatCurrency(req.originalBalance, req.currency)} → <strong className="text-emerald-600">{formatCurrency(req.proposedAmount, req.currency)}</strong>
+                                <div className="mt-2 flex items-center justify-between">
+                                    <div className="font-mono text-[11px] text-text-secondary">
+                                        {formatCurrency(req.originalBalance, req.currency)} → <strong className="font-medium text-text-primary">{formatCurrency(req.proposedAmount, req.currency)}</strong>
                                     </div>
                                     {rejectingId === req.id ? (
                                         <div className="flex items-center gap-1">
                                             <input
                                                 value={rejectReason}
                                                 onChange={e => setRejectReason(e.target.value)}
-                                                placeholder="Reason..."
-                                                className="text-[10px] px-2 py-1 rounded border w-32"
+                                                placeholder="Reason"
+                                                className="w-32 rounded-md px-2 py-1 text-[11px]"
                                             />
-                                            <button onClick={() => { onReject?.(req.id, rejectReason); setRejectingId(null); setRejectReason(''); }} className="text-[10px] px-2 py-1 bg-red-500 text-white rounded">Confirm</button>
-                                            <button onClick={() => setRejectingId(null)} className="text-[10px] px-2 py-1 bg-gray-200 rounded">Cancel</button>
+                                            <button onClick={() => { onReject?.(req.id, rejectReason); setRejectingId(null); setRejectReason(''); }} className="rounded-md bg-[var(--color-danger-light)] px-2 py-1 text-[11px] font-medium text-[var(--color-danger)]">Confirm</button>
+                                            <button onClick={() => setRejectingId(null)} className="btn-secondary px-2 py-1 text-[11px]">Cancel</button>
                                         </div>
                                     ) : (
                                         <div className="flex gap-1">
-                                            <button onClick={() => onApprove?.(req.id)} className="text-[10px] px-2.5 py-1 bg-emerald-500 text-white rounded font-bold">Approve</button>
-                                            <button onClick={() => setRejectingId(req.id)} className="text-[10px] px-2.5 py-1 bg-red-100 text-red-600 rounded font-bold">Reject</button>
+                                            <button onClick={() => onApprove?.(req.id)} className="btn-primary px-2.5 py-1 text-[11px]">Approve</button>
+                                            <button onClick={() => setRejectingId(req.id)} className="rounded-md bg-[var(--color-danger-light)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-danger)]">Reject</button>
                                         </div>
                                     )}
                                 </div>

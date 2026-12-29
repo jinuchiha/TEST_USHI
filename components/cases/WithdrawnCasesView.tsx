@@ -4,7 +4,9 @@ import Card from '../shared/Card';
 import { formatCurrency, formatDate, getAge, exportToCsv, convertToAED } from '../../utils';
 import { ICONS } from '../../constants';
 import ImportCasesModal from './ImportCasesModal';
-import KpiCard from '../shared/KpiCard';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 
 interface WithdrawnCasesViewProps {
@@ -23,10 +25,11 @@ const ReactivateModal: React.FC<{
     onConfirm: (caseId: string, officerId: string) => void;
 }> = ({ caseInfo, coordinators, onClose, onConfirm }) => {
     const [selectedOfficerId, setSelectedOfficerId] = useState('');
+    const { showToast } = useFeedback();
 
     const handleConfirm = () => {
         if (!selectedOfficerId) {
-            alert("Please select a coordinator to reactivate the case.");
+            showToast('Select a coordinator to reactivate the case.', 'error');
             return;
         }
         onConfirm(caseInfo.id, selectedOfficerId);
@@ -94,6 +97,7 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
   const [casesPerPage, setCasesPerPage] = useState(50);
   const [searchTerm, setSearchTerm] = useState('');
   const [reactivateCase, setReactivateCase] = useState<EnrichedCase | null>(null);
+  const { showToast } = useFeedback();
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isBulkReactivateModalOpen, setIsBulkReactivateModalOpen] = useState(false);
   const [activeFilters, setActiveFilters] = useState({
@@ -153,7 +157,7 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
   
   const handleBulkReactivateImport = (file: File, officerId?: string) => {
     if (!officerId) {
-        alert("You must select a coordinator to assign the reactivated cases to.");
+        showToast('Select a coordinator to assign the reactivated cases to.', 'error');
         return;
     }
     const reader = new FileReader();
@@ -183,7 +187,7 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
     exportToCsv(`inactive_cases_${new Date().toISOString().split('T')[0]}`, withdrawnCases, headers);
   };
 
-  const TH_CLASS = "px-4 py-3 text-left text-xs font-semibold text-text-secondary uppercase tracking-wider bg-surface-muted sticky top-0";
+  const TH_CLASS = "px-4 py-3 text-left text-[12px] font-medium text-text-tertiary bg-surface-muted sticky top-0";
   const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
   
   const FilterPanel = () => (
@@ -218,37 +222,29 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
 
   return (
     <>
-      <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
-        <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
-          <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
-            <div>
-              <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>ARCHIVE</p>
-              <h1 className="text-4xl font-black text-white leading-none tracking-tight">Inactive Cases Archive</h1>
-              <p className="text-[12px] text-white/60 mt-2">All cases marked inactive or withdrawn — review, search, and reactivate.</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button onClick={handleExport}
-                className="px-4 py-2 text-sm font-bold rounded-lg flex items-center gap-2 transition-all hover:scale-105"
-                style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: 'white' }}>
-                {ICONS.export('w-4 h-4')} Export CSV
-              </button>
+      <div className="min-h-full flex flex-col">
+        <PageHeader
+          eyebrow="Archive"
+          title="Inactive cases"
+          meta="Cases marked inactive or withdrawn. Review, search and reactivate."
+          actions={
+            <>
+              <HeaderButton onClick={handleExport}>{ICONS.export('w-4 h-4')} Export CSV</HeaderButton>
               {(currentUser.role === Role.ADMIN || currentUser.role === Role.MANAGER) && (
-                <button onClick={() => setIsBulkReactivateModalOpen(true)}
-                  className="px-4 py-2 text-sm font-bold rounded-lg flex items-center gap-2 transition-all hover:scale-105"
-                  style={{ background: '#F28C28', color: 'white' }}>
-                  {ICONS.upload('w-4 h-4')} Bulk Reactivate
-                </button>
+                <HeaderButton primary onClick={() => setIsBulkReactivateModalOpen(true)}>
+                  {ICONS.upload('w-4 h-4')} Bulk reactivate
+                </HeaderButton>
               )}
-            </div>
+            </>
+          }
+        >
+          <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-2 sm:max-w-xl`}>
+            <KpiCell label="Inactive cases" value={stats.totalInactive.toLocaleString()} />
+            <KpiCell label="Outstanding in archive" value={formatCurrency(stats.totalInactiveOS, 'AED')} />
           </div>
-        </div>
-        <div className="p-4 md:p-6 flex-grow flex flex-col">
+        </PageHeader>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-            <KpiCard title="Total Inactive Cases" value={stats.totalInactive.toLocaleString()} icon={ICONS.archive('w-7 h-7 text-danger')} valueColor="text-danger" iconBg="bg-danger/10" />
-            <KpiCard title="Total O/S in Archive" value={formatCurrency(stats.totalInactiveOS, 'AED')} icon={ICONS.money('w-7 h-7 text-warning')} valueColor="text-warning" iconBg="bg-warning/10" />
-        </div>
-        
+        <div className="flex-1 pt-5 flex flex-col">
         <Card className="!p-4 flex-grow flex flex-col">
             <div className="flex flex-col md:flex-row items-center gap-4 mb-4">
                  <div className="relative w-full md:flex-grow">
@@ -318,10 +314,10 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
                       ))}
                   </tbody>
               </table>
-               {paginatedCases.length === 0 && <p className="text-center p-8 text-text-secondary">No withdrawn cases match your criteria.</p>}
+               {paginatedCases.length === 0 && <p className="text-center p-8 text-text-secondary">No inactive cases match this search.</p>}
           </div>
 
-            <div className="mt-4 flex items-center justify-between flex-shrink-0 pt-4 border-t border-border">
+            <div className={`mt-4 items-center justify-between flex-shrink-0 pt-4 border-t border-border ${withdrawnCases.length === 0 ? 'hidden' : 'flex'}`}>
                 <div className="flex items-center gap-4">
                     <div className="text-sm text-text-primary">
                         Showing <span className="font-medium">{(currentPage - 1) * casesPerPage + 1}</span> to <span className="font-medium">{Math.min(currentPage * casesPerPage, withdrawnCases.length)}</span> of <span className="font-medium">{withdrawnCases.length}</span> results

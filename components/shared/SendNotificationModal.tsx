@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { User } from '../../types';
 import { ICONS } from '../../constants';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 interface SendNotificationModalProps {
   isOpen: boolean;
@@ -14,13 +15,14 @@ const SendNotificationModal: React.FC<SendNotificationModalProps> = ({ isOpen, o
   const [message, setMessage] = useState('');
   const [priority, setPriority] = useState<'Normal' | 'Urgent'>('Normal');
   const [isTask, setIsTask] = useState(false);
+  const { showToast } = useFeedback();
 
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!message.trim()) {
-      alert('Please enter a message.');
+      showToast('Enter a message.', 'error');
       return;
     }
     onSend(recipientId, message, priority, isTask);

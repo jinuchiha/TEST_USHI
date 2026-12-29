@@ -4,6 +4,7 @@ import { importApi, sheetSourcesApi, ImportPreview, ImportResult, SheetSource } 
 import { ImportResultView, MappingEditor, PreviewTable, Stepper } from './ImportParts';
 import { SheetSourceCard, SYNC_INTERVALS } from './SheetSourceCard';
 import { Icon, Eyebrow, Switch } from './importUi';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 interface ImportCenterProps {
   users: User[];
@@ -57,6 +58,7 @@ const ImportCenter: React.FC<ImportCenterProps> = ({ users, currentUser, onImpor
   const [result, setResult] = useState<ImportResult | null>(null);
   const [banner, setBanner] = useState<Banner>(null);
   const [loading, setLoading] = useState(false);
+  const { confirm } = useFeedback();
   const [isDragging, setIsDragging] = useState(false);
   const [sources, setSources] = useState<SheetSource[]>([]);
   const [sourcesLoaded, setSourcesLoaded] = useState(false);
@@ -192,7 +194,7 @@ const ImportCenter: React.FC<ImportCenterProps> = ({ users, currentUser, onImpor
   };
 
   const handleRemove = async (source: SheetSource) => {
-    if (!confirm(`Unlink "${source.name}"? Cases already imported stay in the CRM. The Google Sheet is not touched.`)) return;
+    if (!(await confirm({ title: `Unlink "${source.name}"?`, message: 'Cases already imported stay in the CRM. The Google Sheet is not touched.', confirmText: 'Unlink', isDestructive: true }))) return;
     try {
       await sheetSourcesApi.remove(source.id);
       setSources(list => list.filter(s => s.id !== source.id));

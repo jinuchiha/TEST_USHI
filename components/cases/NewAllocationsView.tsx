@@ -3,6 +3,8 @@ import { EnrichedCase, CRMStatus } from '../../types';
 import Card from '../shared/Card';
 import { formatCurrency, formatDate, getStatusPillClasses, getAge, convertToAED, exportToCsv } from '../../utils';
 import { ICONS } from '../../constants';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 interface NewAllocationsViewProps {
   cases: EnrichedCase[];
@@ -122,8 +124,7 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
     exportToCsv(`new_allocations_${new Date().toISOString().split('T')[0]}`, filteredCases, headers);
   };
 
-  const TH_CLASS = "px-4 py-3 text-left text-[10px] font-black uppercase tracking-[0.15em] sticky top-0";
-  const TH_STYLE: React.CSSProperties = { background: '#0A1628', color: 'rgba(255,255,255,0.7)' };
+  const TH_CLASS = "px-4 py-2.5 text-left text-[12px] font-medium text-text-secondary bg-[var(--color-bg-tertiary)] sticky top-0";
   const SORTABLE_TH_CLASS = `${TH_CLASS} cursor-pointer transition-colors`;
   const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
 
@@ -164,7 +165,7 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
     </div>
   );
   
-  const PaginationControls = () => (
+  const PaginationControls = () => totalPages === 0 ? null : (
     <div className="flex items-center justify-between flex-shrink-0 pt-4 border-t border-border">
             <div className="flex items-center gap-4">
                 <div className="text-sm text-text-secondary">
@@ -200,29 +201,19 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
   );
 
   return (
-    <div className="min-h-full flex flex-col" style={{ background: 'var(--color-bg-primary)' }}>
-      <div style={{ background: 'linear-gradient(135deg, #06111F 0%, #0D1F3C 60%, #1B2A4A 100%)', flexShrink: 0 }}>
-        <div className="px-6 pt-5 pb-5 flex items-end justify-between flex-wrap gap-4">
-          <div>
-            <p className="text-[10px] font-black tracking-[0.25em] uppercase mb-1" style={{ color: '#F28C28' }}>INBOX</p>
-            <h1 className="text-4xl font-black text-white leading-none tracking-tight">New Case Allocations</h1>
-            <p className="text-[12px] text-white/60 mt-2">Open a case and log an action to move it to your active workload.</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <p className="text-[10px] uppercase tracking-wider text-white/50">Awaiting Action</p>
-              <p className="text-2xl font-black text-white">{filteredCases.length.toLocaleString()}</p>
-            </div>
-            <button onClick={handleExport}
-              className="px-4 py-2 text-sm font-bold rounded-lg flex items-center gap-2 transition-all hover:scale-105"
-              style={{ background: '#F28C28', color: 'white' }}>
-              {ICONS.export('w-4 h-4')} Export CSV
-            </button>
-          </div>
+    <div className="min-h-full flex flex-col">
+      <PageHeader
+        eyebrow="Inbox"
+        title="New allocations"
+        meta="Open a case and log an action to move it to your active workload."
+        actions={<HeaderButton onClick={handleExport}>{ICONS.export('w-4 h-4')} Export CSV</HeaderButton>}
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-1 sm:w-56`}>
+          <KpiCell label="Awaiting action" value={filteredCases.length.toLocaleString()} />
         </div>
-      </div>
+      </PageHeader>
 
-      <div className="p-4 md:p-6 flex-grow flex flex-col">
+      <div className="flex-1 pt-5 flex flex-col">
       <Card className="!p-4 flex-grow flex flex-col">
           <div className="flex flex-col md:flex-row items-center gap-4 mb-4">
               <div className="relative w-full md:flex-grow">
@@ -250,23 +241,23 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
         <div className="overflow-auto border-t border-border flex-grow mt-4">
             <table className="min-w-full divide-y divide-border">
                 <thead>
-                    <tr style={{ background: '#0A1628' }}>
-                        <th scope="col" className={SORTABLE_TH_CLASS} style={TH_STYLE} onClick={() => requestSort('debtor.name')}>
+                    <tr>
+                        <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('debtor.name')}>
                             Debtor {getSortIndicator('debtor.name')}
                         </th>
-                         <th scope="col" className={TH_CLASS} style={TH_STYLE}>
+                         <th scope="col" className={TH_CLASS}>
                             Account
                         </th>
-                         <th scope="col" className={SORTABLE_TH_CLASS} style={TH_STYLE} onClick={() => requestSort('loan.bank')}>
+                         <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('loan.bank')}>
                             Bank {getSortIndicator('loan.bank')}
                         </th>
-                        <th scope="col" className={SORTABLE_TH_CLASS} style={TH_STYLE} onClick={() => requestSort('loan.currentBalance')}>
+                        <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('loan.currentBalance')}>
                             O/S Balance {getSortIndicator('loan.currentBalance')}
                         </th>
-                        <th scope="col" className={SORTABLE_TH_CLASS} style={TH_STYLE} onClick={() => requestSort('creationDate')}>
+                        <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('creationDate')}>
                             Date Assigned {getSortIndicator('creationDate')}
                         </th>
-                        <th scope="col" className={SORTABLE_TH_CLASS} style={TH_STYLE} onClick={() => requestSort('statusCode')}>
+                        <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('statusCode')}>
                             Status Code {getSortIndicator('statusCode')}
                         </th>
                     </tr>
@@ -302,12 +293,12 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
             </table>
              {paginatedCases.length === 0 && (
                 <div className="flex flex-col items-center justify-center text-center p-12">
-                  <div className="inline-flex items-center justify-center w-14 h-14 rounded-full mb-3" style={{ background: 'rgba(242,140,40,0.1)', color: '#F28C28' }}>
+                  <div className="inline-flex items-center justify-center w-14 h-14 rounded-full mb-3 bg-[var(--color-bg-tertiary)] text-text-tertiary">
                     {ICONS.case('w-7 h-7')}
                   </div>
-                  <h3 className="text-base font-bold" style={{ color: 'var(--color-text-primary)' }}>You're all caught up</h3>
-                  <p className="text-sm mt-1 max-w-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    No new allocations matching your filters. New cases will appear here as soon as your manager assigns them.
+                  <h3 className="text-base font-semibold text-text-primary">No new allocations</h3>
+                  <p className="text-sm mt-1 max-w-sm text-text-secondary">
+                    No new allocations match your filters. New cases appear here when your manager assigns them.
                   </p>
                 </div>
              )}

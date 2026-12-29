@@ -34,11 +34,11 @@ const computeStatus = (promisedDate: string | null): EnrichedPtp['status'] => {
   return 'upcoming';
 };
 
-const STATUS_STYLE: Record<EnrichedPtp['status'], { label: string; bg: string; color: string }> = {
-  overdue: { label: 'OVERDUE', bg: 'rgba(220,38,38,0.12)', color: '#DC2626' },
-  today: { label: 'TODAY', bg: 'rgba(242,140,40,0.15)', color: '#F28C28' },
-  upcoming: { label: 'UPCOMING', bg: 'rgba(56,189,248,0.12)', color: '#0284C7' },
-  unknown: { label: '—', bg: 'var(--color-bg-tertiary)', color: 'var(--color-text-tertiary)' },
+const STATUS_STYLE: Record<EnrichedPtp['status'], { label: string; pill: string; dateTone: string }> = {
+  overdue: { label: 'Overdue', pill: 'pill-danger', dateTone: 'text-[var(--color-danger)]' },
+  today: { label: 'Today', pill: 'pill-warning', dateTone: 'text-[var(--color-warning)]' },
+  upcoming: { label: 'Upcoming', pill: 'pill-secondary', dateTone: 'text-text-primary' },
+  unknown: { label: '—', pill: 'pill-secondary', dateTone: 'text-text-tertiary' },
 };
 
 const PtpCasesList: React.FC<PtpCasesListProps> = ({ ptpCases, onSelectCase, cardClassName, cardStyle }) => {
@@ -70,8 +70,8 @@ const PtpCasesList: React.FC<PtpCasesListProps> = ({ ptpCases, onSelectCase, car
   return (
     <Card className={`!p-0 h-full flex flex-col ${cardClassName || ''}`} style={cardStyle}>
       <div className="p-4 border-b border-border">
-        <h3 className="text-lg font-semibold text-text-primary">PTP Cases ({enriched.length})</h3>
-        <p className="text-sm text-text-secondary">Sorted by urgency — overdue first</p>
+        <h3 className="text-lg font-semibold text-text-primary">PTP cases ({enriched.length})</h3>
+        <p className="text-sm text-text-secondary">Sorted by urgency, overdue first</p>
       </div>
       <div className="flex-grow overflow-y-auto max-h-[500px]">
         {enriched.length > 0 ? (
@@ -80,7 +80,7 @@ const PtpCasesList: React.FC<PtpCasesListProps> = ({ ptpCases, onSelectCase, car
               const style = STATUS_STYLE[p.status];
               return (
                 <li key={p.caseId} onClick={() => onSelectCase(p.caseId)}
-                  className="p-3 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors">
+                  className="p-3 hover:bg-[var(--color-bg-tertiary)] cursor-pointer">
                   <div className="flex justify-between items-start gap-2">
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold text-sm text-text-primary truncate">{p.debtorName}</p>
@@ -88,25 +88,24 @@ const PtpCasesList: React.FC<PtpCasesListProps> = ({ ptpCases, onSelectCase, car
                         {p.bank} · <span className="font-mono">{p.accountNumber}</span>
                       </p>
                     </div>
-                    <span className="text-[9px] font-black tracking-wider px-1.5 py-0.5 rounded uppercase whitespace-nowrap"
-                      style={{ background: style.bg, color: style.color }}>{style.label}</span>
+                    <span className={`whitespace-nowrap px-1.5 py-0.5 text-[11px] ${style.pill}`}>{style.label}</span>
                   </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2 text-[10px]">
+                  <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
                     <div>
-                      <p className="text-text-tertiary uppercase tracking-wider">O/S</p>
-                      <p className="font-bold text-danger" style={{ color: '#DC2626' }}>
+                      <p className="text-text-tertiary">Outstanding</p>
+                      <p className="font-mono font-medium text-text-primary">
                         {formatCurrency(p.outstanding, p.currency)}
                       </p>
                     </div>
                     <div>
-                      <p className="text-text-tertiary uppercase tracking-wider">Promised</p>
-                      <p className="font-bold" style={{ color: '#16A34A' }}>
+                      <p className="text-text-tertiary">Promised</p>
+                      <p className="font-mono font-medium text-text-primary">
                         {p.promisedAmount > 0 ? formatCurrency(p.promisedAmount, p.currency) : '—'}
                       </p>
                     </div>
                     <div>
-                      <p className="text-text-tertiary uppercase tracking-wider">Due</p>
-                      <p className="font-bold" style={{ color: style.color }}>
+                      <p className="text-text-tertiary">Due</p>
+                      <p className={`font-mono font-medium ${style.dateTone}`}>
                         {p.promisedDate ? formatDate(p.promisedDate) : '—'}
                       </p>
                     </div>
@@ -119,7 +118,7 @@ const PtpCasesList: React.FC<PtpCasesListProps> = ({ ptpCases, onSelectCase, car
           <div className="p-8 flex items-center justify-center h-full">
             <EmptyState
               icon={ICONS.calendar('w-16 h-16')}
-              title="No PTP Cases"
+              title="No PTP cases"
               description="There are currently no active cases with a 'Promise to Pay' status. Create a PTP by logging an action with status PTP on a case."
             />
           </div>

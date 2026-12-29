@@ -57,17 +57,28 @@ const PaymentPlanWizard: React.FC<Props> = ({ isOpen, onClose, caseData, onSave 
 
   if (!isOpen) return null;
 
+  const dateLabel = (value: string) => new Date(value).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+  const LABEL_CLASS = 'text-xs font-medium text-text-secondary';
+  const FIELD_CLASS = 'mt-1 w-full rounded-md px-3 py-2 text-sm';
+
   return (
-    <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4" onClick={onClose}>
-      <div className="panel w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()} style={{ background: 'var(--color-bg-secondary)' }}>
-        <div className="p-4 border-b border-[var(--color-border)] flex items-center justify-between">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-[var(--color-border)] p-4">
           <div>
-            <h2 className="text-lg font-bold" style={{ color: '#1B2A4A' }}>Payment Plan Wizard</h2>
+            <h2 className="text-lg font-semibold text-text-primary">Payment plan</h2>
             <p className="text-xs text-text-secondary">{caseData.debtor.name} — {caseData.loan?.accountNumber}</p>
           </div>
           <div className="flex items-center gap-2">
             {[1, 2, 3].map(s => (
-              <span key={s} className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${step >= s ? 'text-white' : 'text-text-tertiary bg-[var(--color-bg-tertiary)]'}`} style={step >= s ? { background: '#1B2A4A' } : {}}>
+              <span
+                key={s}
+                className={`flex h-7 w-7 items-center justify-center rounded-full font-mono text-xs ${
+                  step >= s
+                    ? 'bg-[var(--color-primary)] text-[var(--color-bg-secondary)]'
+                    : 'bg-[var(--color-bg-tertiary)] text-text-tertiary'
+                }`}
+              >
                 {s}
               </span>
             ))}
@@ -77,32 +88,32 @@ const PaymentPlanWizard: React.FC<Props> = ({ isOpen, onClose, caseData, onSave 
         <div className="p-5">
           {step === 1 && (
             <div className="space-y-4 animate-fade-in">
-              <h3 className="text-sm font-bold text-text-primary">Step 1: Amount & Terms</h3>
+              <h3 className="text-sm font-semibold text-text-primary">Step 1: amount and terms</h3>
               <div>
-                <label className="text-xs text-text-secondary font-medium">Outstanding Balance</label>
-                <p className="text-lg font-bold" style={{ color: '#DC2626' }}>{formatCurrency(caseData.loan?.currentBalance || 0, caseData.loan?.currency || 'AED')}</p>
+                <label className={LABEL_CLASS}>Outstanding balance</label>
+                <p className="font-mono text-lg font-medium text-text-primary">{formatCurrency(caseData.loan?.currentBalance || 0, caseData.loan?.currency || 'AED')}</p>
               </div>
               <div>
-                <label className="text-xs text-text-secondary font-medium">Settlement Discount (%)</label>
-                <input type="number" value={discount} onChange={e => setDiscount(e.target.value)} min="0" max="50" className="w-full mt-1 px-3 py-2 text-sm rounded-md" />
+                <label className={LABEL_CLASS}>Settlement discount (%)</label>
+                <input type="number" value={discount} onChange={e => setDiscount(e.target.value)} min="0" max="50" className={FIELD_CLASS} />
               </div>
               <div>
-                <label className="text-xs text-text-secondary font-medium">Plan Amount (AED)</label>
-                <input type="number" value={totalAmount} onChange={e => setTotalAmount(e.target.value)} className="w-full mt-1 px-3 py-2 text-sm rounded-md font-mono font-bold" />
+                <label className={LABEL_CLASS}>Plan amount (AED)</label>
+                <input type="number" value={totalAmount} onChange={e => setTotalAmount(e.target.value)} className={`${FIELD_CLASS} font-mono`} />
                 {parseFloat(discount) > 0 && (
-                  <p className="text-xs text-emerald-600 mt-1">After {discount}% discount: {formatCurrency(parseFloat(totalAmount) * (1 - parseFloat(discount) / 100), 'AED')}</p>
+                  <p className="mt-1 text-xs text-text-secondary">After {discount}% discount: <span className="font-mono text-text-primary">{formatCurrency(parseFloat(totalAmount) * (1 - parseFloat(discount) / 100), 'AED')}</span></p>
                 )}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs text-text-secondary font-medium">Installments</label>
-                  <select value={installments} onChange={e => setInstallments(e.target.value)} className="w-full mt-1 px-3 py-2 text-sm rounded-md">
+                  <label className={LABEL_CLASS}>Installments</label>
+                  <select value={installments} onChange={e => setInstallments(e.target.value)} className={FIELD_CLASS}>
                     {[2, 3, 4, 6, 8, 10, 12, 18, 24].map(n => <option key={n} value={n}>{n} installments</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs text-text-secondary font-medium">Frequency</label>
-                  <select value={frequency} onChange={e => setFrequency(e.target.value as any)} className="w-full mt-1 px-3 py-2 text-sm rounded-md">
+                  <label className={LABEL_CLASS}>Frequency</label>
+                  <select value={frequency} onChange={e => setFrequency(e.target.value as any)} className={FIELD_CLASS}>
                     <option value="weekly">Weekly</option>
                     <option value="biweekly">Bi-weekly</option>
                     <option value="monthly">Monthly</option>
@@ -110,46 +121,52 @@ const PaymentPlanWizard: React.FC<Props> = ({ isOpen, onClose, caseData, onSave 
                 </div>
               </div>
               <div>
-                <label className="text-xs text-text-secondary font-medium">Start Date</label>
-                <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="w-full mt-1 px-3 py-2 text-sm rounded-md" />
+                <label className={LABEL_CLASS}>Start date</label>
+                <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className={FIELD_CLASS} />
               </div>
-              <button onClick={() => setStep(2)} className="w-full py-2.5 text-sm font-bold text-white rounded-lg" style={{ background: '#1B2A4A' }}>Next: Review Schedule →</button>
+              <button onClick={() => setStep(2)} className="btn-primary w-full py-2.5 text-sm">Next: review schedule</button>
             </div>
           )}
 
           {step === 2 && (
             <div className="space-y-4 animate-fade-in">
-              <h3 className="text-sm font-bold text-text-primary">Step 2: Payment Schedule</h3>
-              <div className="grid grid-cols-3 gap-3 text-center">
-                <div className="panel p-3"><p className="text-[10px] text-text-tertiary">Per Installment</p><p className="text-lg font-bold" style={{ color: '#F28C28' }}>{formatCurrency(plan.installmentAmount, 'AED')}</p></div>
-                <div className="panel p-3"><p className="text-[10px] text-text-tertiary">Installments</p><p className="text-lg font-bold" style={{ color: '#1B2A4A' }}>{plan.installments}</p></div>
-                <div className="panel p-3"><p className="text-[10px] text-text-tertiary">Total</p><p className="text-lg font-bold text-emerald-600">{formatCurrency(plan.totalAmount, 'AED')}</p></div>
+              <h3 className="text-sm font-semibold text-text-primary">Step 2: payment schedule</h3>
+              <div className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-border)]">
+                {[
+                  { label: 'Per installment', value: formatCurrency(plan.installmentAmount, 'AED') },
+                  { label: 'Installments', value: plan.installments },
+                  { label: 'Total', value: formatCurrency(plan.totalAmount, 'AED') },
+                ].map(cell => (
+                  <div key={cell.label} className="bg-[var(--color-bg-secondary)] px-3 py-2.5">
+                    <p className="text-[12px] text-text-tertiary">{cell.label}</p>
+                    <p className="mt-0.5 truncate font-mono text-[15px] font-medium text-text-primary">{cell.value}</p>
+                  </div>
+                ))}
               </div>
-              <div className="max-h-[200px] overflow-y-auto space-y-1">
+              <div className="max-h-[200px] divide-y divide-[var(--color-border)] overflow-y-auto rounded-lg border border-[var(--color-border)]">
                 {plan.schedule.map((s, i) => (
-                  <div key={i} className="flex items-center justify-between p-2 rounded bg-[var(--color-bg-tertiary)] text-xs">
-                    <span className="font-mono text-text-tertiary w-6">{i + 1}.</span>
-                    <span className="font-medium text-text-primary">{new Date(s.date).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-                    <span className="font-mono font-bold" style={{ color: '#1B2A4A' }}>{formatCurrency(s.amount, 'AED')}</span>
+                  <div key={i} className="flex items-center justify-between px-3 py-2 text-xs">
+                    <span className="w-6 font-mono text-text-tertiary">{i + 1}.</span>
+                    <span className="text-text-primary">{dateLabel(s.date)}</span>
+                    <span className="font-mono text-text-primary">{formatCurrency(s.amount, 'AED')}</span>
                   </div>
                 ))}
               </div>
               <div className="flex gap-2">
-                <button onClick={() => setStep(1)} className="flex-1 py-2 text-sm font-medium rounded-lg border border-[var(--color-border)]">← Back</button>
-                <button onClick={() => setStep(3)} className="flex-1 py-2 text-sm font-bold text-white rounded-lg" style={{ background: '#1B2A4A' }}>Next: Confirm →</button>
+                <button onClick={() => setStep(1)} className="btn-secondary flex-1 py-2 text-sm">Back</button>
+                <button onClick={() => setStep(3)} className="btn-primary flex-1 py-2 text-sm">Next: confirm</button>
               </div>
             </div>
           )}
 
           {step === 3 && (
-            <div className="space-y-4 animate-fade-in text-center">
-              <div className="text-4xl">✅</div>
-              <h3 className="text-sm font-bold text-text-primary">Step 3: Confirm & Activate</h3>
-              <p className="text-xs text-text-secondary">This will create a {plan.installments}-installment payment plan of {formatCurrency(plan.installmentAmount, 'AED')} {frequency} starting {new Date(startDate).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}.</p>
-              <p className="text-xs text-text-tertiary">Auto-reminders will be sent 2 days before each due date via SMS/WhatsApp.</p>
+            <div className="space-y-4 animate-fade-in">
+              <h3 className="text-sm font-semibold text-text-primary">Step 3: confirm and activate</h3>
+              <p className="text-xs text-text-secondary">This will create a {plan.installments}-installment payment plan of {formatCurrency(plan.installmentAmount, 'AED')} {frequency} starting {dateLabel(startDate)}.</p>
+              <p className="text-xs text-text-tertiary">Reminders are not sent automatically. Follow up before each due date.</p>
               <div className="flex gap-2">
-                <button onClick={() => setStep(2)} className="flex-1 py-2 text-sm font-medium rounded-lg border border-[var(--color-border)]">← Back</button>
-                <button onClick={() => { onSave(plan); onClose(); }} className="flex-1 py-2.5 text-sm font-bold text-white rounded-lg" style={{ background: '#16A34A' }}>Activate Payment Plan</button>
+                <button onClick={() => setStep(2)} className="btn-secondary flex-1 py-2 text-sm">Back</button>
+                <button onClick={() => { onSave(plan); onClose(); }} className="btn-primary flex-1 py-2.5 text-sm">Activate payment plan</button>
               </div>
             </div>
           )}

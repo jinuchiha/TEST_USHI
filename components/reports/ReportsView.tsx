@@ -3,7 +3,7 @@ import { EnrichedCase, User, ActionType } from '../../types';
 import { ICONS } from '../../constants';
 import Card from '../shared/Card';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend, LineChart, Line, CartesianGrid, XAxis, YAxis } from 'recharts';
-import { formatCurrency, convertToAED, formatDate } from '../../utils';
+import { formatCurrency, convertToAED, formatDate, formatAxisNumber } from '../../utils';
 import KpiCard from '../shared/KpiCard';
 
 interface DetailedPerformanceDashboardProps {
@@ -111,7 +111,7 @@ const DetailedPerformanceDashboard: React.FC<DetailedPerformanceDashboardProps> 
                             <LineChart data={officerData.lineData}>
                                 <CartesianGrid strokeDasharray="3 3" className="stroke-slate-200 dark:stroke-border-color/50"/>
                                 <XAxis dataKey="day" stroke="currentColor" className="text-xs" />
-                                <YAxis stroke="currentColor" className="text-xs" tickFormatter={val => `${val/1000}k`}/>
+                                <YAxis stroke="currentColor" className="text-xs" tickFormatter={formatAxisNumber}/>
                                 <Tooltip content={<CustomTooltip />} />
                                 <Legend />
                                 <Line type="monotone" dataKey="collected" name="Collected (AED)" stroke="#0ea5e9" strokeWidth={2} />

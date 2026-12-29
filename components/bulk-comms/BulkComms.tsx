@@ -4,9 +4,11 @@ import { ICONS } from '../../constants';
 import { formatCurrency } from '../../utils';
 import { communicationApi } from '../../src/api';
 import type { BulkSendResult } from '../../src/api/communication.api';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type Channel = 'sms' | 'whatsapp' | 'email';
+const CHANNEL_LABEL: Record<Channel, string> = { sms: 'SMS', whatsapp: 'WhatsApp', email: 'email' };
 type Tone = 'reminder' | 'firm' | 'final' | 'settlement';
 
 /** Server bulk endpoint limit (POST /api/communication/send/bulk). */
@@ -126,6 +128,7 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [previewCaseId, setPreviewCaseId] = useState<string>('');
   const [isSending, setIsSending] = useState(false);
+  const { confirm } = useFeedback();
   const [lastRun, setLastRun] = useState<RunResult | null>(null);
 
   const canBulkSend = BULK_ROLES.has(currentUser.role);
@@ -200,7 +203,14 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
 
   const handleSend = async () => {
     if (eligibleIds.length === 0 || !selectedTemplate || !canBulkSend) return;
-    if (!confirm(`Send "${selectedTemplate.name}" via ${channel.toUpperCase()} to ${eligibleIds.length} recipients?\n\nContact hours, the daily limit and Do-Not-Contact are checked per case; blocked cases are reported.`)) return;
+    const recipients = `${eligibleIds.length} ${eligibleIds.length === 1 ? 'recipient' : 'recipients'}`;
+    const isConfirmed = await confirm({
+      title: `Send "${selectedTemplate.name}" to ${recipients}?`,
+      message: `Goes out by ${CHANNEL_LABEL[channel]}. Contact hours, the daily limit and Do-Not-Contact are checked per case; blocked cases are reported.`,
+      confirmText: `Send to ${recipients}`,
+      isDestructive: true,
+    });
+    if (!isConfirmed) return;
     setIsSending(true);
     setLastRun(null);
     try {

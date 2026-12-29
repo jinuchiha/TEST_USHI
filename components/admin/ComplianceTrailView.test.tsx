@@ -92,7 +92,7 @@ describe('ComplianceTrailView', () => {
     complianceApi.verify.mockResolvedValue({ data: { ok: true, checked: 1234 } });
     renderView();
     await user.click(await screen.findByRole('button', { name: /Verify integrity/ }));
-    expect(await screen.findByRole('status')).toHaveTextContent('✓ Chain intact (1,234 events)');
+    expect(await screen.findByRole('status')).toHaveTextContent('Chain intact (1,234 events)');
   });
 
   it('reports tampering prominently', async () => {
@@ -100,7 +100,7 @@ describe('ComplianceTrailView', () => {
     complianceApi.verify.mockResolvedValue({ data: { ok: false, checked: 41, brokenAtSeq: 42, reason: 'event content changed' } });
     renderView();
     await user.click(await screen.findByRole('button', { name: /Verify integrity/ }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('✗ Tampering detected at seq 42 (event content changed)');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tampering detected at seq 42 (event content changed)');
   });
 
   it('requests the next page', async () => {

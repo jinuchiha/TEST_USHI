@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { User, Role, EnrichedCase, CRMStatus, Action, Case, Debtor, Loan } from '../../types';
-import { CASES, DEBTORS, LOANS, USERS, UNASSIGNED_USER } from '../../constants';
+import { User, EnrichedCase, CRMStatus } from '../../types';
 import { formatCurrency } from '../../utils';
+import { PageHeader } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface Props {
   currentUser: User;
+  /** Live cases from the server (App state). The screen shows nothing until these arrive. */
+  cases: EnrichedCase[];
 }
 
 type TaskPriority = 'Critical' | 'High' | 'Medium' | 'Low';
@@ -33,6 +36,8 @@ interface StreakDay {
   date: string;
   label: string;
   met: boolean;
+  /** False when nothing at all was recorded that day: an unrecorded day is not a missed day. */
+  hasRecord: boolean;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -75,59 +80,6 @@ const getWeekDates = (): string[] => {
   return dates;
 };
 
-const loadEnrichedCases = (officerId: string): EnrichedCase[] => {
-  let cases: Case[] = [];
-  try {
-    const s = localStorage.getItem('rv_cases');
-    cases = s ? JSON.parse(s) : CASES;
-  } catch {
-    cases = CASES;
-  }
-
-  let debtors: Debtor[] = [];
-  try {
-    const s = localStorage.getItem('rv_debtors');
-    debtors = s ? JSON.parse(s) : DEBTORS;
-  } catch {
-    debtors = DEBTORS;
-  }
-
-  let loans: Loan[] = [];
-  try {
-    const s = localStorage.getItem('rv_loans');
-    loans = s ? JSON.parse(s) : LOANS;
-  } catch {
-    loans = LOANS;
-  }
-
-  let users: User[] = [];
-  try {
-    const s = localStorage.getItem('rv_users');
-    users = s ? JSON.parse(s) : USERS;
-  } catch {
-    users = USERS;
-  }
-
-  return cases
-    .filter(c => c.assignedOfficerId === officerId)
-    .map(c => {
-      const debtor = debtors.find(d => d.id === c.debtorId);
-      const loan = loans.find(l => l.id === c.loanId);
-      if (!debtor || !loan) return null;
-      const officer = users.find(u => u.id === c.assignedOfficerId) || UNASSIGNED_USER;
-      const sortedHistory = [...c.history].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-      return {
-        ...c,
-        debtor,
-        loan,
-        officer,
-        history: sortedHistory,
-        lastActionDate: sortedHistory.length > 0 ? sortedHistory[0].timestamp : c.creationDate,
-      } as EnrichedCase;
-    })
-    .filter((c): c is EnrichedCase => c !== null);
-};
-
 const loadCallbacks = (officerId: string): any[] => {
   try {
     const s = localStorage.getItem('rv_callbacks');
@@ -154,8 +106,7 @@ const saveDailyStats = (date: string, officerId: string, stats: DailyStats) => {
 
 // ─── Task Generation ──────────────────────────────────────────────────────────
 
-const generateDailyTasks = (officerId: string): DailyTask[] => {
-  const cases = loadEnrichedCases(officerId);
+const generateDailyTasks = (officerId: string, cases: EnrichedCase[]): DailyTask[] => {
   const callbacks = loadCallbacks(officerId);
   const today = getTodayKey();
   const tasks: DailyTask[] = [];
@@ -334,94 +285,42 @@ const calculateProductivityScore = (
 
 // ─── SVG Icons (inline, no emoji) ─────────────────────────────────────────────
 
-const TaskIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-  </svg>
-);
-
 const CheckIcon = () => (
-  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" aria-hidden="true">
     <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
   </svg>
 );
 
-const FireIcon = () => (
-  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M15.362 5.214A8.252 8.252 0 0112 21 8.25 8.25 0 016.038 7.048 8.287 8.287 0 009 9.6a8.983 8.983 0 013.361-6.867 8.21 8.21 0 003 2.48z" />
-    <path strokeLinecap="round" strokeLinejoin="round" d="M12 18a3.75 3.75 0 00.495-7.467 5.99 5.99 0 00-1.925 3.546 5.974 5.974 0 01-2.133-1A3.75 3.75 0 0012 18z" />
-  </svg>
-);
+// ─── Shared classes ───────────────────────────────────────────────────────────
 
-const TrendUpIcon = () => (
-  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18L9 11.25l4.306 4.306a11.95 11.95 0 015.814-5.518l2.74-1.22m0 0l-5.94-2.281m5.94 2.28l-2.28 5.941" />
-  </svg>
-);
-
-const TrendDownIcon = () => (
-  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6L9 12.75l4.306-4.306a11.95 11.95 0 015.814 5.518l2.74 1.22m0 0l-5.94 2.281m5.94-2.28l-2.28-5.941" />
-  </svg>
-);
-
-const CalendarIcon = () => (
-  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
-  </svg>
-);
-
-const PhoneIcon = () => (
-  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
-  </svg>
-);
-
-const BriefcaseIcon = () => (
-  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 14.15v4.073c0 .476-.177.942-.508 1.29a21.17 21.17 0 01-7.742 0 1.816 1.816 0 01-.508-1.29V14.15M12 12.75h.008v.008H12v-.008zM12 12.75a2.25 2.25 0 002.248-2.354M12 12.75a2.25 2.25 0 01-2.248-2.354M15.002 7.5h.008v.008h-.008V7.5zM8.998 7.5h.008v.008h-.008V7.5zM20.25 10.5V6.75a2.25 2.25 0 00-2.25-2.25H6a2.25 2.25 0 00-2.25 2.25v3.75m16.5 0a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25m16.5 0V10.5" />
-  </svg>
-);
-
-const CurrencyIcon = () => (
-  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-  </svg>
-);
-
-const HandshakeIcon = () => (
-  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 01.865-.501 48.172 48.172 0 003.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z" />
-  </svg>
-);
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const PANEL_TITLE_CLASS = 'text-[15px] font-semibold text-text-primary';
+const BAR_TRACK_CLASS = 'h-1.5 w-full overflow-hidden rounded-sm bg-[var(--color-bg-tertiary)]';
 
 // ─── Circular Progress Ring ───────────────────────────────────────────────────
 
 const CircularProgress: React.FC<{ score: number; size?: number }> = ({ score, size = 120 }) => {
-  const strokeWidth = 8;
+  const strokeWidth = 6;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (score / 100) * circumference;
-  const color = score >= 80 ? '#22c55e' : score >= 50 ? '#F28C28' : '#ef4444';
 
   return (
     <div className="relative" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="transform -rotate-90">
+      <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
         <circle
           cx={size / 2} cy={size / 2} r={radius}
-          stroke="var(--color-border)" strokeWidth={strokeWidth} fill="none" opacity={0.2}
+          stroke="var(--color-bg-tertiary)" strokeWidth={strokeWidth} fill="none"
         />
         <circle
           cx={size / 2} cy={size / 2} r={radius}
-          stroke={color} strokeWidth={strokeWidth} fill="none"
-          strokeLinecap="round"
+          stroke="var(--color-primary)" strokeWidth={strokeWidth} fill="none"
           strokeDasharray={circumference} strokeDashoffset={offset}
-          style={{ transition: 'stroke-dashoffset 0.8s ease-out' }}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-2xl font-bold text-text-primary">{score}</span>
-        <span className="text-[10px] text-text-tertiary uppercase tracking-wider">Score</span>
+        <span className="font-mono text-[26px] font-medium leading-none text-text-primary">{score}</span>
+        <span className="mt-1 text-[12px] text-text-tertiary">of 100</span>
       </div>
     </div>
   );
@@ -429,42 +328,49 @@ const CircularProgress: React.FC<{ score: number; size?: number }> = ({ score, s
 
 // ─── Priority Badge ───────────────────────────────────────────────────────────
 
+/** Only Critical (an overdue promise) carries a state colour. The rest are plain labels. */
 const PriorityBadge: React.FC<{ priority: TaskPriority }> = ({ priority }) => {
-  const styles: Record<TaskPriority, string> = {
-    Critical: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 ring-1 ring-red-200 dark:ring-red-800',
-    High: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 ring-1 ring-orange-200 dark:ring-orange-800',
-    Medium: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 ring-1 ring-blue-200 dark:ring-blue-800',
-    Low: 'bg-slate-100 text-slate-600 dark:bg-slate-800/50 dark:text-slate-400 ring-1 ring-slate-200 dark:ring-slate-700',
-  };
+  const tone = priority === 'Critical'
+    ? 'bg-[var(--color-danger-light)] text-[var(--color-danger)]'
+    : 'bg-[var(--color-bg-tertiary)] text-text-secondary';
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide ${styles[priority]}`}>
+    <span className={`inline-flex items-center rounded-sm px-1.5 py-0.5 text-[12px] ${tone}`}>
       {priority}
     </span>
   );
 };
 
-// ─── Category Icon ────────────────────────────────────────────────────────────
+// ─── Category Label ───────────────────────────────────────────────────────────
 
-const CategoryLabel: React.FC<{ category: DailyTask['category'] }> = ({ category }) => {
-  const labels: Record<string, { text: string; color: string }> = {
-    ptp: { text: 'PTP Follow-up', color: 'text-red-500' },
-    callback: { text: 'Callback', color: 'text-blue-500' },
-    new_case: { text: 'New Case', color: 'text-emerald-500' },
-    stale: { text: 'Stale Case', color: 'text-amber-500' },
-    email: { text: 'Email Notice', color: 'text-purple-500' },
-    follow_up: { text: 'Follow-up', color: 'text-slate-500' },
-  };
-  const { text, color } = labels[category] || labels.follow_up;
-  return <span className={`text-[10px] font-medium ${color}`}>{text}</span>;
+const CATEGORY_LABELS: Record<DailyTask['category'], string> = {
+  ptp: 'PTP follow-up',
+  callback: 'Callback',
+  new_case: 'New case',
+  stale: 'Stale case',
+  email: 'Email notice',
+  follow_up: 'Follow-up',
+};
+
+const CategoryLabel: React.FC<{ category: DailyTask['category'] }> = ({ category }) => (
+  <span className="text-[12px] text-text-tertiary">{CATEGORY_LABELS[category] || CATEGORY_LABELS.follow_up}</span>
+);
+
+/** Change against yesterday, as plain text under a KPI figure. */
+const trendText = (current: number, previous: number, isCurrency = false): string => {
+  const delta = current - previous;
+  if (delta === 0) return 'No change from yesterday';
+  const size = isCurrency ? formatCurrency(Math.abs(delta), 'AED') : String(Math.abs(delta));
+  return `${delta > 0 ? '+' : '-'}${size} vs yesterday`;
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Main Component
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const ProductivityDashboard: React.FC<Props> = ({ currentUser }) => {
+const ProductivityDashboard: React.FC<Props> = ({ currentUser, cases: allCases }) => {
+  const myCases = useMemo(() => allCases.filter(c => c.assignedOfficerId === currentUser.id), [allCases, currentUser.id]);
   const today = getTodayKey();
-  const storageKey = `rv_daily_tasks_${today}_${currentUser.id}`;
+  const storageKey = `rv_daily_tasks_v2_${today}_${currentUser.id}`; // v2: lists built before real case data was wired in are ignored
 
   // ─── State ────────────────────────────────────────────────────────────────
 
@@ -476,23 +382,24 @@ const ProductivityDashboard: React.FC<Props> = ({ currentUser }) => {
   // ─── Initialize / Load ────────────────────────────────────────────────────
 
   useEffect(() => {
+    if (myCases.length === 0) return; // cases not loaded (or none assigned): build nothing, store nothing
     // Load or generate today's tasks
     try {
       const stored = localStorage.getItem(storageKey);
       if (stored) {
         setTasks(JSON.parse(stored));
       } else {
-        const generated = generateDailyTasks(currentUser.id);
+        const generated = generateDailyTasks(currentUser.id, myCases);
         setTasks(generated);
         localStorage.setItem(storageKey, JSON.stringify(generated));
       }
     } catch {
-      const generated = generateDailyTasks(currentUser.id);
+      const generated = generateDailyTasks(currentUser.id, myCases);
       setTasks(generated);
     }
 
     // Derive today's stats from case data
-    const cases = loadEnrichedCases(currentUser.id);
+    const cases = myCases;
     const todayCases = cases.filter(c => {
       const lastAction = c.history[0];
       return lastAction && lastAction.timestamp.split('T')[0] === today;
@@ -517,10 +424,9 @@ const ProductivityDashboard: React.FC<Props> = ({ currentUser }) => {
     const yStats = loadDailyStats(yesterday, currentUser.id);
     // No invented baseline: if nothing was recorded yesterday, yesterday is zero.
     setYesterdayStats(yStats);
-    // Estimate yesterday's task completion from stats
-    const yTaskCompletion = Math.min(Math.round(yStats.casesWorked * 1.2), 10);
-    setYesterdayScore(calculateProductivityScore(yTaskCompletion, 10, yStats));
-  }, [currentUser.id, today, storageKey]);
+    // Yesterday's task completion is not recorded, so score yesterday on recorded activity only.
+    setYesterdayScore(calculateProductivityScore(0, 10, yStats));
+  }, [currentUser.id, today, storageKey, myCases]);
 
   // ─── Task Toggle ──────────────────────────────────────────────────────────
 
@@ -532,18 +438,6 @@ const ProductivityDashboard: React.FC<Props> = ({ currentUser }) => {
       try {
         localStorage.setItem(storageKey, JSON.stringify(updated));
       } catch { /* empty */ }
-
-      // Update daily stats based on completions
-      const completedCount = updated.filter(t => t.completed).length;
-      setDailyStats(s => {
-        const newStats = {
-          ...s,
-          casesWorked: Math.max(s.casesWorked, completedCount),
-          callsMade: Math.max(s.callsMade, completedCount),
-        };
-        saveDailyStats(today, currentUser.id, newStats);
-        return newStats;
-      });
 
       return updated;
     });
@@ -567,11 +461,12 @@ const ProductivityDashboard: React.FC<Props> = ({ currentUser }) => {
     return dates.map(date => {
       const stats = loadDailyStats(date, currentUser.id);
       // Consider target met if at least 4 cases worked or 50%+ tasks done
-      const met = stats.casesWorked >= 4 || (date === today && completedCount >= Math.ceil(totalCount * 0.5));
+      const met = stats.casesWorked >= 4 || (date === today && totalCount > 0 && completedCount >= Math.ceil(totalCount * 0.5));
       return {
         date,
         label: getDayOfWeek(date),
         met: date <= today ? met : false,
+        hasRecord: stats.casesWorked > 0 || stats.callsMade > 0 || stats.ptpsSet > 0 || stats.amountCollected > 0,
       };
     });
   }, [currentUser.id, today, completedCount, totalCount]);
@@ -582,7 +477,7 @@ const ProductivityDashboard: React.FC<Props> = ({ currentUser }) => {
     for (let i = 0; i < 30; i++) {
       const date = getDateNDaysAgo(i);
       const stats = loadDailyStats(date, currentUser.id);
-      const met = stats.casesWorked >= 4 || (date === today && completedCount >= Math.ceil(totalCount * 0.5));
+      const met = stats.casesWorked >= 4 || (date === today && totalCount > 0 && completedCount >= Math.ceil(totalCount * 0.5));
       if (met) {
         streak++;
       } else if (i > 0) {
@@ -606,233 +501,177 @@ const ProductivityDashboard: React.FC<Props> = ({ currentUser }) => {
     }
   }, [currentStreak, currentUser.id]);
 
-  // ─── Stat Comparison Helper ───────────────────────────────────────────────
+  // ─── Score Breakdown ──────────────────────────────────────────────────────
 
-  const StatTrend: React.FC<{ current: number; previous: number }> = ({ current, previous }) => {
-    if (current > previous) {
-      return <span className="inline-flex items-center gap-0.5 text-emerald-500"><TrendUpIcon /> <span className="text-[10px]">+{current - previous}</span></span>;
-    }
-    if (current < previous) {
-      return <span className="inline-flex items-center gap-0.5 text-red-400"><TrendDownIcon /> <span className="text-[10px]">{current - previous}</span></span>;
-    }
-    return <span className="text-[10px] text-text-tertiary">--</span>;
-  };
+  const scoreBreakdown = [
+    { label: 'Tasks completed', pct: totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0, weight: '40%' },
+    { label: 'Calls made', pct: Math.min(Math.round((dailyStats.callsMade / 10) * 100), 100), weight: '20%' },
+    { label: 'Cases worked', pct: Math.min(Math.round((dailyStats.casesWorked / 8) * 100), 100), weight: '20%' },
+    { label: 'Collections', pct: Math.min(Math.round((dailyStats.amountCollected / 5000) * 100), 100), weight: '20%' },
+  ];
+
+  const scoreDeltaText = scoreDelta > 0
+    ? `+${scoreDelta} vs yesterday`
+    : scoreDelta < 0
+      ? `${scoreDelta} vs yesterday`
+      : 'Same as yesterday';
 
   // ═══ Render ═══════════════════════════════════════════════════════════════
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 animate-fade-in-up">
-
-      {/* ─── Header ─────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-[#1B2A4A] text-white">
-              <TaskIcon />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold text-text-primary leading-tight">My Tasks</h2>
-              <p className="text-xs text-text-tertiary mt-0.5">{formatDate(today)}</p>
-            </div>
-          </div>
+    <div className="flex min-h-full flex-col">
+      <PageHeader eyebrow="Productivity" title="My tasks" meta={formatDate(today)}>
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-2 sm:grid-cols-4`}>
+          <KpiCell label="Cases worked" value={dailyStats.casesWorked} sub={trendText(dailyStats.casesWorked, yesterdayStats.casesWorked)} />
+          <KpiCell label="Calls made" value={dailyStats.callsMade} sub={trendText(dailyStats.callsMade, yesterdayStats.callsMade)} />
+          <KpiCell label="PTPs set" value={dailyStats.ptpsSet} sub={trendText(dailyStats.ptpsSet, yesterdayStats.ptpsSet)} />
+          <KpiCell
+            label="Collected"
+            value={formatCurrency(dailyStats.amountCollected, 'AED')}
+            sub={trendText(dailyStats.amountCollected, yesterdayStats.amountCollected, true)}
+          />
         </div>
-        <p className="text-xs text-text-secondary italic">
-          Stay focused. Every call, every follow-up counts.
-        </p>
-      </div>
+      </PageHeader>
 
-      {/* ─── Quick Stats Row ────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {[
-          { label: 'Cases Worked', value: dailyStats.casesWorked, prev: yesterdayStats.casesWorked, icon: <BriefcaseIcon /> },
-          { label: 'Calls Made', value: dailyStats.callsMade, prev: yesterdayStats.callsMade, icon: <PhoneIcon /> },
-          { label: 'PTPs Set', value: dailyStats.ptpsSet, prev: yesterdayStats.ptpsSet, icon: <HandshakeIcon /> },
-          { label: 'Collected', value: dailyStats.amountCollected, prev: yesterdayStats.amountCollected, icon: <CurrencyIcon />, isCurrency: true },
-        ].map((stat, i) => (
-          <div key={i} className="panel p-3.5 flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-text-tertiary">{stat.icon}</span>
-              <StatTrend current={stat.value} previous={stat.prev} />
-            </div>
-            <span className="text-lg font-bold text-text-primary leading-none">
-              {(stat as any).isCurrency ? formatCurrency(stat.value, 'AED') : stat.value}
-            </span>
-            <span className="text-[10px] text-text-tertiary uppercase tracking-wider">{stat.label}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* ─── Main Grid ──────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid flex-1 grid-cols-1 content-start gap-5 pt-5 lg:grid-cols-3">
 
         {/* ─── Daily Task Board (spans 2 cols) ────────────────────────── */}
-        <div className="lg:col-span-2 space-y-4">
-          <div className="panel">
-            {/* Progress Header */}
-            <div className="p-4 pb-3 border-b border-[var(--color-border)]">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-sm font-bold text-text-primary">Daily Task Board</h3>
-                <span className="text-xs font-medium text-text-secondary">
-                  {completedCount}/{totalCount} completed
-                </span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-[var(--color-bg-tertiary)] overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all duration-500 ease-out"
-                  style={{
-                    width: `${progressPercent}%`,
-                    background: progressPercent === 100
-                      ? '#22c55e'
-                      : progressPercent >= 50
-                        ? 'linear-gradient(90deg, #F28C28, #f59e0b)'
-                        : 'linear-gradient(90deg, #1B2A4A, #334155)',
-                  }}
-                />
-              </div>
-              {progressPercent === 100 && (
-                <p className="text-[11px] text-emerald-500 font-medium mt-1.5">
-                  All tasks completed — outstanding work today!
-                </p>
-              )}
+        <section className={`${PANEL_CLASS} lg:col-span-2`} aria-labelledby="task-board-title">
+          {/* Progress Header */}
+          <div className="border-b border-[var(--color-border)] px-4 py-3">
+            <div className="mb-2 flex items-baseline justify-between">
+              <h2 id="task-board-title" className={PANEL_TITLE_CLASS}>Today&rsquo;s tasks</h2>
+              <span className="text-[13px] text-text-secondary">
+                <span className="font-mono text-text-primary">{completedCount}/{totalCount}</span> completed
+              </span>
             </div>
+            <div className={BAR_TRACK_CLASS}>
+              <div
+                className={`h-full ${progressPercent === 100 ? 'bg-[var(--color-success)]' : 'bg-[var(--color-primary)]'}`}
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+            {progressPercent === 100 && (
+              <p className="mt-1.5 text-[12px] text-[var(--color-success)]">All tasks completed.</p>
+            )}
+          </div>
 
-            {/* Task List */}
-            <div className="divide-y divide-[var(--color-border)]">
-              {tasks.map(task => (
-                <div
-                  key={task.id}
-                  className={`flex items-start gap-3 p-3.5 transition-all duration-200 hover:bg-[var(--color-bg-tertiary)] ${
-                    task.completed ? 'opacity-50' : ''
+          {/* Task List */}
+          <ul className="divide-y divide-[var(--color-border)]">
+            {tasks.map(task => (
+              <li
+                key={task.id}
+                className={`flex items-start gap-3 px-4 py-3 hover:bg-[var(--color-bg-tertiary)] ${task.completed ? 'opacity-55' : ''}`}
+              >
+                {/* Checkbox */}
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={task.completed}
+                  aria-label={task.title}
+                  onClick={() => toggleTask(task.id)}
+                  className={`mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-sm border ${
+                    task.completed
+                      ? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-bg-secondary)]'
+                      : 'border-[var(--color-border-strong)] bg-[var(--color-bg-input)] hover:border-[var(--color-accent)]'
                   }`}
                 >
-                  {/* Checkbox */}
-                  <button
-                    onClick={() => toggleTask(task.id)}
-                    className={`flex-shrink-0 mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${
-                      task.completed
-                        ? 'bg-emerald-500 border-emerald-500 text-white'
-                        : 'border-[var(--color-border)] hover:border-[#F28C28]'
-                    }`}
-                  >
-                    {task.completed && <CheckIcon />}
-                  </button>
+                  {task.completed && <CheckIcon />}
+                </button>
 
-                  {/* Content */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`text-sm font-medium leading-tight ${
-                        task.completed ? 'line-through text-text-tertiary' : 'text-text-primary'
-                      }`}>
-                        {task.title}
-                      </span>
-                      <PriorityBadge priority={task.priority} />
-                    </div>
-                    <p className={`text-[11px] mt-0.5 leading-relaxed ${
-                      task.completed ? 'text-text-tertiary' : 'text-text-secondary'
+                {/* Content */}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`text-[14px] leading-tight ${
+                      task.completed ? 'text-text-tertiary line-through' : 'font-medium text-text-primary'
                     }`}>
-                      {task.description}
-                    </p>
-                    <div className="flex items-center gap-3 mt-1">
-                      <CategoryLabel category={task.category} />
-                      <span className="text-[10px] text-text-tertiary">
-                        Case: {task.caseId}
-                      </span>
-                    </div>
+                      {task.title}
+                    </span>
+                    <PriorityBadge priority={task.priority} />
+                  </div>
+                  <p className={`mt-0.5 text-[13px] leading-relaxed ${
+                    task.completed ? 'text-text-tertiary' : 'text-text-secondary'
+                  }`}>
+                    {task.description}
+                  </p>
+                  <div className="mt-1 flex items-center gap-3">
+                    <CategoryLabel category={task.category} />
+                    <span className="font-mono text-[12px] text-text-tertiary">{task.caseId}</span>
                   </div>
                 </div>
-              ))}
+              </li>
+            ))}
 
-              {tasks.length === 0 && (
-                <div className="p-8 text-center">
-                  <p className="text-sm text-text-tertiary">No tasks generated — no active cases found.</p>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+            {tasks.length === 0 && (
+              <li className="px-4 py-10 text-center text-[13px] text-text-secondary">
+                No tasks today. No active cases were found.
+              </li>
+            )}
+          </ul>
+        </section>
 
         {/* ─── Right Column: Score + Streak ───────────────────────────── */}
-        <div className="space-y-4">
+        <div className="space-y-5">
 
           {/* Productivity Score Card */}
-          <div className="panel p-5">
-            <h3 className="text-sm font-bold text-text-primary mb-4">Productivity Score</h3>
-            <div className="flex flex-col items-center gap-3">
+          <section className={`${PANEL_CLASS} p-4`} aria-labelledby="score-title">
+            <h2 id="score-title" className={`${PANEL_TITLE_CLASS} mb-4`}>Productivity score</h2>
+            <div className="flex flex-col items-center gap-2">
               <CircularProgress score={productivityScore} />
-              <div className="text-center">
-                <div className="flex items-center justify-center gap-1.5">
-                  {scoreDelta > 0 && <span className="text-emerald-500"><TrendUpIcon /></span>}
-                  {scoreDelta < 0 && <span className="text-red-400"><TrendDownIcon /></span>}
-                  <span className={`text-xs font-medium ${
-                    scoreDelta > 0 ? 'text-emerald-500' : scoreDelta < 0 ? 'text-red-400' : 'text-text-tertiary'
-                  }`}>
-                    {scoreDelta > 0 ? `+${scoreDelta}` : scoreDelta < 0 ? `${scoreDelta}` : 'Same as'} vs yesterday
-                  </span>
-                </div>
-              </div>
+              <p className="text-[12px] text-text-tertiary">{scoreDeltaText}</p>
             </div>
 
             {/* Score Breakdown */}
-            <div className="mt-4 space-y-2">
-              {[
-                { label: 'Tasks Completed', pct: totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0, weight: '40%' },
-                { label: 'Calls Made', pct: Math.min(Math.round((dailyStats.callsMade / 10) * 100), 100), weight: '20%' },
-                { label: 'Cases Worked', pct: Math.min(Math.round((dailyStats.casesWorked / 8) * 100), 100), weight: '20%' },
-                { label: 'Collections', pct: Math.min(Math.round((dailyStats.amountCollected / 5000) * 100), 100), weight: '20%' },
-              ].map((item, i) => (
-                <div key={i}>
-                  <div className="flex items-center justify-between mb-0.5">
-                    <span className="text-[10px] text-text-secondary">{item.label}</span>
-                    <span className="text-[10px] text-text-tertiary">{item.pct}% ({item.weight})</span>
+            <div className="mt-4 space-y-2.5">
+              {scoreBreakdown.map(item => (
+                <div key={item.label}>
+                  <div className="mb-1 flex items-center justify-between text-[12px]">
+                    <span className="text-text-secondary">{item.label}</span>
+                    <span className="text-text-tertiary">
+                      <span className="font-mono text-text-primary">{item.pct}%</span> · weight {item.weight}
+                    </span>
                   </div>
-                  <div className="w-full h-1.5 rounded-full bg-[var(--color-bg-tertiary)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#1B2A4A] dark:bg-[#F28C28] transition-all duration-500"
-                      style={{ width: `${item.pct}%` }}
-                    />
+                  <div className={BAR_TRACK_CLASS}>
+                    <div className="h-full bg-[var(--color-primary)]" style={{ width: `${item.pct}%` }} />
                   </div>
                 </div>
               ))}
             </div>
-          </div>
+          </section>
 
           {/* Weekly Streak Tracker */}
-          <div className="panel p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold text-text-primary">Weekly Streak</h3>
-              <div className="flex items-center gap-1 text-[#F28C28]">
-                <FireIcon />
-                <span className="text-xs font-bold">{currentStreak}d</span>
-              </div>
+          <section className={`${PANEL_CLASS} p-4`} aria-labelledby="streak-title">
+            <div className="mb-3 flex items-baseline justify-between">
+              <h2 id="streak-title" className={PANEL_TITLE_CLASS}>This week</h2>
+              <span className="text-[12px] text-text-tertiary">
+                Streak <span className="font-mono text-text-primary">{currentStreak}d</span>
+              </span>
             </div>
 
             {/* Day boxes */}
-            <div className="grid grid-cols-7 gap-1.5 mb-3">
-              {weekStreak.map((day, i) => {
+            <div className="mb-3 grid grid-cols-7 gap-1.5">
+              {weekStreak.map(day => {
                 const isToday = day.date === today;
-                const isFuture = day.date > today;
+                const isFuture = day.date > today || (!day.met && !day.hasRecord && day.date !== today);
+                const boxTone = isFuture
+                  ? 'border-[var(--color-border)] text-text-tertiary'
+                  : day.met
+                    ? 'border-transparent bg-[var(--color-success-light)] text-[var(--color-success)]'
+                    : isToday
+                      ? 'border-[var(--color-accent)] text-text-secondary'
+                      : 'border-transparent bg-[var(--color-danger-light)] text-[var(--color-danger)]';
                 return (
-                  <div key={i} className="flex flex-col items-center gap-1">
-                    <span className={`text-[9px] font-medium uppercase ${
-                      isToday ? 'text-[#F28C28]' : 'text-text-tertiary'
-                    }`}>
+                  <div key={day.date} className="flex flex-col items-center gap-1">
+                    <span className={`text-[11px] ${isToday ? 'font-medium text-text-primary' : 'text-text-tertiary'}`}>
                       {day.label}
                     </span>
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold transition-all ${
-                      isFuture
-                        ? 'bg-[var(--color-bg-tertiary)] text-text-tertiary'
-                        : day.met
-                          ? 'bg-emerald-500 text-white shadow-sm'
-                          : isToday
-                            ? 'bg-[#F28C28]/20 text-[#F28C28] ring-2 ring-[#F28C28]/40'
-                            : 'bg-red-100 text-red-400 dark:bg-red-900/20'
-                    }`}>
+                    <div className={`flex h-8 w-8 items-center justify-center rounded-md border text-[12px] ${boxTone}`}>
                       {isFuture ? '' : day.met ? (
                         <CheckIcon />
                       ) : isToday ? (
-                        <span className="text-[10px]">...</span>
+                        <span>...</span>
                       ) : (
-                        <span className="text-[10px]">X</span>
+                        <span>X</span>
                       )}
                     </div>
                   </div>
@@ -841,18 +680,17 @@ const ProductivityDashboard: React.FC<Props> = ({ currentUser }) => {
             </div>
 
             {/* Streak Stats */}
-            <div className="flex items-center justify-between pt-3 border-t border-[var(--color-border)]">
-              <div className="text-center flex-1">
-                <p className="text-lg font-bold text-text-primary">{currentStreak}</p>
-                <p className="text-[10px] text-text-tertiary uppercase">Current</p>
+            <div className="grid grid-cols-2 divide-x divide-[var(--color-border)] border-t border-[var(--color-border)] pt-3">
+              <div className="text-center">
+                <p className="font-mono text-[19px] font-medium text-text-primary">{currentStreak}</p>
+                <p className="text-[12px] text-text-tertiary">Current</p>
               </div>
-              <div className="w-px h-8 bg-[var(--color-border)]" />
-              <div className="text-center flex-1">
-                <p className="text-lg font-bold text-[#F28C28]">{bestStreak}</p>
-                <p className="text-[10px] text-text-tertiary uppercase">Best</p>
+              <div className="text-center">
+                <p className="font-mono text-[19px] font-medium text-text-primary">{bestStreak}</p>
+                <p className="text-[12px] text-text-tertiary">Best</p>
               </div>
             </div>
-          </div>
+          </section>
         </div>
       </div>
     </div>

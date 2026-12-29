@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '../../src/contexts/AuthContext';
 import { apiClient } from '../../src/api/client';
 import { formatCurrency, convertToAED } from '../../utils';
 import { EnrichedCase, ActionType } from '../../types';
@@ -30,24 +29,29 @@ interface ForecastChartProps {
 }
 
 const ForecastChart: React.FC<ForecastChartProps> = ({ allCases }) => {
-  const { useApi } = useAuth();
   const [forecast, setForecast] = useState<ForecastData | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
 
   useEffect(() => {
-    if (useApi) {
-      setLoading(true);
-      apiClient.get<{ data: ForecastData }>('/api/ai/forecast')
-        .then(res => setForecast(res.data))
-        .catch(console.error)
-        .finally(() => setLoading(false));
-    } else {
-      setForecast(generateDemoForecast(allCases));
-    }
-  }, [useApi, allCases.length]);
+    let isCurrent = true;
+    setLoading(true);
+    setHasError(false);
+    apiClient.get<{ data: ForecastData }>('/api/ai/forecast')
+      .then(res => { if (isCurrent) setForecast(res.data); })
+      .catch(() => { if (isCurrent) setHasError(true); })
+      .finally(() => { if (isCurrent) setLoading(false); });
+    return () => { isCurrent = false; };
+  }, [allCases.length]);
 
-  if (loading) return <div className="text-center py-8 text-text-secondary">Generating forecast...</div>;
-  if (!forecast) return null;
+  if (loading) return <div className="py-8 text-center text-sm text-text-secondary">Loading forecast</div>;
+  if (hasError || !forecast) {
+    return (
+      <div role="alert" className="panel p-6 text-sm text-text-secondary">
+        The forecast could not be loaded. Nothing is shown rather than an estimate.
+      </div>
+    );
+  }
 
   const trendColor = forecast.trend === 'improving' ? 'text-emerald-600' : forecast.trend === 'declining' ? 'text-red-600' : 'text-amber-600';
   const trendIcon = forecast.trend === 'improving' ? '↑' : forecast.trend === 'declining' ? '↓' : '→';
@@ -147,78 +151,5 @@ const ForecastChart: React.FC<ForecastChartProps> = ({ allCases }) => {
     </div>
   );
 };
-
-function generateDemoForecast(cases: EnrichedCase[]): ForecastData {
-  const activeCases = cases.filter(c => c.crmStatus !== 'Closed' && c.crmStatus !== 'Withdrawn');
-  const totalBalance = activeCases.reduce((s, c) => s + (c.loan?.currentBalance || 0), 0);
-  const baseMonthly = totalBalance * 0.035; // ~3.5% monthly recovery rate
-
-  const now = new Date();
-  const monthly: ForecastData['monthly'] = [];
-
-  // Actual collections per month, from recorded PAYMENT_RECEIVED actions (AED).
-  const collectedByMonth = new Map<string, number>();
-  for (const c of cases) {
-    for (const h of c.history || []) {
-      if (h.type !== ActionType.PAYMENT_RECEIVED || !h.amountPaid) continue;
-      const key = (h.timestamp || '').slice(0, 7);
-      collectedByMonth.set(key, (collectedByMonth.get(key) || 0) + convertToAED(h.amountPaid, c.loan?.currency || 'AED'));
-    }
-  }
-
-  // Last 6 months of real history
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    const actual = Math.round(collectedByMonth.get(month) || 0);
-    monthly.push({ month, predicted: actual, lower: actual, upper: actual, isHistorical: true, actual });
-  }
-  const hist = monthly.map(m => m.actual || 0);
-  const recent = hist.slice(3).reduce((s, v) => s + v, 0);
-  const prior = hist.slice(0, 3).reduce((s, v) => s + v, 0);
-  const trendPct = prior > 0 ? Math.round(((recent - prior) / prior) * 100) : 0;
-  const trend: ForecastData['trend'] = prior === 0 ? 'stable' : trendPct > 5 ? 'improving' : trendPct < -5 ? 'declining' : 'stable';
-
-  // 12 months forecast
-  const seasonalFactors = [0.85, 0.90, 0.95, 1.00, 1.05, 1.00, 0.90, 0.85, 0.95, 1.10, 1.15, 1.20];
-  for (let i = 1; i <= 12; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
-    const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    const seasonal = seasonalFactors[d.getMonth()];
-    const predicted = Math.round(baseMonthly * seasonal * (1 + i * 0.01));
-    const uncertainty = 0.15 + i * 0.025;
-    monthly.push({
-      month, predicted,
-      lower: Math.round(predicted * (1 - uncertainty)),
-      upper: Math.round(predicted * (1 + uncertainty)),
-      isHistorical: false,
-    });
-  }
-
-  const futureMonths = monthly.filter(m => !m.isHistorical);
-  const quarterlyForecast = [];
-  for (let i = 0; i < futureMonths.length; i += 3) {
-    const chunk = futureMonths.slice(i, i + 3);
-    quarterlyForecast.push({
-      quarter: `Q${Math.floor(i / 3) + 1}`,
-      predicted: chunk.reduce((s, m) => s + m.predicted, 0),
-      lower: chunk.reduce((s, m) => s + m.lower, 0),
-      upper: chunk.reduce((s, m) => s + m.upper, 0),
-    });
-  }
-
-  return {
-    monthly,
-    quarterlyForecast,
-    annualForecast: {
-      predicted: futureMonths.reduce((s, m) => s + m.predicted, 0),
-      lower: futureMonths.reduce((s, m) => s + m.lower, 0),
-      upper: futureMonths.reduce((s, m) => s + m.upper, 0),
-    },
-    trend,
-    trendPct,
-    confidenceNote: 'Low confidence — offline estimate assuming ~3.5% monthly recovery on active balance with a fixed seasonal curve. Historical bars are recorded payments.',
-  };
-}
 
 export default ForecastChart;

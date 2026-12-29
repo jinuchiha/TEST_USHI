@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { EnrichedCase } from '../../types';
 import { ICONS } from '../../constants';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 interface NipWorkflowModalProps {
     isOpen: boolean;
@@ -14,6 +15,7 @@ const NipWorkflowModal: React.FC<NipWorkflowModalProps> = ({ isOpen, onClose, on
     const [step, setStep] = useState<'confirm' | 'reason'>('confirm');
     const [reason, setReason] = useState<'not_in_portal' | 'paid_closed' | ''>('');
     const [notes, setNotes] = useState(initialNotes);
+    const { showToast } = useFeedback();
 
     if (!isOpen) return null;
 
@@ -23,7 +25,7 @@ const NipWorkflowModal: React.FC<NipWorkflowModalProps> = ({ isOpen, onClose, on
 
     const handleSubmit = () => {
         if (!reason) {
-            alert('Please select a reason.');
+            showToast('Select a reason.', 'error');
             return;
         }
         onSubmit(caseData.id, reason, notes);
