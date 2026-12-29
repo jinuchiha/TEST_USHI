@@ -36,6 +36,10 @@ const CASE_CACHE_KEYS = ['rv_api_cases', 'rv_api_debtors', 'rv_api_loans', 'rv_a
 const clearCachedCaseData = (): void => {
   try {
     CASE_CACHE_KEYS.forEach(key => localStorage.removeItem(key));
+    // Older daily-task lists stored debtor names; v3 stores case ids only and is kept.
+    Object.keys(localStorage)
+      .filter(key => key.startsWith('rv_daily_tasks_') && !key.startsWith('rv_daily_tasks_v3_'))
+      .forEach(key => localStorage.removeItem(key));
   } catch {
     // Storage blocked (private mode): nothing was cached, so nothing to clear.
   }

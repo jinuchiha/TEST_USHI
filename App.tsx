@@ -392,12 +392,16 @@ const App: React.FC = () => {
   }, [isAuthenticated, currentUser?.id]);
 
   useEffect(() => {
+    // Set false when the session changes: a response that lands after logout must not
+    // repopulate state or rewrite the offline cache that logout just cleared.
+    let isCurrent = true;
     if (isAuthenticated && currentUser) {
       // Load users
-      usersApi.getAll().then(res => setUsers(res.data)).catch(reportFailure('Loading team members'));
+      usersApi.getAll().then(res => { if (isCurrent) setUsers(res.data); }).catch(reportFailure('Loading team members'));
 
       // Load cases with enriched data (the API returns joined data)
       fetchAllCases().then(res => {
+        if (!isCurrent) return;
         if (res.data) {
           // Map API cases to local format
           const apiCases: Case[] = res.data.map((c: any) => ({
@@ -455,6 +459,7 @@ const App: React.FC = () => {
         }
         setCasesLoaded(true);
       }).catch(() => {
+        if (!isCurrent) return;
         // Offline fallback — use cached data if < 24 hours old
         try {
           const cached = localStorage.getItem('rv_api_cases');
@@ -488,6 +493,7 @@ const App: React.FC = () => {
         setActiveView(homeViewFor(currentUser.role));
       }
     }
+    return () => { isCurrent = false; };
   }, [isAuthenticated, currentUser?.id, dataRefreshKey]);
 
   const handleLogin = (_email: string, _password?: string): boolean => {

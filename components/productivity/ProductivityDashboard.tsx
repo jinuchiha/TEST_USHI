@@ -370,7 +370,7 @@ const trendText = (current: number, previous: number, isCurrency = false): strin
 const ProductivityDashboard: React.FC<Props> = ({ currentUser, cases: allCases }) => {
   const myCases = useMemo(() => allCases.filter(c => c.assignedOfficerId === currentUser.id), [allCases, currentUser.id]);
   const today = getTodayKey();
-  const storageKey = `rv_daily_tasks_v2_${today}_${currentUser.id}`; // v2: lists built before real case data was wired in are ignored
+  const storageKey = `rv_daily_tasks_v3_${today}_${currentUser.id}`; // v3 holds completed case ids only
 
   // ─── State ────────────────────────────────────────────────────────────────
 
@@ -383,20 +383,14 @@ const ProductivityDashboard: React.FC<Props> = ({ currentUser, cases: allCases }
 
   useEffect(() => {
     if (myCases.length === 0) return; // cases not loaded (or none assigned): build nothing, store nothing
-    // Load or generate today's tasks
+    // Tasks are rebuilt from live cases every time. Only the ids of completed cases are stored,
+    // so no debtor name or amount is left in the browser after the session.
+    let completedCaseIds: string[] = [];
     try {
-      const stored = localStorage.getItem(storageKey);
-      if (stored) {
-        setTasks(JSON.parse(stored));
-      } else {
-        const generated = generateDailyTasks(currentUser.id, myCases);
-        setTasks(generated);
-        localStorage.setItem(storageKey, JSON.stringify(generated));
-      }
-    } catch {
-      const generated = generateDailyTasks(currentUser.id, myCases);
-      setTasks(generated);
-    }
+      const stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      if (Array.isArray(stored)) completedCaseIds = stored.filter((id): id is string => typeof id === 'string');
+    } catch { /* unreadable storage: start with nothing ticked */ }
+    setTasks(generateDailyTasks(currentUser.id, myCases).map(task => ({ ...task, completed: completedCaseIds.includes(task.caseId) })));
 
     // Derive today's stats from case data
     const cases = myCases;
@@ -436,7 +430,7 @@ const ProductivityDashboard: React.FC<Props> = ({ currentUser, cases: allCases }
         t.id === taskId ? { ...t, completed: !t.completed } : t
       );
       try {
-        localStorage.setItem(storageKey, JSON.stringify(updated));
+        localStorage.setItem(storageKey, JSON.stringify(updated.filter(t => t.completed).map(t => t.caseId)));
       } catch { /* empty */ }
 
       return updated;
