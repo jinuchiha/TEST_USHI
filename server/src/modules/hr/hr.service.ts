@@ -159,12 +159,14 @@ export class HrService {
     if (!leave) throw new NotFoundException('Leave request not found');
     if (typeof approved !== 'boolean') throw new BadRequestException('approved must be true or false');
     if (leave.userId === approverId) throw new ForbiddenException('You cannot decide your own leave request');
-    if (leave.status !== 'pending') throw new ConflictException('This leave request has already been decided');
 
-    leave.status = approved ? 'approved' : 'rejected';
-    leave.approvedBy = approverId;
-    leave.approvedAt = new Date();
-    leave.approverNotes = notes || null;
+    // Claim the request in one statement: of two simultaneous decisions only one finds it still pending.
+    // ponytail: attendance rows below are written after the claim, not in one transaction; wrap both if a partial write is ever seen.
+    const claim = await this.leaveRepo.update(
+      { id, status: 'pending' },
+      { status: approved ? 'approved' : 'rejected', approvedBy: approverId, approvedAt: new Date(), approverNotes: notes || null },
+    );
+    if (!claim.affected) throw new ConflictException('This leave request has already been decided');
 
     if (approved) {
       // Mark attendance as leave for those days
@@ -186,7 +188,7 @@ export class HrService {
       }
     }
 
-    return this.leaveRepo.save(leave);
+    return this.leaveRepo.findOneOrFail({ where: { id } });
   }
 
   async getLeaveBalance(userId: string, year: number): Promise<{
