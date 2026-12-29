@@ -48,7 +48,7 @@ describe('BulkComms', () => {
     const user = userEvent.setup();
     renderBulk(manager);
 
-    await user.click(screen.getByRole('button', { name: 'Select All' }));
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
     await user.click(screen.getByRole('button', { name: /Send via SMS to 2 eligible/ }));
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
 
@@ -67,7 +67,7 @@ describe('BulkComms', () => {
     });
     renderBulk(manager);
 
-    await user.click(screen.getByRole('button', { name: 'Select All' }));
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
     await user.click(screen.getByRole('button', { name: /Send via SMS to 2 eligible/ }));
     expect(screen.getByRole('alertdialog')).toHaveTextContent('Send "Soft Reminder (English)" to 2 recipients?');
     expect(communicationApi.sendBulk).not.toHaveBeenCalled();
@@ -90,7 +90,7 @@ describe('BulkComms', () => {
     const user = userEvent.setup();
     communicationApi.sendBulk.mockRejectedValue(new FakeApiError(503, 'WhatsApp/SMS provider not configured'));
     renderBulk(manager);
-    await user.click(screen.getByRole('button', { name: 'Select All' }));
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
     await user.click(screen.getByRole('button', { name: /Send via SMS/ }));
     await confirmSend(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('WhatsApp/SMS provider not configured. Nothing was sent');
@@ -100,9 +100,9 @@ describe('BulkComms', () => {
     const user = userEvent.setup();
     communicationApi.sendEmail.mockRejectedValue(new FakeApiError(503, 'Email provider not configured'));
     renderBulk(manager);
-    await user.click(screen.getByRole('button', { name: /EMAIL/ }));
-    await user.click(screen.getByRole('button', { name: 'Select All' }));
-    await user.click(screen.getByRole('button', { name: /Send via EMAIL/ }));
+    await user.click(screen.getByRole('button', { name: 'Email' }));
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
+    await user.click(screen.getByRole('button', { name: /Send via email/ }));
     await confirmSend(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('Email provider not configured');
     expect(communicationApi.sendEmail).toHaveBeenCalledTimes(1);
@@ -112,7 +112,7 @@ describe('BulkComms', () => {
     const user = userEvent.setup();
     renderBulk(officer);
     expect(screen.getByRole('note')).toHaveTextContent('Bulk sending is limited to managers');
-    await user.click(screen.getByRole('button', { name: 'Select All' }));
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
     expect(screen.getByRole('button', { name: /Send via SMS/ })).toBeDisabled();
   });
 
@@ -120,7 +120,7 @@ describe('BulkComms', () => {
     const user = userEvent.setup();
     renderBulk(manager);
     await user.click(screen.getByRole('button', { name: /^Settlement Offer/ }));
-    await user.click(screen.getByRole('button', { name: 'Select All' }));
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
     expect(screen.getByRole('button', { name: /Send via SMS/ })).toBeDisabled();
     expect(screen.getByText(/needs per-case settlement amounts/)).toBeInTheDocument();
   });

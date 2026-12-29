@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { EnrichedCase, User } from '../../types';
+import { HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 interface HardshipAssessmentProps {
   caseData: EnrichedCase;
@@ -40,27 +42,18 @@ const STORAGE_KEY = (caseId: string) => `rv_hardship_${caseId}`;
 
 const fieldLabel = (key: string): string => {
   const map: Record<string, string> = {
-    salary: 'Salary', otherIncome: 'Other Income',
-    rent: 'Rent / Housing', food: 'Food / Groceries', transport: 'Transport',
-    utilities: 'Utilities (DEWA, Internet, etc.)', education: 'Education',
-    medical: 'Medical / Insurance', otherDebts: 'Other Debt Obligations',
+    salary: 'Salary', otherIncome: 'Other income',
+    rent: 'Rent / housing', food: 'Food / groceries', transport: 'Transport',
+    utilities: 'Utilities', education: 'Education',
+    medical: 'Medical / insurance', otherDebts: 'Other debt obligations',
   };
   return map[key] || key;
 };
 
-const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 12px', borderRadius: 8,
-  border: '1px solid var(--color-border)', background: 'var(--color-bg-input)',
-  color: 'var(--color-text-primary)', fontSize: 13, outline: 'none',
-};
-
-const selectStyle: React.CSSProperties = { ...inputStyle, cursor: 'pointer' };
-
-const sectionTitle: React.CSSProperties = {
-  fontSize: 14, fontWeight: 700, color: 'var(--color-text-primary)',
-  marginBottom: 10, paddingBottom: 6,
-  borderBottom: '1px solid var(--color-border)',
-};
+const FIELD = 'rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-2.5 py-1.5 text-[13px] text-text-primary';
+const PANEL = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4';
+const SECTION_TITLE = 'mb-3 border-b border-[var(--color-border)] pb-2 text-[13px] font-semibold text-text-primary';
+const LABEL = 'mb-1 block text-[12px] text-text-tertiary';
 
 const HardshipAssessment: React.FC<HardshipAssessmentProps> = ({ caseData, currentUser }) => {
   const [income, setIncome] = useState<IncomeFields>({ salary: 0, otherIncome: 0 });
@@ -106,212 +99,161 @@ const HardshipAssessment: React.FC<HardshipAssessmentProps> = ({ caseData, curre
     setTimeout(() => setSaved(false), 3000);
   };
 
-  const renderNumberInput = (value: number, onChange: (v: number) => void, placeholder?: string) => (
-    <input
-      type="number" min={0} value={value || ''} placeholder={placeholder || '0'}
-      onChange={e => onChange(Number(e.target.value) || 0)}
-      style={inputStyle}
-      onFocus={e => (e.currentTarget.style.borderColor = 'var(--color-primary)')}
-      onBlur={e => (e.currentTarget.style.borderColor = 'var(--color-border)')}
-    />
-  );
+  const currency = caseData.loan.currency || '';
+  const money = (value: number) => `${currency} ${value.toLocaleString()}`.trim();
+  const hasIncome = totalIncome > 0;
 
-  const renderRow = (label: string, value: number, onChange: (v: number) => void) => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-      <label style={{ flex: 1, fontSize: 13, color: 'var(--color-text-secondary)' }}>{label}</label>
-      <div style={{ width: 180 }}>
-        <div style={{ position: 'relative' }}>
-          <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', fontSize: 12, color: 'var(--color-text-tertiary)' }}>AED</span>
-          <input
-            type="number" min={0} value={value || ''} placeholder="0"
-            onChange={e => onChange(Number(e.target.value) || 0)}
-            style={{ ...inputStyle, paddingLeft: 40 }}
-            onFocus={e => (e.currentTarget.style.borderColor = 'var(--color-primary)')}
-            onBlur={e => (e.currentTarget.style.borderColor = 'var(--color-border)')}
-          />
-        </div>
+  const renderRow = (key: string, label: string, value: number, onChange: (v: number) => void) => (
+    <div key={key} className="mb-2 flex items-center gap-3">
+      <label htmlFor={`hardship-${key}`} className="flex-1 text-[13px] text-text-secondary">{label}</label>
+      <div className="relative w-44">
+        {currency && <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] text-text-tertiary">{currency}</span>}
+        <input
+          id={`hardship-${key}`}
+          type="number" min={0} value={value || ''} placeholder="0"
+          onChange={e => onChange(Number(e.target.value) || 0)}
+          className={`${FIELD} w-full text-right font-mono ${currency ? 'pl-11' : ''}`}
+        />
       </div>
     </div>
   );
 
-  const totalRow = (label: string, value: number, color: string) => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderTop: '1px solid var(--color-border)', marginTop: 4 }}>
-      <span style={{ flex: 1, fontSize: 13, fontWeight: 700, color: 'var(--color-text-primary)' }}>{label}</span>
-      <span style={{ width: 180, textAlign: 'right', fontWeight: 700, fontSize: 15, color, paddingRight: 12 }}>
-        AED {value.toLocaleString()}
-      </span>
+  const totalRow = (label: string, value: number) => (
+    <div className="mt-1 flex items-center gap-3 border-t border-[var(--color-border)] pt-2.5">
+      <span className="flex-1 text-[13px] font-medium text-text-primary">{label}</span>
+      <span className="w-44 pr-2.5 text-right font-mono text-[14px] text-text-primary">{money(value)}</span>
     </div>
   );
 
   return (
-    <div style={{ padding: 24 }}>
-      <div style={{ maxWidth: 820, margin: '0 auto' }}>
-        {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-          <div>
-            <h2 style={{ fontSize: 18, fontWeight: 700, color: 'var(--color-text-primary)', margin: 0 }}>
-              Financial Hardship Assessment
-            </h2>
-            <p style={{ fontSize: 12, color: 'var(--color-text-tertiary)', margin: '4px 0 0 0' }}>
-              Case: {caseData.loan.accountNumber} | Debtor: {caseData.debtor.name}
-            </p>
-          </div>
-          {previousAssessment && (
-            <span style={{ fontSize: 11, padding: '4px 10px', borderRadius: 6, background: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)' }}>
-              Last assessed: {new Date(previousAssessment.assessedAt).toLocaleDateString()} by {previousAssessment.assessedBy}
-            </span>
-          )}
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-          {/* Monthly Income */}
-          <div style={{ background: 'var(--color-bg-secondary)', borderRadius: 12, padding: 18, border: '1px solid var(--color-border)' }}>
-            <div style={sectionTitle}>Monthly Income</div>
-            {renderRow(fieldLabel('salary'), income.salary, v => setIncome(p => ({ ...p, salary: v })))}
-            {renderRow(fieldLabel('otherIncome'), income.otherIncome, v => setIncome(p => ({ ...p, otherIncome: v })))}
-            {totalRow('Total Income', totalIncome, 'var(--color-success)')}
-          </div>
-
-          {/* Monthly Expenses */}
-          <div style={{ background: 'var(--color-bg-secondary)', borderRadius: 12, padding: 18, border: '1px solid var(--color-border)' }}>
-            <div style={sectionTitle}>Monthly Expenses</div>
-            {(Object.keys(expenses) as (keyof ExpenseFields)[]).map(k => (
-              renderRow(fieldLabel(k), expenses[k], v => setExpenses(p => ({ ...p, [k]: v })))
-            ))}
-            {totalRow('Total Expenses', totalExpenses, 'var(--color-danger)')}
-          </div>
-        </div>
-
-        {/* Disposable Income */}
-        <div style={{ marginTop: 20, background: 'var(--color-bg-secondary)', borderRadius: 12, padding: 18, border: '1px solid var(--color-border)' }}>
-          <div style={sectionTitle}>Disposable Income & Affordability</div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
-            <div style={{ textAlign: 'center', padding: 14, borderRadius: 10, background: 'var(--color-bg-tertiary)' }}>
-              <div style={{ fontSize: 11, color: 'var(--color-text-tertiary)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 }}>Disposable Income</div>
-              <div style={{ fontSize: 22, fontWeight: 700, color: disposableIncome > 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
-                AED {disposableIncome.toLocaleString()}
-              </div>
-            </div>
-            <div style={{ textAlign: 'center', padding: 14, borderRadius: 10, background: 'var(--color-bg-tertiary)' }}>
-              <div style={{ fontSize: 11, color: 'var(--color-text-tertiary)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 }}>Affordable Monthly (60%)</div>
-              <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--color-primary)' }}>
-                AED {affordableMonthly.toLocaleString()}
-              </div>
-            </div>
-            <div style={{ textAlign: 'center', padding: 14, borderRadius: 10, background: 'var(--color-bg-tertiary)' }}>
-              <div style={{ fontSize: 11, color: 'var(--color-text-tertiary)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 }}>Outstanding Balance</div>
-              <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--color-text-primary)' }}>
-                AED {outstandingBalance.toLocaleString()}
-              </div>
-            </div>
-          </div>
-          <div style={{ marginTop: 14, padding: '12px 16px', borderRadius: 10, background: 'var(--color-bg-muted)', border: '1px solid var(--color-border)', fontSize: 13, color: 'var(--color-text-secondary)' }}>
-            Debtor can afford <strong style={{ color: 'var(--color-primary)' }}>AED {affordableMonthly.toLocaleString()}/month</strong> based on 60% of disposable income.
-          </div>
-        </div>
-
-        {/* Suggested Repayment Plan */}
-        <div style={{ marginTop: 20, background: 'var(--color-bg-secondary)', borderRadius: 12, padding: 18, border: '1px solid var(--color-border)' }}>
-          <div style={sectionTitle}>Suggested Repayment Plan</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
-            {TENURE_OPTIONS.map(months => {
-              const monthlyPayment = affordableMonthly > 0 ? Math.round(outstandingBalance / months) : 0;
-              const isFeasible = affordableMonthly >= monthlyPayment && monthlyPayment > 0;
-              const isSelected = selectedTenure === months;
-              return (
-                <div
-                  key={months}
-                  onClick={() => setSelectedTenure(months)}
-                  style={{
-                    padding: 14, borderRadius: 10, textAlign: 'center', cursor: 'pointer',
-                    border: isSelected ? '2px solid var(--color-primary)' : '1px solid var(--color-border)',
-                    background: isSelected ? 'var(--color-bg-tertiary)' : 'var(--color-bg-muted)',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--color-text-primary)' }}>{months} Mo</div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: isFeasible ? 'var(--color-success)' : 'var(--color-danger)', marginTop: 4 }}>
-                    AED {monthlyPayment.toLocaleString()}/mo
-                  </div>
-                  <div style={{ fontSize: 10, marginTop: 4, padding: '2px 8px', borderRadius: 4, display: 'inline-block', background: isFeasible ? 'var(--color-success)' : 'var(--color-danger)', color: 'var(--color-bg-secondary)', fontWeight: 600 }}>
-                    {isFeasible ? 'FEASIBLE' : 'NOT FEASIBLE'}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Employment & Dependents */}
-        <div style={{ marginTop: 20, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-          <div style={{ background: 'var(--color-bg-secondary)', borderRadius: 12, padding: 18, border: '1px solid var(--color-border)' }}>
-            <div style={sectionTitle}>Employment Details</div>
-            <label style={{ fontSize: 12, color: 'var(--color-text-secondary)', display: 'block', marginBottom: 4 }}>Employment Status</label>
-            <select
-              value={employmentStatus}
-              onChange={e => setEmploymentStatus(e.target.value as EmploymentStatus)}
-              style={selectStyle}
-            >
-              <option value="Employed">Employed</option>
-              <option value="Self-Employed">Self-Employed</option>
-              <option value="Unemployed">Unemployed</option>
-              <option value="Retired">Retired</option>
-            </select>
-            {(employmentStatus === 'Employed' || employmentStatus === 'Self-Employed') && (
-              <div style={{ marginTop: 12 }}>
-                <label style={{ fontSize: 12, color: 'var(--color-text-secondary)', display: 'block', marginBottom: 4 }}>
-                  {employmentStatus === 'Employed' ? 'Employer Name' : 'Business / Company Name'}
-                </label>
-                <input
-                  type="text" value={employerName} placeholder="Enter name..."
-                  onChange={e => setEmployerName(e.target.value)}
-                  style={inputStyle}
-                  onFocus={e => (e.currentTarget.style.borderColor = 'var(--color-primary)')}
-                  onBlur={e => (e.currentTarget.style.borderColor = 'var(--color-border)')}
-                />
-              </div>
-            )}
-          </div>
-          <div style={{ background: 'var(--color-bg-secondary)', borderRadius: 12, padding: 18, border: '1px solid var(--color-border)' }}>
-            <div style={sectionTitle}>Dependents</div>
-            <label style={{ fontSize: 12, color: 'var(--color-text-secondary)', display: 'block', marginBottom: 4 }}>Number of Dependents</label>
-            {renderNumberInput(dependents, setDependents, '0')}
-            <p style={{ fontSize: 11, color: 'var(--color-text-tertiary)', marginTop: 8 }}>
-              Includes spouse, children, and any other family members financially dependent on the debtor.
-            </p>
-          </div>
-        </div>
-
-        {/* CBUAE Compliance Notice */}
-        <div style={{ marginTop: 20, padding: '14px 18px', borderRadius: 10, background: 'var(--color-bg-muted)', border: '1px solid var(--color-border)', display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-          <span style={{ fontSize: 16, flexShrink: 0 }}>{'\u2139\uFE0F'}</span>
-          <p style={{ margin: 0, fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
-            This assessment was conducted per <strong style={{ color: 'var(--color-text-primary)' }}>CBUAE Consumer Protection Regulation</strong> and the
-            UAE Central Bank Circular No. 8/2020 on consumer protection standards. All financial data is self-declared by the debtor
-            and subject to verification. The affordability calculation uses 60% of disposable income as the maximum repayment threshold.
+    <div className="mx-auto max-w-[820px] space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[15px] font-semibold text-text-primary">Financial hardship assessment</h2>
+          <p className="mt-0.5 text-[12px] text-text-secondary">
+            Account <span className="font-mono">{caseData.loan.accountNumber}</span> · {caseData.debtor.name}
+          </p>
+          <p className="mt-1 text-[12px] text-[var(--color-warning)]">
+            Saved in this browser only. Not shared with your team and lost if browser data is cleared.
           </p>
         </div>
+        {previousAssessment && (
+          <span className="text-[12px] text-text-tertiary">
+            Last assessed {new Date(previousAssessment.assessedAt).toLocaleDateString()} by {previousAssessment.assessedBy}
+          </span>
+        )}
+      </div>
 
-        {/* Save Button */}
-        <div style={{ marginTop: 20, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }}>
-          {saved && (
-            <span style={{ fontSize: 13, color: 'var(--color-success)', fontWeight: 600 }}>
-              Assessment saved successfully
-            </span>
-          )}
-          <button
-            onClick={handleSave}
-            style={{
-              padding: '10px 28px', borderRadius: 10, border: 'none', cursor: 'pointer',
-              background: 'var(--color-primary)', color: 'var(--color-bg-secondary)',
-              fontSize: 14, fontWeight: 600, transition: 'opacity 0.15s',
-            }}
-            onMouseEnter={e => (e.currentTarget.style.opacity = '0.85')}
-            onMouseLeave={e => (e.currentTarget.style.opacity = '1')}
-          >
-            Save Assessment
-          </button>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className={PANEL}>
+          <h3 className={SECTION_TITLE}>Monthly income</h3>
+          {renderRow('salary', fieldLabel('salary'), income.salary, v => setIncome(p => ({ ...p, salary: v })))}
+          {renderRow('otherIncome', fieldLabel('otherIncome'), income.otherIncome, v => setIncome(p => ({ ...p, otherIncome: v })))}
+          {totalRow('Total income', totalIncome)}
         </div>
+        <div className={PANEL}>
+          <h3 className={SECTION_TITLE}>Monthly expenses</h3>
+          {(Object.keys(expenses) as (keyof ExpenseFields)[]).map(k => (
+            renderRow(k, fieldLabel(k), expenses[k], v => setExpenses(p => ({ ...p, [k]: v })))
+          ))}
+          {totalRow('Total expenses', totalExpenses)}
+        </div>
+      </div>
+
+      <div>
+        <div className={`${KPI_GRID_CLASS} grid-cols-1 sm:grid-cols-3`}>
+          <KpiCell label="Disposable income" value={hasIncome ? money(disposableIncome) : '—'} tone={hasIncome && disposableIncome === 0 ? 'bad' : undefined} />
+          <KpiCell label="Affordable monthly (60%)" value={hasIncome ? money(affordableMonthly) : '—'} />
+          <KpiCell label="Outstanding balance" value={money(outstandingBalance)} />
+        </div>
+        <p className="mt-2 text-[12px] text-text-secondary">
+          {hasIncome
+            ? <>Affordable amount is <span className="font-mono text-text-primary">{money(affordableMonthly)}</span> per month: 60% of disposable income.</>
+            : 'Enter the debtor\u2019s income and expenses to see an affordable amount.'}
+        </p>
+      </div>
+
+      <div className={PANEL}>
+        <h3 className={SECTION_TITLE}>Repayment plan options</h3>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {TENURE_OPTIONS.map(months => {
+            const monthlyPayment = affordableMonthly > 0 ? Math.round(outstandingBalance / months) : 0;
+            const isFeasible = affordableMonthly >= monthlyPayment && monthlyPayment > 0;
+            const isSelected = selectedTenure === months;
+            return (
+              <button
+                key={months}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => setSelectedTenure(months)}
+                className={`rounded-md border px-3 py-2.5 text-left ${isSelected
+                  ? 'border-[var(--color-accent)] bg-[var(--color-bg-tertiary)]'
+                  : 'border-[var(--color-border)] hover:bg-[var(--color-bg-tertiary)]'}`}
+              >
+                <p className="text-[13px] font-medium text-text-primary"><span className="font-mono">{months}</span> months</p>
+                <p className="mt-0.5 font-mono text-[13px] text-text-primary">{monthlyPayment > 0 ? `${money(monthlyPayment)}/mo` : '—'}</p>
+                {monthlyPayment > 0 && (
+                  <p className={`mt-0.5 text-[12px] ${isFeasible ? 'text-[var(--color-success)]' : 'text-[var(--color-danger)]'}`}>
+                    {isFeasible ? 'Within affordable amount' : 'Above affordable amount'}
+                  </p>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className={PANEL}>
+          <h3 className={SECTION_TITLE}>Employment details</h3>
+          <label htmlFor="hardship-employment" className={LABEL}>Employment status</label>
+          <select
+            id="hardship-employment"
+            value={employmentStatus}
+            onChange={e => setEmploymentStatus(e.target.value as EmploymentStatus)}
+            className={`${FIELD} w-full`}
+          >
+            <option value="Employed">Employed</option>
+            <option value="Self-Employed">Self-employed</option>
+            <option value="Unemployed">Unemployed</option>
+            <option value="Retired">Retired</option>
+          </select>
+          {(employmentStatus === 'Employed' || employmentStatus === 'Self-Employed') && (
+            <div className="mt-3">
+              <label htmlFor="hardship-employer" className={LABEL}>
+                {employmentStatus === 'Employed' ? 'Employer name' : 'Business or company name'}
+              </label>
+              <input
+                id="hardship-employer"
+                type="text" value={employerName}
+                onChange={e => setEmployerName(e.target.value)}
+                className={`${FIELD} w-full`}
+              />
+            </div>
+          )}
+        </div>
+        <div className={PANEL}>
+          <h3 className={SECTION_TITLE}>Dependents</h3>
+          <label htmlFor="hardship-dependents" className={LABEL}>Number of dependents</label>
+          <input
+            id="hardship-dependents"
+            type="number" min={0} value={dependents || ''} placeholder="0"
+            onChange={e => setDependents(Number(e.target.value) || 0)}
+            className={`${FIELD} w-full font-mono`}
+          />
+          <p className="mt-2 text-[12px] text-text-tertiary">
+            Spouse, children and other family members who depend on the debtor financially.
+          </p>
+        </div>
+      </div>
+
+      <p className="text-[12px] leading-relaxed text-text-tertiary">
+        All figures are declared by the debtor and are not verified. The affordable amount is fixed at 60% of disposable income in this calculator.
+      </p>
+
+      <div className="flex items-center justify-end gap-3">
+        {saved && <span role="status" className="text-[12px] text-[var(--color-success)]">Saved in this browser</span>}
+        <HeaderButton primary onClick={handleSave}>Save assessment</HeaderButton>
       </div>
     </div>
   );

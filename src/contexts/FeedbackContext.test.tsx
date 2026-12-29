@@ -70,6 +70,59 @@ describe('FeedbackProvider', () => {
     expect(onResult).toHaveBeenLastCalledWith(false);
   });
 
+  it('keeps Tab and Shift+Tab inside the open confirm dialog', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByText('ask'));
+    const confirmButton = screen.getByRole('button', { name: 'Delete' });
+    const cancelButton = screen.getByRole('button', { name: 'Cancel' });
+    expect(confirmButton).toHaveFocus();
+
+    await user.tab();
+    expect(cancelButton).toHaveFocus();
+    await user.tab();
+    expect(confirmButton).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(cancelButton).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(confirmButton).toHaveFocus();
+  });
+
+  it('pulls focus back into the dialog when Tab is pressed from outside it', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByText('ask'));
+    act(() => { screen.getByText('toast').focus(); });
+
+    await user.tab();
+
+    expect(screen.getByRole('alertdialog')).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it('closes on Escape even when focus is outside the dialog', async () => {
+    const user = userEvent.setup();
+    const onResult = setup();
+    await user.click(screen.getByText('ask'));
+    act(() => { screen.getByText('toast').focus(); });
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(onResult).toHaveBeenCalledWith(false);
+  });
+
+  it('returns focus to the control that opened the dialog', async () => {
+    const user = userEvent.setup();
+    setup();
+    const opener = screen.getByText('ask');
+    await user.click(opener);
+    expect(opener).not.toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(opener).toHaveFocus();
+  });
+
   it('throws a clear error when used outside the provider', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => render(<Harness onResult={() => {}} />)).toThrow(/FeedbackProvider/);

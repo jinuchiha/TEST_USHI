@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { BankDraft, EnrichedCase, User, Role } from '../../types';
-import { formatCurrency, formatDate } from '../../utils';
+import { formatCurrency, formatDate, sumInAED, hasExchangeRate } from '../../utils';
 import { ICONS } from '../../constants';
 import { PageHeader } from '../shared/PageHeader';
 import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
@@ -72,10 +72,16 @@ const BankDraftTracker: React.FC<BankDraftTrackerProps> = ({ cases, currentUser,
         });
         const bounced = allDrafts.filter(d => d.status === 'bounced');
         const cleared = allDrafts.filter(d => d.status === 'cleared');
-        const totalPending = pending.reduce((s, d) => s + d.amount, 0);
-        const totalCleared = cleared.reduce((s, d) => s + d.amount, 0);
-        const totalBounced = bounced.reduce((s, d) => s + d.amount, 0);
-        return { pending: pending.length, dueThisWeek: dueThisWeek.length, bounced: bounced.length, cleared: cleared.length, totalPending, totalCleared, totalBounced };
+        // A draft with no currency of its own takes the currency of its case's loan.
+        const currencyOf = (d: typeof allDrafts[number]) => d.currency || d.caseData.loan?.currency;
+        const totalInAED = (drafts: typeof allDrafts) => sumInAED(drafts, d => d.amount, currencyOf);
+        const totalPending = totalInAED(pending);
+        const totalCleared = totalInAED(cleared);
+        const totalBounced = totalInAED(bounced);
+        // Drafts in a currency with no exchange rate cannot be converted; they are counted at face value and flagged.
+        const unconverted = [...pending, ...cleared, ...bounced].filter(d => !hasExchangeRate(currencyOf(d)));
+        const unconvertedCurrencies = Array.from(new Set(unconverted.map(d => currencyOf(d) || 'no currency'))).sort();
+        return { pending: pending.length, dueThisWeek: dueThisWeek.length, bounced: bounced.length, cleared: cleared.length, totalPending, totalCleared, totalBounced, unconvertedCount: unconverted.length, unconvertedCurrencies };
     }, [allDrafts]);
 
     return (
@@ -96,11 +102,16 @@ const BankDraftTracker: React.FC<BankDraftTrackerProps> = ({ cases, currentUser,
                 }
             >
                 <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-2 md:grid-cols-4`}>
-                    <KpiCell label="Pending" value={stats.pending} sub={`AED ${stats.totalPending.toLocaleString()}`} />
+                    <KpiCell label="Pending" value={stats.pending} sub={`${formatCurrency(stats.totalPending, 'AED')} equivalent`} />
                     <KpiCell label="Due this week" value={stats.dueThisWeek} sub="Needs presentation" />
-                    <KpiCell label="Cleared" value={stats.cleared} sub={`AED ${stats.totalCleared.toLocaleString()}`} />
-                    <KpiCell label="Bounced" value={stats.bounced} sub={`AED ${stats.totalBounced.toLocaleString()}`} tone={stats.bounced > 0 ? 'bad' : undefined} />
+                    <KpiCell label="Cleared" value={stats.cleared} sub={`${formatCurrency(stats.totalCleared, 'AED')} equivalent`} />
+                    <KpiCell label="Bounced" value={stats.bounced} sub={`${formatCurrency(stats.totalBounced, 'AED')} equivalent`} tone={stats.bounced > 0 ? 'bad' : undefined} />
                 </div>
+                {stats.unconvertedCount > 0 && (
+                    <p className="mb-3 text-[12px] text-[var(--color-warning)]">
+                        {stats.unconvertedCount} draft{stats.unconvertedCount === 1 ? '' : 's'} in a currency with no exchange rate ({stats.unconvertedCurrencies.join(', ')}) {stats.unconvertedCount === 1 ? 'is' : 'are'} counted at face value in the AED totals.
+                    </p>
+                )}
                 <TabBar<string> tabs={STATUS_TABS} active={statusFilter} onChange={setStatusFilter} label="Draft status" />
             </PageHeader>
 

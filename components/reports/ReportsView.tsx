@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
 import { EnrichedCase, User, ActionType } from '../../types';
 import { ICONS } from '../../constants';
-import Card from '../shared/Card';
-import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend, LineChart, Line, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { ResponsiveContainer, Tooltip, LineChart, Line, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { formatCurrency, convertToAED, formatDate, formatAxisNumber } from '../../utils';
-import KpiCard from '../shared/KpiCard';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 interface DetailedPerformanceDashboardProps {
   cases: EnrichedCase[];
@@ -16,21 +16,25 @@ interface DetailedPerformanceDashboardProps {
   isAgentReport?: boolean;
 }
 
-const COLORS = ['#0ea5e9', '#14b8a6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#64748b'];
+const PANEL_CLASS = 'overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const PANEL_TITLE_CLASS = 'border-b border-[var(--color-border)] px-4 py-3 text-[13px] font-medium text-text-primary';
+const TH_CLASS = 'px-4 py-2 text-[12px] font-medium text-text-tertiary bg-[var(--color-bg-tertiary)]';
+const TD_CLASS = 'px-4 py-2 whitespace-nowrap text-[13px] text-text-primary';
+const EMPTY_CLASS = 'px-4 py-8 text-center text-[13px] text-text-secondary';
 
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-white/80 dark:bg-surface/80 p-2 border border-slate-200 rounded-md shadow-lg">
-        <p className="label text-sm text-slate-800 dark:text-secondary">{`Day ${label}`}</p>
-        <p className="intro text-sm text-primary">{`Collected: ${formatCurrency(payload[0].value, 'AED')}`}</p>
+      <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-3 py-2 text-[12px]">
+        <p className="text-text-secondary">Day {label}</p>
+        <p className="text-text-secondary">Collected: <span className="font-mono text-text-primary">{formatCurrency(payload[0].value, 'AED')}</span></p>
       </div>
     );
   }
   return null;
 };
 
-const DetailedPerformanceDashboard: React.FC<DetailedPerformanceDashboardProps> = ({ cases, coordinators, selectedOfficerId, date, setDate, onBack, isAgentReport }) => {
+const DetailedPerformanceDashboard: React.FC<DetailedPerformanceDashboardProps> = ({ cases, coordinators, selectedOfficerId, onBack, isAgentReport }) => {
     
     const officer = useMemo(() => coordinators.find(c => c.id === selectedOfficerId), [coordinators, selectedOfficerId]);
 
@@ -56,7 +60,7 @@ const DetailedPerformanceDashboard: React.FC<DetailedPerformanceDashboardProps> 
             return acc;
         }, {} as Record<string, number>);
 
-        const pieData = Object.entries(statusBreakdown).map(([name, value]) => ({ name, value }));
+        const pieData = Object.entries(statusBreakdown).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
         
         const dailyCollectionData: {[key: number]: number} = {};
         monthlyPayments.forEach(p => {
@@ -79,89 +83,104 @@ const DetailedPerformanceDashboard: React.FC<DetailedPerformanceDashboardProps> 
         };
     }, [officer, cases]);
 
-    if (!officer || !officerData) return <div>Loading...</div>;
+    if (!officer || !officerData) {
+        return <p className={EMPTY_CLASS}>This officer is not in the current officer list.</p>;
+    }
+
+    const totalCases = officerData.pieData.reduce((sum, row) => sum + row.value, 0);
 
     return (
-        <div className="p-4 sm:p-6 bg-slate-50 dark:bg-background min-h-full">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6">
-                 <div>
-                    <h1 className="text-3xl font-bold text-slate-800 dark:text-secondary">{officer.name}'s Report</h1>
-                     <p className="text-slate-500 dark:text-subtle-text">Detailed performance analysis for the current month.</p>
-                </div>
-                {!isAgentReport && onBack && (
-                     <button onClick={onBack} className="mt-2 sm:mt-0 text-sm text-primary hover:text-secondary flex items-center gap-2">
-                        {ICONS.arrow('w-4 h-4')}
-                        Back to Team View
-                    </button>
-                )}
-            </div>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
-                <KpiCard title="Total Collected" value={formatCurrency(officerData.totalCollected, 'AED')} icon={ICONS.recovered('w-7 h-7 text-accent')} valueColor="text-accent" iconBg="bg-accent/10"/>
-                <KpiCard title="PTP Amount" value={formatCurrency(officerData.ptpAmount, 'AED')} icon={ICONS.calendar('w-7 h-7 text-warning')} valueColor="text-warning" iconBg="bg-warning/10" />
-                <KpiCard title="PTP Cases" value={officerData.ptpCount} icon={ICONS.case('w-7 h-7 text-primary')} valueColor="text-primary" iconBg="bg-primary/10" />
-                <KpiCard title="Calls Made" value={officerData.callsMade} icon={ICONS.phone('w-7 h-7 text-danger')} valueColor="text-danger" iconBg="bg-danger/10" />
-            </div>
+        <div className="flex min-h-full flex-col">
+            <PageHeader
+                eyebrow="Officer report"
+                title={officer.name}
+                meta="Collections, promises and calls for the current month."
+                actions={!isAgentReport && onBack ? (
+                    <HeaderButton onClick={onBack}>{ICONS.arrow('h-4 w-4')} Back to team view</HeaderButton>
+                ) : undefined}
+            />
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <Card className="lg:col-span-2 p-4">
-                     <h3 className="font-semibold text-slate-800 dark:text-secondary mb-4">Daily Collection Trend</h3>
-                     <div style={{height: '300px'}}>
-                        <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={officerData.lineData}>
-                                <CartesianGrid strokeDasharray="3 3" className="stroke-slate-200 dark:stroke-border-color/50"/>
-                                <XAxis dataKey="day" stroke="currentColor" className="text-xs" />
-                                <YAxis stroke="currentColor" className="text-xs" tickFormatter={formatAxisNumber}/>
-                                <Tooltip content={<CustomTooltip />} />
-                                <Legend />
-                                <Line type="monotone" dataKey="collected" name="Collected (AED)" stroke="#0ea5e9" strokeWidth={2} />
-                            </LineChart>
-                        </ResponsiveContainer>
-                     </div>
-                </Card>
-                 <Card className="lg:col-span-1 p-4">
-                    <h3 className="font-semibold text-slate-800 dark:text-secondary mb-4">Case Status Breakdown</h3>
-                    <div style={{height: '300px'}}>
-                         <ResponsiveContainer width="100%" height="100%">
-                            <PieChart>
-                                <Pie data={officerData.pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={60} outerRadius={100} fill="#8884d8" paddingAngle={5}>
-                                    {officerData.pieData.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
-                                </Pie>
-                                <Tooltip contentStyle={{ backgroundColor: 'var(--tooltip-bg, #ffffff)', border: '1px solid var(--tooltip-border, #eeeeee)' }} />
-                                <Legend wrapperStyle={{fontSize: '12px'}}/>
-                            </PieChart>
-                        </ResponsiveContainer>
-                    </div>
-                 </Card>
-            </div>
-            
-            <Card className="mt-6 !p-0">
-                 <div className="p-4 border-b border-slate-200">
-                    <h3 className="text-lg font-semibold text-slate-800 dark:text-secondary">Recent Payments</h3>
+            <div className="flex-1 space-y-5 py-5">
+                <div className={`${KPI_GRID_CLASS} grid-cols-2 lg:grid-cols-4`}>
+                    <KpiCell label="Collected this month" value={formatCurrency(officerData.totalCollected, 'AED')} />
+                    <KpiCell label="Balance in PTP cases" value={formatCurrency(officerData.ptpAmount, 'AED')} sub="Outstanding balance, not the promised amount" />
+                    <KpiCell label="PTP cases" value={officerData.ptpCount} />
+                    <KpiCell label="Calls this month" value={officerData.callsMade} />
                 </div>
-                <div className="overflow-x-auto">
-                    <table className="min-w-full">
-                         <thead className="bg-slate-50 dark:bg-surface/50">
-                            <tr>
-                                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 dark:text-subtle-text uppercase">Date</th>
-                                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 dark:text-subtle-text uppercase">Debtor</th>
-                                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 dark:text-subtle-text uppercase">Amount</th>
-                            </tr>
-                        </thead>
-                         <tbody className="bg-white dark:bg-surface divide-y divide-slate-200">
-                            {officerData.recentPayments.map(p => (
-                                <tr key={p.id}>
-                                    <td className="px-4 py-4 whitespace-nowrap text-sm text-slate-800 dark:text-base-text">{formatDate(p.timestamp)}</td>
-                                    <td className="px-4 py-4 whitespace-nowrap text-sm font-medium text-slate-900 dark:text-secondary">{p.caseData.debtor.name}</td>
-                                    <td className="px-4 py-4 whitespace-nowrap text-sm font-semibold text-accent">{formatCurrency(p.amountPaid, p.caseData.loan.currency)}</td>
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                    <section className={`${PANEL_CLASS} lg:col-span-2`}>
+                        <h2 className={PANEL_TITLE_CLASS}>Collected by day, this month (AED)</h2>
+                        {officerData.totalCollected > 0 ? (
+                            <div className="p-4" style={{ height: '300px' }}>
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <LineChart data={officerData.lineData}>
+                                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border)" />
+                                        <XAxis dataKey="day" stroke="var(--color-text-secondary)" className="text-xs" />
+                                        <YAxis stroke="var(--color-text-secondary)" className="text-xs" tickFormatter={formatAxisNumber} />
+                                        <Tooltip content={<CustomTooltip />} cursor={{ stroke: 'var(--color-border-strong)' }} />
+                                        <Line type="monotone" dataKey="collected" name="Collected (AED)" stroke="var(--color-primary)" strokeWidth={2} dot={false} isAnimationActive={false} />
+                                    </LineChart>
+                                </ResponsiveContainer>
+                            </div>
+                        ) : (
+                            <p className={EMPTY_CLASS}>No payments this month.</p>
+                        )}
+                    </section>
+
+                    <section className={PANEL_CLASS}>
+                        <h2 className={PANEL_TITLE_CLASS}>Cases by status</h2>
+                        {totalCases > 0 ? (
+                            <table className="min-w-full">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" className={`${TH_CLASS} text-left`}>Status</th>
+                                        <th scope="col" className={`${TH_CLASS} text-right`}>Cases</th>
+                                        <th scope="col" className={`${TH_CLASS} text-right`}>Share</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[var(--color-border)]">
+                                    {officerData.pieData.map(row => (
+                                        <tr key={row.name}>
+                                            <td className={TD_CLASS}>{row.name}</td>
+                                            <td className={`${TD_CLASS} text-right font-mono`}>{row.value}</td>
+                                            <td className={`${TD_CLASS} text-right font-mono text-text-secondary`}>{((row.value / totalCases) * 100).toFixed(1)}%</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        ) : (
+                            <p className={EMPTY_CLASS}>No cases assigned.</p>
+                        )}
+                    </section>
+                </div>
+
+                <section className={`${PANEL_CLASS} overflow-x-auto`}>
+                    <h2 className={PANEL_TITLE_CLASS}>Latest payments this month</h2>
+                    {officerData.recentPayments.length > 0 ? (
+                        <table className="min-w-full">
+                            <thead>
+                                <tr>
+                                    <th scope="col" className={`${TH_CLASS} text-left`}>Date</th>
+                                    <th scope="col" className={`${TH_CLASS} text-left`}>Debtor</th>
+                                    <th scope="col" className={`${TH_CLASS} text-right`}>Amount</th>
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                     {officerData.recentPayments.length === 0 && <p className="text-center p-8 text-slate-500 dark:text-subtle-text">No payments this month.</p>}
-                </div>
-            </Card>
-
+                            </thead>
+                            <tbody className="divide-y divide-[var(--color-border)]">
+                                {officerData.recentPayments.map(p => (
+                                    <tr key={p.id}>
+                                        <td className={`${TD_CLASS} font-mono text-[12px]`}>{formatDate(p.timestamp)}</td>
+                                        <td className={TD_CLASS}>{p.caseData.debtor.name}</td>
+                                        <td className={`${TD_CLASS} text-right font-mono`}>{formatCurrency(p.amountPaid, p.caseData.loan.currency)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    ) : (
+                        <p className={EMPTY_CLASS}>No payments this month.</p>
+                    )}
+                </section>
+            </div>
         </div>
     );
 };

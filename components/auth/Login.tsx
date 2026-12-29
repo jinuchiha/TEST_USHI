@@ -14,7 +14,7 @@ const Mark = ({ className }: { className?: string }) => (
 
 const Wordmark = () => (
   <div className="flex items-center gap-2.5">
-    <span className="grid h-8 w-8 place-items-center rounded-md bg-[var(--color-accent)] text-white">
+    <span className="grid h-8 w-8 place-items-center rounded-md bg-[var(--color-accent)] text-[var(--color-on-accent)]">
       <Mark className="h-[18px] w-[18px]" />
     </span>
     <span className="text-[19px] font-semibold tracking-tight text-text-primary">RecoVantage</span>
@@ -117,7 +117,7 @@ const Login: React.FC<LoginProps> = () => {
               <button
                 type="submit"
                 disabled={loading}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[var(--color-primary)] text-[15px] font-medium text-white hover:bg-[var(--color-primary-light)] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[var(--color-action)] text-[15px] font-medium text-[var(--color-on-action)] hover:bg-[var(--color-action-hover)] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {loading && (
                   <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" aria-hidden="true">
@@ -137,18 +137,18 @@ const Login: React.FC<LoginProps> = () => {
       </main>
 
       {/* Ledger panel: ink, ruled lines, plain statements */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-[var(--color-sidebar-bg)] px-14 py-10 text-white lg:flex xl:px-20">
+      <aside className="relative hidden flex-col justify-between overflow-hidden bg-[var(--color-sidebar-bg)] px-14 py-10 text-[var(--color-sidebar-text-active)] lg:flex xl:px-20">
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.06]"
           aria-hidden="true"
-          style={{ backgroundImage: 'repeating-linear-gradient(to bottom, transparent 0 39px, #fff 39px 40px)' }}
+          style={{ backgroundImage: 'repeating-linear-gradient(to bottom, transparent 0 39px, var(--color-sidebar-text-active) 39px 40px)' }}
         />
         <div
           className="pointer-events-none absolute inset-y-0 left-10 w-px bg-[var(--color-accent-light)] opacity-40 xl:left-14"
           aria-hidden="true"
         />
 
-        <p className="relative font-mono text-xs uppercase tracking-[0.14em] text-white/50">{today}</p>
+        <p className="relative font-mono text-xs tracking-[0.04em] text-white/50">{today}</p>
 
         <div className="relative max-w-[520px]">
           <p className="text-[44px] font-semibold leading-[1.05] tracking-[-0.03em] xl:text-[56px]">
@@ -160,14 +160,14 @@ const Login: React.FC<LoginProps> = () => {
           <dl className="mt-12 border-t border-white/15">
             {LEDGER_NOTES.map(([term, detail]) => (
               <div key={term} className="grid grid-cols-[112px_1fr] gap-4 border-b border-white/15 py-3.5">
-                <dt className="font-mono text-xs uppercase tracking-[0.1em] text-white/50">{term}</dt>
+                <dt className="font-mono text-xs tracking-[0.04em] text-white/50">{term}</dt>
                 <dd className="text-sm leading-relaxed text-white/85">{detail}</dd>
               </div>
             ))}
           </dl>
         </div>
 
-        <p className="relative font-mono text-xs uppercase tracking-[0.14em] text-white/40">Debt recovery case management</p>
+        <p className="relative font-mono text-xs tracking-[0.04em] text-white/40">Debt recovery case management</p>
       </aside>
     </div>
   );

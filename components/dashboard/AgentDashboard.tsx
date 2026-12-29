@@ -94,7 +94,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
         const activeAgentCases = agentCases.filter(c => c.crmStatus !== CRMStatus.CLOSED && c.crmStatus !== CRMStatus.WITHDRAWN);
         const now = new Date();
         const todayString = now.toISOString().split('T')[0];
-        const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+        const currentYYYYMM = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
         const yesterday = new Date(now);
         yesterday.setDate(now.getDate() - 1);
@@ -146,7 +146,9 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
             };
         };
 
-        const monthlyHistory = allAgentHistory.filter(h => new Date(h.attributionDate || h.timestamp) >= firstDayOfMonth);
+        // One month-to-date filter for every monthly figure on this screen (chart, commission, target tracker):
+        // the action's attribution date, or its timestamp, falls in the current calendar month.
+        const monthlyHistory = allAgentHistory.filter(h => (h.attributionDate || h.timestamp).startsWith(currentYYYYMM));
 
         const monthlyCollections = monthlyHistory
             .filter(h => h.amountPaid)
@@ -260,9 +262,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
 
         // Monthly collection target vs actual
         const collectionTarget = currentUser.target || 0; // no target set: nothing is derived or shown
-        const collectedThisMonth = monthlyHistory
-            .filter(h => h.amountPaid)
-            .reduce((sum, h) => sum + convertToAED(h.amountPaid || 0, h.currency), 0);
+        const collectedThisMonth = agentStats.monthlyCollections; // same figure the commission panel uses
         const collectionPct = collectionTarget > 0 ? Math.min(100, Math.round((collectedThisMonth / collectionTarget) * 100)) : 0;
         const collectionRemaining = Math.max(0, collectionTarget - collectedThisMonth);
         const dailyCollectionDrr = collectionRemaining / workingDaysLeft;
@@ -280,7 +280,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({ currentUser, allCases, 
             collectionRemaining,
             dailyCollectionDrr,
         };
-    }, [allCases, currentUser, agentStats.activeAgentCases]);
+    }, [allCases, currentUser, agentStats.activeAgentCases, agentStats.monthlyCollections]);
 
     // PTP alerts: due today and overdue
     const ptpAlerts = useMemo(() => {

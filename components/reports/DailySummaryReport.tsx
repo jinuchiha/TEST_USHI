@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { EnrichedCase, User, ActionType, SubStatus, CRMStatus } from '../../types';
-import { formatCurrency, convertToAED } from '../../utils';
-import Card from '../shared/Card';
+import { formatCurrency, convertToAED, formatAxisNumber } from '../../utils';
 import { ICONS } from '../../constants';
-import KpiCard from '../shared/KpiCard';
 import Avatar from '../shared/Avatar';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell, PieChart, Pie } from 'recharts';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
 
 interface TeamPerformanceReportProps {
@@ -19,39 +19,32 @@ interface TeamPerformanceReportProps {
   onSelectCase: (caseId: string) => void;
 }
 
-// ─── Brand Constants ────────────────────────────────────────────────────────────
-const NAVY = 'var(--color-primary)';
-const ORANGE = 'var(--color-accent)';
-const CHART_COLORS = [NAVY, ORANGE, '#0ea5e9', '#14b8a6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#64748b', '#f97316', '#84cc16', '#d946ef'];
-const CONTACT_COLORS = { contact: '#14b8a6', nonContact: '#ef4444' };
+/** Working days used to turn an officer's monthly target into a daily one. */
+const WORKING_DAYS_PER_MONTH = 22;
+const WORKING_DAYS_PER_WEEK = 5;
+const CASES_TABLE_PREVIEW_ROWS = 10;
 
-// ─── Productivity Targets (configurable) ────────────────────────────────────────
-const DAILY_CASE_TARGET = 30;
-const DAILY_COLLECTION_TARGET_AED = 5000;
+// ─── Shared classes ─────────────────────────────────────────────────────────────
+const PANEL_CLASS = 'overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const PANEL_HEAD_CLASS = 'flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3';
+const PANEL_TITLE_CLASS = 'text-[13px] font-medium text-text-primary';
+const PANEL_NOTE_CLASS = 'text-[12px] text-text-tertiary';
+const TH_CLASS = 'px-4 py-2 text-left text-[12px] font-medium text-text-tertiary bg-[var(--color-bg-tertiary)]';
+const TD_CLASS = 'px-4 py-2 whitespace-nowrap text-[13px] text-text-primary';
+const ROW_CLASS = 'cursor-pointer hover:bg-[var(--color-bg-tertiary)]';
+const EMPTY_CLASS = 'px-4 py-8 text-center text-[13px] text-text-secondary';
+const FIELD_CLASS = 'h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 text-[13px] text-text-primary focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]';
+const TRACK_CLASS = 'h-1.5 overflow-hidden rounded-sm bg-[var(--color-bg-tertiary)]';
 
-// ─── Shared Table Classes ───────────────────────────────────────────────────────
-const TH_CLASS = "px-4 py-3 text-left text-xs font-semibold text-text-secondary uppercase tracking-wider bg-surface-muted";
-const TD_CLASS = "px-4 py-3 whitespace-nowrap text-sm text-text-primary";
+const plural = (count: number, noun: string): string => `${count} ${noun}${count !== 1 ? 's' : ''}`;
 
-// ─── Custom Tooltip ─────────────────────────────────────────────────────────────
+// ─── Chart tooltip ──────────────────────────────────────────────────────────────
 const CustomActivityTooltip = ({ active, payload }: any) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-surface/95 backdrop-blur-sm p-3 border border-border rounded-lg shadow-xl">
-        <p className="text-sm text-text-primary font-semibold">{payload[0].payload.status || payload[0].payload.name}</p>
-        <p className="text-xs text-text-secondary mt-1">Cases: <span className="font-bold text-text-primary">{payload[0].value}</span></p>
-      </div>
-    );
-  }
-  return null;
-};
-
-const CustomPieTooltip = ({ active, payload }: any) => {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-surface/95 backdrop-blur-sm p-3 border border-border rounded-lg shadow-xl">
-        <p className="text-sm font-semibold text-text-primary">{payload[0].name}</p>
-        <p className="text-xs text-text-secondary mt-1">Cases: <span className="font-bold">{payload[0].value}</span></p>
+      <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-3 py-2">
+        <p className="text-[13px] text-text-primary">{payload[0].payload.status || payload[0].payload.name}</p>
+        <p className="mt-0.5 text-[12px] text-text-secondary">{payload[0].name}: <span className="font-mono text-text-primary">{payload[0].value}</span></p>
       </div>
     );
   }
@@ -81,140 +74,85 @@ const getHourBucket = (isoString: string): string => {
 
 const HOUR_BUCKET_ORDER = ['Before 10 AM', '10 AM - 12 PM', '12 PM - 2 PM', '2 PM - 4 PM', '4 PM - 6 PM', 'After 6 PM'];
 
-// ─── Productivity Score Calculator ──────────────────────────────────────────────
-interface ProductivityBreakdown {
+// ─── Day against targets ────────────────────────────────────────────────────────
+// Targets come from the officer records only. A target that is not set stays 0 and the
+// screen says "not set"; no default target is assumed.
+interface DayTargets {
   casesWorked: number;
   caseTarget: number;
-  casesScore: number;
-  contactRate: number;
-  contactRateScore: number;
+  contactCount: number;
+  contactAttempts: number;
   collected: number;
   collectionTarget: number;
-  collectionScore: number;
-  ptpAccuracy: number;
-  ptpAccuracyScore: number;
-  totalScore: number;
 }
 
-function computeProductivityScore(
-  casesWorked: number,
-  contactCount: number,
-  nonContactCount: number,
-  collected: number,
-  ptpsCreated: number,
-  ptpsConverted: number,
-  caseTarget: number,
-  collectionTarget: number,
-): ProductivityBreakdown {
-  const totalAttempts = contactCount + nonContactCount;
-  const contactRate = totalAttempts > 0 ? (contactCount / totalAttempts) * 100 : 0;
-  const ptpAccuracy = ptpsCreated > 0 ? (ptpsConverted / ptpsCreated) * 100 : (ptpsCreated === 0 ? 50 : 0);
+// ─── Day summary (fixed rules over the day's case activity, no model) ───────────
+interface CaseNote { id: string; debtorName: string; account: string; reason: string }
 
-  // Scores, capped at 100
-  const casesScore = Math.min((casesWorked / Math.max(caseTarget, 1)) * 100, 100);
-  const contactRateScore = Math.min(contactRate, 100);
-  const collectionScore = Math.min((collected / Math.max(collectionTarget, 1)) * 100, 100);
-  const ptpAccuracyScore = Math.min(ptpAccuracy, 100);
-
-  // Weighted total
-  const totalScore = Math.round(
-    casesScore * 0.30 +
-    contactRateScore * 0.25 +
-    collectionScore * 0.25 +
-    ptpAccuracyScore * 0.20
-  );
-
-  return {
-    casesWorked, caseTarget, casesScore,
-    contactRate, contactRateScore,
-    collected, collectionTarget, collectionScore,
-    ptpAccuracy, ptpAccuracyScore,
-    totalScore: Math.min(totalScore, 100),
-  };
-}
-
-function getScoreColor(score: number): string {
-  if (score >= 80) return 'text-emerald-500';
-  if (score >= 50) return 'text-amber-500';
-  return 'text-red-500';
-}
-
-function getScoreBg(score: number): string {
-  if (score >= 80) return 'bg-emerald-500';
-  if (score >= 50) return 'bg-amber-500';
-  return 'bg-red-500';
-}
-
-function getScoreLabel(score: number): string {
-  if (score >= 90) return 'Exceptional';
-  if (score >= 80) return 'Strong';
-  if (score >= 65) return 'On Track';
-  if (score >= 50) return 'Needs Improvement';
-  if (score >= 30) return 'Below Expectations';
-  return 'Critical';
-}
-
-// ─── AI Analysis Generator (local, no external API) ─────────────────────────────
-interface AIAnalysis {
+interface DaySummary {
   summary: string;
-  collectionAlert: { type: 'success' | 'warning'; message: string };
-  contactRateInsight: string;
+  collectionMessage: string;
+  contactRateLine: string;
   ptpFollowUps: number;
   staleCasesCount: number;
-  withdrawalRiskCases: { id: string; debtorName: string; account: string; reason: string }[];
-  priorityCases: { id: string; debtorName: string; account: string; reason: string }[];
+  withdrawalRiskCases: CaseNote[];
+  priorityCases: CaseNote[];
 }
 
-function generateAIAnalysis(
+const NEXT_ACTION_LABELS: Record<'call' | 'email' | 'legal' | 'settlement', string> = {
+  call: 'Call',
+  email: 'Email',
+  legal: 'Review for legal action',
+  settlement: 'Discuss settlement',
+};
+
+const WITHDRAWAL_LIST_LIMIT = 5;
+const PRIORITY_LIST_LIMIT = 3;
+
+function buildDaySummary(
   casesWorked: number,
   callsMade: number,
   ptpsSet: number,
   ptpTotalAmount: number,
   collected: number,
-  contactRate: number,
+  contactCount: number,
+  contactAttempts: number,
   ptpFollowUps: number,
   staleCases: EnrichedCase[],
   withdrawalRiskCases: EnrichedCase[],
   priorityCases: EnrichedCase[],
-  allDailyActions: any[],
-): AIAnalysis {
-  // Summary line
-  const summary = `Today you worked ${casesWorked} case${casesWorked !== 1 ? 's' : ''}, made ${callsMade} call${callsMade !== 1 ? 's' : ''}, and set ${ptpsSet} PTP${ptpsSet !== 1 ? 's' : ''}${ptpsSet > 0 ? ` worth ${formatCurrency(ptpTotalAmount, 'AED')}` : ''}.`;
+): DaySummary {
+  const summary = `${plural(casesWorked, 'case')} worked, ${plural(callsMade, 'call')} made, ${plural(ptpsSet, 'PTP')} set${ptpTotalAmount > 0 ? `. Promised amounts logged: ${formatCurrency(ptpTotalAmount, 'AED')}` : ''}.`;
 
-  // Collection alert
-  const collectionAlert = collected > 0
-    ? { type: 'success' as const, message: `You collected ${formatCurrency(collected, 'AED')} today.` }
-    : { type: 'warning' as const, message: 'No payments were collected today.' };
+  const collectionMessage = collected > 0
+    ? `${formatCurrency(collected, 'AED')} collected on this date.`
+    : 'No payments were recorded on this date.';
 
-  // Contact rate insight
-  const avgBenchmark = 40; // industry average contact rate
-  const contactRateInsight = contactRate > 0
-    ? `Your contact rate was ${contactRate.toFixed(1)}% -- ${contactRate >= avgBenchmark ? 'above' : 'below'} the ${avgBenchmark}% benchmark.`
-    : 'No contact attempts were recorded today.';
+  const contactRateLine = contactAttempts > 0
+    ? `${contactCount} of ${plural(contactAttempts, 'worked case')} ${contactAttempts !== 1 ? 'are' : 'is'} marked as contact (${((contactCount / contactAttempts) * 100).toFixed(1)}%).`
+    : 'No cases were worked on this date.';
 
-  // Withdrawal risk
-  const withdrawalRisk = withdrawalRiskCases.slice(0, 5).map(c => ({
+  const withdrawalRisk = withdrawalRiskCases.slice(0, WITHDRAWAL_LIST_LIMIT).map(c => ({
     id: c.id,
     debtorName: c.debtor.name,
     account: c.loan.accountNumber,
     reason: c.crmStatus === CRMStatus.WDS ? 'Marked for withdrawal' :
             c.crmStatus === CRMStatus.EXPIRE ? 'Case expired' :
-            'No contact in 7+ days with high balance',
+            'No contact for 7 days or more, balance above 10,000',
   }));
 
-  // Priority cases for tomorrow
-  const priority = priorityCases.slice(0, 3).map(c => {
-    let reason = 'High balance, follow-up needed';
-    if (c.crmStatus === CRMStatus.PTP) reason = 'PTP due -- confirm payment receipt';
-    else if (c.crmStatus === CRMStatus.UNDER_NEGO) reason = 'Active negotiation -- maintain momentum';
-    else if (c.crmStatus === CRMStatus.CB) reason = 'Callback scheduled -- do not miss';
+  const priority = priorityCases.slice(0, PRIORITY_LIST_LIMIT).map(c => {
+    let reason = 'Largest open balance';
+    if (c.crmStatus === CRMStatus.PTP) reason = 'Open PTP: confirm the payment';
+    else if (c.crmStatus === CRMStatus.UNDER_NEGO) reason = 'Under negotiation';
+    else if (c.crmStatus === CRMStatus.CB) reason = 'Callback status';
     return { id: c.id, debtorName: c.debtor.name, account: c.loan.accountNumber, reason };
   });
 
   return {
     summary,
-    collectionAlert,
-    contactRateInsight,
+    collectionMessage,
+    contactRateLine,
     ptpFollowUps,
     staleCasesCount: staleCases.length,
     withdrawalRiskCases: withdrawalRisk,
@@ -222,244 +160,214 @@ function generateAIAnalysis(
   };
 }
 
-// ─── Productivity Score Card ────────────────────────────────────────────────────
-const ProductivityScoreCard: React.FC<{ breakdown: ProductivityBreakdown }> = ({ breakdown }) => {
-  const scoreColor = getScoreColor(breakdown.totalScore);
-  const scoreBg = getScoreBg(breakdown.totalScore);
-  const scoreLabel = getScoreLabel(breakdown.totalScore);
-
-  const metrics = [
-    { label: 'Cases Worked', score: breakdown.casesScore, detail: `${breakdown.casesWorked} / ${breakdown.caseTarget}`, weight: '30%' },
-    { label: 'Contact Rate', score: breakdown.contactRateScore, detail: `${breakdown.contactRate.toFixed(1)}%`, weight: '25%' },
-    { label: 'Collections', score: breakdown.collectionScore, detail: `${formatCurrency(breakdown.collected, 'AED')} / ${formatCurrency(breakdown.collectionTarget, 'AED')}`, weight: '25%' },
-    { label: 'PTP Accuracy', score: breakdown.ptpAccuracyScore, detail: `${breakdown.ptpAccuracy.toFixed(0)}%`, weight: '20%' },
-  ];
-
-  return (
-    <Card className="!p-0 overflow-hidden">
-      <div className="p-5 border-b border-border flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          {ICONS.performance('w-6 h-6 text-text-secondary')}
-          <h3 className="text-lg font-bold text-text-primary">Productivity Score</h3>
-        </div>
-        <div className="text-right">
-          <span className={`text-4xl font-black ${scoreColor}`}>{breakdown.totalScore}</span>
-          <span className="text-lg text-text-secondary font-medium">/100</span>
-        </div>
-      </div>
-      <div className="p-5">
-        <div className="flex items-center gap-2 mb-5">
-          <div className={`w-3 h-3 rounded-full ${scoreBg}`} />
-          <span className={`text-sm font-semibold ${scoreColor}`}>{scoreLabel}</span>
-        </div>
-        <div className="space-y-4">
-          {metrics.map(m => (
-            <div key={m.label}>
-              <div className="flex justify-between items-center text-xs mb-1.5">
-                <span className="font-medium text-text-secondary">{m.label} <span className="text-text-secondary/60">({m.weight})</span></span>
-                <span className="font-bold text-text-primary">{m.detail}</span>
-              </div>
-              <div className="w-full bg-surface-muted rounded-full h-2 overflow-hidden">
-                <div
-                  className={`h-2 rounded-full transition-all duration-500 ${m.score >= 80 ? 'bg-emerald-500' : m.score >= 50 ? 'bg-amber-500' : 'bg-red-500'}`}
-                  style={{ width: `${Math.min(m.score, 100)}%` }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </Card>
-  );
-};
-
-// ─── AI Analysis Panel ──────────────────────────────────────────────────────────
-const AIAnalysisPanel: React.FC<{ analysis: AIAnalysis; onSelectCase: (id: string) => void }> = ({ analysis, onSelectCase }) => (
-  <div className="panel !p-0 overflow-hidden border-l-4" style={{ borderLeftColor: 'var(--color-primary)' }}>
-    <div className="px-5 py-4 border-b border-border" style={{ background: 'linear-gradient(135deg, var(--color-primary-glow), var(--color-accent-glow))' }}>
-      <div className="flex items-center gap-3">
-        {ICONS.lightbulb('w-6 h-6 text-amber-500')}
-        <div>
-          <h3 className="text-lg font-bold text-text-primary">AI Daily Analysis</h3>
-          <p className="text-xs text-text-secondary">Automated assessment based on today's case data</p>
-        </div>
-      </div>
+// ─── Progress row ───────────────────────────────────────────────────────────────
+const ProgressRow: React.FC<{ label: string; detail: React.ReactNode; percent: number | null; unsetNote: string }> = ({ label, detail, percent, unsetNote }) => (
+  <div>
+    <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[12px]">
+      <span className="text-text-secondary">{label}</span>
+      <span className="font-mono text-text-primary">{detail}</span>
     </div>
-    <div className="p-5 space-y-4">
-      {/* Summary */}
-      <p className="text-sm text-text-primary leading-relaxed">{analysis.summary}</p>
-
-      {/* Collection Alert */}
-      <div className={`flex items-start gap-3 p-3 rounded-lg ${analysis.collectionAlert.type === 'success' ? 'bg-emerald-500/10 border border-emerald-500/20' : 'bg-red-500/10 border border-red-500/20'}`}>
-        {analysis.collectionAlert.type === 'success'
-          ? ICONS.success('w-5 h-5 text-emerald-500 flex-shrink-0 mt-0.5')
-          : ICONS.danger('w-5 h-5 text-red-500 flex-shrink-0 mt-0.5')
-        }
-        <p className={`text-sm font-semibold ${analysis.collectionAlert.type === 'success' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-          {analysis.collectionAlert.message}
-        </p>
+    {percent === null ? (
+      <p className={PANEL_NOTE_CLASS}>{unsetNote}</p>
+    ) : (
+      <div className={TRACK_CLASS}>
+        <div className="h-full bg-[var(--color-primary)]" style={{ width: `${Math.min(Math.max(percent, 0), 100)}%` }} />
       </div>
-
-      {/* Contact Rate */}
-      <p className="text-sm text-text-secondary">{analysis.contactRateInsight}</p>
-
-      {/* PTP Follow-ups & Stale Cases */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="bg-surface-muted p-3 rounded-lg">
-          <p className="text-xs font-medium text-text-secondary">PTP Follow-ups Pending</p>
-          <p className={`text-2xl font-bold mt-1 ${analysis.ptpFollowUps > 0 ? 'text-amber-500' : 'text-text-primary'}`}>{analysis.ptpFollowUps}</p>
-          <p className="text-xs text-text-secondary mt-0.5">cases need attention tomorrow</p>
-        </div>
-        <div className="bg-surface-muted p-3 rounded-lg">
-          <p className="text-xs font-medium text-text-secondary">Stale Cases Alert</p>
-          <p className={`text-2xl font-bold mt-1 ${analysis.staleCasesCount > 0 ? 'text-red-500' : 'text-emerald-500'}`}>{analysis.staleCasesCount}</p>
-          <p className="text-xs text-text-secondary mt-0.5">cases with no contact in 3+ days</p>
-        </div>
-      </div>
-
-      {/* Withdrawal Risk */}
-      {analysis.withdrawalRiskCases.length > 0 && (
-        <div>
-          <h4 className="text-sm font-bold text-text-primary mb-2 flex items-center gap-2">
-            {ICONS.danger('w-4 h-4 text-red-500')}
-            Withdrawal Risk Assessment
-          </h4>
-          <div className="space-y-1.5">
-            {analysis.withdrawalRiskCases.map(c => (
-              <div key={c.id} onClick={() => onSelectCase(c.id)} className="flex items-center justify-between p-2 bg-red-500/5 border border-red-500/10 rounded-md cursor-pointer hover:bg-red-500/10 transition-colors">
-                <div>
-                  <span className="text-sm font-medium text-text-primary">{c.debtorName}</span>
-                  <span className="text-xs text-text-secondary ml-2">({c.account})</span>
-                </div>
-                <span className="text-xs text-red-500 font-medium">{c.reason}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Priority Cases */}
-      {analysis.priorityCases.length > 0 && (
-        <div>
-          <h4 className="text-sm font-bold text-text-primary mb-2 flex items-center gap-2">
-            {ICONS.bolt('w-4 h-4 text-amber-500')}
-            Top Priority Cases for Tomorrow
-          </h4>
-          <div className="space-y-1.5">
-            {analysis.priorityCases.map((c, i) => (
-              <div key={c.id} onClick={() => onSelectCase(c.id)} className="flex items-start gap-3 p-2 bg-surface-muted rounded-md cursor-pointer hover:bg-surface-muted/80 transition-colors">
-                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center">{i + 1}</span>
-                <div>
-                  <span className="text-sm font-medium text-text-primary">{c.debtorName}</span>
-                  <span className="text-xs text-text-secondary ml-2">({c.account})</span>
-                  <p className="text-xs text-text-secondary mt-0.5">{c.reason}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
+    )}
   </div>
 );
 
-// ─── Officer Card (team view) ───────────────────────────────────────────────────
-const OfficerPerformanceSnapshot: React.FC<{ data: any; onSelect?: () => void }> = ({ data, onSelect }) => {
-  const dailyTargetProgress = data.target > 0 ? (data.dailyPaid / (data.target / 22)) * 100 : 0;
-  const monthlyTargetProgress = data.target > 0 ? (data.monthlyPaid / data.target) * 100 : 0;
+// ─── Day against targets panel ──────────────────────────────────────────────────
+const DayTargetsPanel: React.FC<{ targets: DayTargets }> = ({ targets }) => {
+  const hasCaseTarget = targets.caseTarget > 0;
+  const hasCollectionTarget = targets.collectionTarget > 0;
+  const hasAttempts = targets.contactAttempts > 0;
 
   return (
-    <Card className="!p-0 overflow-hidden flex flex-col" isHoverable onClick={onSelect}>
-      <div className="p-4 flex items-center gap-4 border-b border-border">
-        <Avatar name={data.name} />
-        <div className="flex-grow">
-          <h4 className="font-bold text-lg text-text-primary">{data.name}</h4>
-          <p className="text-xs text-text-secondary">Performance Snapshot</p>
-        </div>
-        {onSelect && (
-          <span className="text-xs font-medium text-primary hover:underline cursor-pointer">View Report</span>
-        )}
+    <section className={PANEL_CLASS} aria-labelledby="day-targets-title">
+      <div className={PANEL_HEAD_CLASS}>
+        <h2 id="day-targets-title" className={PANEL_TITLE_CLASS}>Day against targets</h2>
       </div>
-      <div className="px-4 py-3 grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
-        <div className="bg-surface-muted p-2 rounded-lg">
-          <p className="text-xs font-medium text-text-secondary">Cases Worked</p>
-          <p className="text-2xl font-bold text-primary">{data.dailyDOE}</p>
-        </div>
-        <div className="bg-surface-muted p-2 rounded-lg">
-          <p className="text-xs font-medium text-text-secondary">Calls Made</p>
-          <p className="text-2xl font-bold text-sky-500">{data.dailyCalls}</p>
-        </div>
-        <div className="bg-surface-muted p-2 rounded-lg">
-          <p className="text-xs font-medium text-text-secondary">PTPs Set</p>
-          <p className="text-2xl font-bold text-warning">{data.dailyPTPsCreated}</p>
-        </div>
-        <div className="bg-surface-muted p-2 rounded-lg">
-          <p className="text-xs font-medium text-text-secondary">Collected</p>
-          <p className="text-2xl font-bold text-success">{formatCurrency(data.dailyPaid, 'AED')}</p>
-        </div>
+      <div className="space-y-4 p-4">
+        <ProgressRow
+          label="Cases worked"
+          detail={hasCaseTarget ? `${targets.casesWorked} / ${targets.caseTarget}` : targets.casesWorked}
+          percent={hasCaseTarget ? (targets.casesWorked / targets.caseTarget) * 100 : null}
+          unsetNote="Daily case target not set."
+        />
+        <ProgressRow
+          label="Collected"
+          detail={hasCollectionTarget
+            ? `${formatCurrency(targets.collected, 'AED')} / ${formatCurrency(targets.collectionTarget, 'AED')}`
+            : formatCurrency(targets.collected, 'AED')}
+          percent={hasCollectionTarget ? (targets.collected / targets.collectionTarget) * 100 : null}
+          unsetNote="Monthly collection target not set."
+        />
+        <ProgressRow
+          label="Worked cases marked as contact"
+          detail={hasAttempts ? `${targets.contactCount} / ${targets.contactAttempts}` : '—'}
+          percent={hasAttempts ? (targets.contactCount / targets.contactAttempts) * 100 : null}
+          unsetNote="No cases were worked on this date."
+        />
+        <p className={PANEL_NOTE_CLASS}>
+          Daily collection target is the monthly target divided by {WORKING_DAYS_PER_MONTH} working days.
+        </p>
       </div>
-      <div className="px-4 pb-4 space-y-3">
-        <div>
-          <div className="flex justify-between text-xs mb-1">
-            <span className="font-medium text-text-secondary">Daily Target</span>
-            <span className="font-bold text-text-primary">{formatCurrency(data.target / 22, 'AED')}</span>
-          </div>
-          <div className="w-full bg-surface-muted rounded-full h-2"><div className="bg-primary h-2 rounded-full transition-all" style={{ width: `${Math.min(dailyTargetProgress, 100)}%` }} /></div>
-        </div>
-        <div>
-          <div className="flex justify-between text-xs mb-1">
-            <span className="font-medium text-text-secondary">Monthly Target (MTD)</span>
-            <span className="font-bold text-text-primary">{formatCurrency(data.target, 'AED')}</span>
-          </div>
-          <div className="w-full bg-surface-muted rounded-full h-2"><div className="bg-success h-2 rounded-full transition-all" style={{ width: `${Math.min(monthlyTargetProgress, 100)}%` }} /></div>
-        </div>
-      </div>
-    </Card>
+    </section>
   );
 };
 
-// ─── Filtered Cases View (drill-down) ───────────────────────────────────────────
+// ─── Case note list ─────────────────────────────────────────────────────────────
+const CaseNoteList: React.FC<{ title: string; items: CaseNote[]; onSelectCase: (id: string) => void }> = ({ title, items, onSelectCase }) => (
+  <div>
+    <h3 className="mb-1.5 text-[12px] font-medium text-text-secondary">{title}</h3>
+    <ul className="divide-y divide-[var(--color-border)] rounded-md border border-[var(--color-border)]">
+      {items.map(c => (
+        <li key={c.id}>
+          <button
+            type="button"
+            onClick={() => onSelectCase(c.id)}
+            className="flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2 text-left hover:bg-[var(--color-bg-tertiary)]"
+          >
+            <span className="text-[13px] text-text-primary">
+              {c.debtorName} <span className="font-mono text-[12px] text-text-tertiary">{c.account}</span>
+            </span>
+            <span className="text-[12px] text-text-secondary">{c.reason}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  </div>
+);
+
+// ─── Day summary panel ──────────────────────────────────────────────────────────
+const DaySummaryPanel: React.FC<{ analysis: DaySummary; onSelectCase: (id: string) => void }> = ({ analysis, onSelectCase }) => (
+  <section className={PANEL_CLASS} aria-labelledby="day-summary-title">
+    <div className={PANEL_HEAD_CLASS}>
+      <h2 id="day-summary-title" className={PANEL_TITLE_CLASS}>Day summary</h2>
+      <span className={PANEL_NOTE_CLASS}>Worked out by fixed rules from the case records. Not a model.</span>
+    </div>
+    <div className="space-y-4 p-4">
+      <div className="space-y-1 text-[13px] leading-relaxed text-text-secondary">
+        <p className="text-text-primary">{analysis.summary}</p>
+        <p>{analysis.collectionMessage}</p>
+        <p>{analysis.contactRateLine}</p>
+      </div>
+
+      <div className={`${KPI_GRID_CLASS} grid-cols-2`}>
+        <KpiCell
+          label="Open PTPs with follow-up due"
+          value={analysis.ptpFollowUps}
+          sub="Follow-up date on or before this date"
+          tone={analysis.ptpFollowUps > 0 ? 'warn' : undefined}
+        />
+        <KpiCell
+          label="No contact for 3 days or more"
+          value={analysis.staleCasesCount}
+          sub="Open cases, by last contact date"
+          tone={analysis.staleCasesCount > 0 ? 'warn' : undefined}
+        />
+      </div>
+
+      {analysis.withdrawalRiskCases.length > 0 && (
+        <CaseNoteList title="Withdrawal watch" items={analysis.withdrawalRiskCases} onSelectCase={onSelectCase} />
+      )}
+      {analysis.priorityCases.length > 0 && (
+        <CaseNoteList title="First cases for the next working day" items={analysis.priorityCases} onSelectCase={onSelectCase} />
+      )}
+    </div>
+  </section>
+);
+
+// ─── Officer card (team view) ───────────────────────────────────────────────────
+const OfficerPerformanceSnapshot: React.FC<{ data: any; onSelect?: () => void }> = ({ data, onSelect }) => {
+  const hasTarget = data.target > 0;
+  const dailyTarget = data.target / WORKING_DAYS_PER_MONTH;
+
+  return (
+    <article className={PANEL_CLASS}>
+      <div className="flex items-center gap-3 border-b border-[var(--color-border)] px-4 py-3">
+        <Avatar name={data.name} />
+        <h3 className="min-w-0 flex-grow truncate text-[14px] font-medium text-text-primary">{data.name}</h3>
+        {onSelect && (
+          <button type="button" onClick={onSelect} className="text-[12px] text-text-secondary underline-offset-2 hover:text-text-primary hover:underline">
+            View report
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-px bg-[var(--color-border)] md:grid-cols-4">
+        <KpiCell label="Cases worked" value={data.dailyDOE} />
+        <KpiCell label="Calls made" value={data.dailyCalls} />
+        <KpiCell label="PTPs set" value={data.dailyPTPsCreated} />
+        <KpiCell label="Collected" value={formatCurrency(data.dailyPaid, 'AED')} />
+      </div>
+      <div className="space-y-3 border-t border-[var(--color-border)] p-4">
+        <ProgressRow
+          label="Daily target"
+          detail={hasTarget ? `${formatCurrency(data.dailyPaid, 'AED')} / ${formatCurrency(dailyTarget, 'AED')}` : '—'}
+          percent={hasTarget ? (data.dailyPaid / dailyTarget) * 100 : null}
+          unsetNote="Monthly target not set."
+        />
+        {hasTarget && (
+          <ProgressRow
+            label="Monthly target, month to date"
+            detail={`${formatCurrency(data.monthlyPaid, 'AED')} / ${formatCurrency(data.target, 'AED')}`}
+            percent={(data.monthlyPaid / data.target) * 100}
+            unsetNote=""
+          />
+        )}
+      </div>
+    </article>
+  );
+};
+
+// ─── Filtered cases view (drill-down) ───────────────────────────────────────────
 const FilteredCasesView: React.FC<{
   status: string;
   cases: EnrichedCase[];
   onBack: () => void;
   onSelectCase: (caseId: string) => void;
 }> = ({ status, cases, onBack, onSelectCase }) => (
-  <Card className="p-4">
-    <div className="flex justify-between items-center mb-4">
-      <h3 className="text-xl font-semibold text-text-primary">
-        Cases moved to "<span className="text-primary">{status}</span>"
-      </h3>
-      <button onClick={onBack} className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">
-        {ICONS.arrow('w-4 h-4')} Back to Report
-      </button>
+  <div className="flex min-h-full flex-col">
+    <PageHeader
+      eyebrow="Day-end report"
+      title={`Cases now in ${status}`}
+      meta={`${plural(cases.length, 'case')} worked on the selected date`}
+      actions={<HeaderButton onClick={onBack}>{ICONS.arrow('h-4 w-4')} Back to report</HeaderButton>}
+    />
+    <div className="pt-5">
+      <section className={PANEL_CLASS}>
+        {cases.length === 0 ? (
+          <p className={EMPTY_CLASS}>No cases found for this status on the selected date.</p>
+        ) : (
+          <div className="overflow-auto">
+            <table className="min-w-full">
+              <thead>
+                <tr>
+                  <th scope="col" className={TH_CLASS}>Debtor</th>
+                  <th scope="col" className={TH_CLASS}>Account</th>
+                  <th scope="col" className={TH_CLASS}>Bank</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Outstanding balance</th>
+                  <th scope="col" className={TH_CLASS}>Coordinator</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--color-border)]">
+                {cases.map(c => (
+                  <tr key={c.id} onClick={() => onSelectCase(c.id)} className={ROW_CLASS}>
+                    <td className={TD_CLASS}>{c.debtor.name}</td>
+                    <td className={`${TD_CLASS} font-mono text-[12px]`}>{c.loan.accountNumber}</td>
+                    <td className={TD_CLASS}>{c.loan.bank}</td>
+                    <td className={`${TD_CLASS} text-right font-mono`}>{formatCurrency(c.loan.currentBalance, c.loan.currency)}</td>
+                    <td className={TD_CLASS}>{c.officer.name}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
-    <div className="overflow-auto border-t border-border">
-      <table className="min-w-full divide-y divide-border">
-        <thead>
-          <tr>
-            <th className={TH_CLASS}>Debtor</th>
-            <th className={TH_CLASS}>Account</th>
-            <th className={TH_CLASS}>Bank</th>
-            <th className={TH_CLASS}>O/S Balance</th>
-            <th className={TH_CLASS}>Coordinator</th>
-          </tr>
-        </thead>
-        <tbody className="bg-surface divide-y divide-border">
-          {cases.map(c => (
-            <tr key={c.id} onClick={() => onSelectCase(c.id)} className="hover:bg-surface-muted cursor-pointer transition-colors">
-              <td className={TD_CLASS}>{c.debtor.name}</td>
-              <td className={TD_CLASS}>{c.loan.accountNumber}</td>
-              <td className={TD_CLASS}>{c.loan.bank}</td>
-              <td className={`${TD_CLASS} font-semibold text-red-500`}>{formatCurrency(c.loan.currentBalance, c.loan.currency)}</td>
-              <td className={TD_CLASS}>{c.officer.name}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {cases.length === 0 && <p className="text-center p-8 text-text-secondary">No cases found for this status on the selected date.</p>}
-    </div>
-  </Card>
+  </div>
 );
 
 
@@ -492,8 +400,6 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
         .filter(h => (h.attributionDate || h.timestamp).startsWith(date))
         .map(h => ({ ...h, caseData: c }))
     );
-
-    const allDailyNotes = dailyActions.map(a => a.notes).join('\n');
 
     // Monthly actions
     const firstDayOfMonth = new Date(new Date(date).getFullYear(), new Date(date).getMonth(), 1);
@@ -538,14 +444,6 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
         caseContactMap.set(a.caseId, isContact);
         if (isContact) contactCount++; else nonContactCount++;
       }
-    });
-
-    // ── PTP Conversions (PTPs from past that resulted in payment) ──
-    let ptpsConverted = 0;
-    relevantCases.forEach(c => {
-      const hadPTP = c.auditLog.some(log => log.details.includes("Status changed to PTP"));
-      const hadPayment = c.history.some(h => h.type === ActionType.PAYMENT_RECEIVED && h.amountPaid && h.amountPaid > 0);
-      if (hadPTP && hadPayment) ptpsConverted++;
     });
 
     // ── PTP Follow-ups Pending ──
@@ -663,12 +561,6 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
       .map(bucket => ({ name: bucket, count: hourBucketCounts[bucket] || 0 }))
       .filter(b => b.count > 0 || dailyActions.length > 0);
 
-    // ── Contact vs Non-Contact Pie ──
-    const contactPieData = [
-      { name: 'Contact', value: contactCount },
-      { name: 'Non-Contact', value: nonContactCount },
-    ].filter(d => d.value > 0);
-
     // ── Payments Breakdown ──
     const payments = dailyActions
       .filter(a => a.type === ActionType.PAYMENT_RECEIVED && a.amountPaid)
@@ -729,41 +621,39 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
       });
     });
 
-    // ── Productivity Score ──
-    const caseTarget = activeCoordinators.reduce((sum, c) => sum + (c.dailyTarget || DAILY_CASE_TARGET), 0);
-    const collectionTarget = activeCoordinators.reduce((sum, c) => sum + ((c.target || 0) / 22 || DAILY_COLLECTION_TARGET_AED), 0);
+    // ── Day against targets ──
+    // Only targets that are set on the officer records count. No default target is assumed.
+    const caseTarget = activeCoordinators.reduce((sum, c) => sum + (c.dailyTarget || 0), 0);
+    const collectionTarget = activeCoordinators.reduce((sum, c) => sum + (c.target || 0) / WORKING_DAYS_PER_MONTH, 0);
+    const contactAttempts = contactCount + nonContactCount;
 
-    const productivityScore = computeProductivityScore(
-      casesWorkedCount,
-      contactCount,
-      nonContactCount,
-      dailyPaid,
-      dailyPTPsCreated,
-      ptpsConverted,
+    const dayTargets: DayTargets = {
+      casesWorked: casesWorkedCount,
       caseTarget,
+      contactCount,
+      contactAttempts,
+      collected: dailyPaid,
       collectionTarget,
-    );
+    };
 
-    // ── AI Analysis ──
-    const contactRateTotal = (contactCount + nonContactCount) > 0
-      ? (contactCount / (contactCount + nonContactCount)) * 100 : 0;
-
-    const aiAnalysis = generateAIAnalysis(
+    // ── Day summary ──
+    const daySummary = buildDaySummary(
       casesWorkedCount,
       dailyCalls,
       dailyPTPsCreated,
       ptpTotalAmount.value,
       dailyPaid,
-      contactRateTotal,
+      contactCount,
+      contactAttempts,
       ptpFollowUps,
       staleCases,
       withdrawalRiskCases,
       priorityCases,
-      dailyActions,
     );
 
-    // ── Recovery Strategy: Top 5 high-value cases by balance * recovery probability ──
-    const recoveryCases = relevantCases
+    // ── Cases to work next: top 5 open cases by balance weighted by status ──
+    // The weights only order the list. They are not recovery probabilities and are never shown.
+    const nextCases = relevantCases
       .filter(c =>
         c.crmStatus !== CRMStatus.CLOSED &&
         c.crmStatus !== CRMStatus.WITHDRAWN &&
@@ -772,23 +662,22 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
       )
       .map(c => {
         const balanceAED = convertToAED(c.loan.currentBalance, c.loan.currency);
-        // Estimate recovery probability based on status
-        let probability = 0.1;
-        if (c.crmStatus === CRMStatus.PTP) probability = 0.7;
-        else if (c.crmStatus === CRMStatus.UNDER_NEGO) probability = 0.5;
-        else if (c.crmStatus === CRMStatus.CB) probability = 0.4;
-        else if (c.crmStatus === CRMStatus.RTP) probability = 0.6;
-        else if (c.crmStatus === CRMStatus.WIP) probability = 0.35;
-        else if (c.crmStatus === CRMStatus.FIP) probability = 0.3;
-        else if (c.crmStatus === CRMStatus.NEW) probability = 0.2;
-        else if (c.crmStatus === CRMStatus.DISPUTE) probability = 0.15;
-        else if (c.crmStatus === CRMStatus.NCC) probability = 0.05;
+        let statusWeight = 0.1;
+        if (c.crmStatus === CRMStatus.PTP) statusWeight = 0.7;
+        else if (c.crmStatus === CRMStatus.UNDER_NEGO) statusWeight = 0.5;
+        else if (c.crmStatus === CRMStatus.CB) statusWeight = 0.4;
+        else if (c.crmStatus === CRMStatus.RTP) statusWeight = 0.6;
+        else if (c.crmStatus === CRMStatus.WIP) statusWeight = 0.35;
+        else if (c.crmStatus === CRMStatus.FIP) statusWeight = 0.3;
+        else if (c.crmStatus === CRMStatus.NEW) statusWeight = 0.2;
+        else if (c.crmStatus === CRMStatus.DISPUTE) statusWeight = 0.15;
+        else if (c.crmStatus === CRMStatus.NCC) statusWeight = 0.05;
 
         // Determine recommended action
         let action: 'call' | 'email' | 'legal' | 'settlement' = 'call';
         if (c.crmStatus === CRMStatus.PTP) action = 'call';
         else if (c.crmStatus === CRMStatus.UNDER_NEGO) action = 'settlement';
-        else if (balanceAED > 50000 && probability < 0.2) action = 'legal';
+        else if (balanceAED > 50000 && statusWeight < 0.2) action = 'legal';
         else if (c.contactStatus === 'Non Contact') action = 'email';
 
         return {
@@ -796,8 +685,7 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
           debtorName: c.debtor.name,
           account: c.loan.accountNumber,
           balanceAED,
-          probability,
-          score: balanceAED * probability,
+          score: balanceAED * statusWeight,
           action,
           crmStatus: c.crmStatus,
         };
@@ -805,10 +693,8 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
       .sort((a, b) => b.score - a.score)
       .slice(0, 5);
 
-    const recoveryPotential = recoveryCases.reduce((sum, c) => sum + c.balanceAED * c.probability, 0);
-
     // Weekly target gap calculation
-    const weeklyTarget = collectionTarget * 5; // 5 working days
+    const weeklyTarget = collectionTarget * WORKING_DAYS_PER_WEEK;
     const weeklyCollected = monthlyActions
       .filter(a => {
         const actionDate = new Date(a.attributionDate || a.timestamp);
@@ -821,11 +707,6 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
       .reduce((sum, a) => sum + convertToAED(a.amountPaid!, a.caseData.loan.currency), 0);
     const weeklyGap = Math.max(weeklyTarget - weeklyCollected, 0);
 
-    // ── Additional KPIs ──
-    const estimatedMonthlySalary = 8000; // AED estimated per officer
-    const totalEstimatedSalary = activeCoordinators.length * estimatedMonthlySalary / 22; // daily
-    const costPerCollection = dailyPaid > 0 ? totalEstimatedSalary / dailyPaid : 0;
-
     const teamContactRate = (contactCount + nonContactCount) > 0
       ? (contactCount / (contactCount + nonContactCount)) * 100 : 0;
 
@@ -834,7 +715,7 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
     const bestOfficer = sortedByCollection.length > 0 ? sortedByCollection[0] : null;
     const worstOfficer = sortedByCollection.length > 1 ? sortedByCollection[sortedByCollection.length - 1] : null;
 
-    // ── AI Strategy Recommendations ──
+    // ── Rule-based notes ──
     // 1. Focus Area: status with most stale cases
     const statusStaleCounts: Record<string, number> = {};
     staleCases.forEach(c => {
@@ -842,17 +723,18 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
     });
     const focusAreaEntries = Object.entries(statusStaleCounts).sort((a, b) => b[1] - a[1]);
     const focusArea = focusAreaEntries.length > 0
-      ? `${focusAreaEntries[0][0]} has ${focusAreaEntries[0][1]} stale case${focusAreaEntries[0][1] !== 1 ? 's' : ''} with no contact in 3+ days. Prioritize outreach to prevent withdrawal.`
-      : 'No stale cases detected -- great job maintaining contact across all statuses.';
+      ? `${focusAreaEntries[0][0]} has ${focusAreaEntries[0][1]} open case${focusAreaEntries[0][1] !== 1 ? 's' : ''} with no contact for 3 days or more, the most of any status.`
+      : 'Every open case has a contact logged in the last 3 days.';
 
     // 2. Quick Wins: cases close to settlement (UNDER_NEGO with moderate balance)
     const quickWinCases = relevantCases
       .filter(c => c.crmStatus === CRMStatus.UNDER_NEGO || c.crmStatus === CRMStatus.PTP)
       .sort((a, b) => convertToAED(a.loan.currentBalance, a.loan.currency) - convertToAED(b.loan.currentBalance, b.loan.currency))
       .slice(0, 3);
-    const quickWins = quickWinCases.length > 0
-      ? `${quickWinCases.length} case${quickWinCases.length !== 1 ? 's' : ''} in negotiation/PTP with balances under ${formatCurrency(quickWinCases[quickWinCases.length - 1] ? convertToAED(quickWinCases[quickWinCases.length - 1].loan.currentBalance, quickWinCases[quickWinCases.length - 1].loan.currency) : 0, 'AED')} -- these are close to resolution. Push for settlement.`
-      : 'No cases currently in active negotiation or PTP status.';
+    const largestQuickWin = quickWinCases[quickWinCases.length - 1];
+    const quickWins = largestQuickWin
+      ? `${plural(quickWinCases.length, 'case')} in negotiation or PTP with the smallest balances, up to ${formatCurrency(convertToAED(largestQuickWin.loan.currentBalance, largestQuickWin.loan.currency), 'AED')}.`
+      : 'No cases are in negotiation or PTP status.';
 
     // 3. Risk Alert: high-value cases with no contact in 5+ days
     const fiveDaysAgo = new Date(date);
@@ -865,39 +747,34 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
       return !lastContact || lastContact < fiveDaysAgo;
     });
     const riskAlert = riskAlertCases.length > 0
-      ? `${riskAlertCases.length} high-value case${riskAlertCases.length !== 1 ? 's' : ''} (balance > AED 10,000) with no contact in 5+ days. Total at-risk balance: ${formatCurrency(riskAlertCases.reduce((s, c) => s + convertToAED(c.loan.currentBalance, c.loan.currency), 0), 'AED')}.`
-      : 'All high-value cases have been contacted within the last 5 days.';
+      ? `${riskAlertCases.length} open case${riskAlertCases.length !== 1 ? 's' : ''} with a balance of AED 10,000 or more and no contact for 5 days or more. Combined balance: ${formatCurrency(riskAlertCases.reduce((s, c) => s + convertToAED(c.loan.currentBalance, c.loan.currency), 0), 'AED')}.`
+      : 'Every open case with a balance of AED 10,000 or more has a contact logged in the last 5 days.';
 
     // 4. Resource Suggestion
     const officerCaseCounts = snapshots.map(s => ({ name: s.name, cases: s.dailyDOE, id: s.id })).sort((a, b) => a.cases - b.cases);
     const resourceSuggestion = officerCaseCounts.length >= 2 && officerCaseCounts[0].cases < officerCaseCounts[officerCaseCounts.length - 1].cases * 0.5
-      ? `${officerCaseCounts[officerCaseCounts.length - 1].name} handled ${officerCaseCounts[officerCaseCounts.length - 1].cases} cases while ${officerCaseCounts[0].name} handled only ${officerCaseCounts[0].cases}. Consider reallocating cases for balanced workload.`
+      ? `${officerCaseCounts[officerCaseCounts.length - 1].name} worked ${officerCaseCounts[officerCaseCounts.length - 1].cases} cases and ${officerCaseCounts[0].name} worked ${officerCaseCounts[0].cases}, less than half as many.`
       : officerCaseCounts.length >= 2
-        ? 'Workload is relatively balanced across officers. No reallocation needed.'
-        : 'Single officer view -- workload balancing not applicable.';
+        ? 'No officer worked fewer than half the cases of the busiest officer.'
+        : 'One officer selected, so there is no workload comparison.';
 
     return {
       teamTotal: { dailyPaid, dailyDOE: casesWorkedCount, dailyCalls, dailyEmails },
       snapshots,
       activityBreakdown: { crm: crmStatusBreakdown, sub: subStatusBreakdown },
       activityTimeline,
-      contactPieData,
       payments,
       casesWorkedDetail,
-      productivityScore,
-      aiAnalysis,
-      dailyNotes: allDailyNotes,
-      // New professional features
-      recoveryCases,
-      recoveryPotential,
+      dayTargets,
+      daySummary,
+      nextCases,
       weeklyGap,
       weeklyCollected,
       weeklyTarget,
-      costPerCollection,
       teamContactRate,
       bestOfficer,
       worstOfficer,
-      aiStrategy: { focusArea, quickWins, riskAlert, resourceSuggestion },
+      notes: { focusArea, quickWins, riskAlert, resourceSuggestion },
     };
   }, [cases, coordinators, activeCoordinators, date]);
 
@@ -921,548 +798,382 @@ const TeamPerformanceReport: React.FC<TeamPerformanceReportProps> = ({
   // ─── Render: Filtered View ────────────────────────────────────────────────────
   if (selectedCrmStatus) {
     return (
-      <div className="p-4 sm:p-6 min-h-full bg-background text-text-primary">
-        <FilteredCasesView
-          status={selectedCrmStatus}
-          cases={casesForSelectedStatus}
-          onBack={() => setSelectedCrmStatus(null)}
-          onSelectCase={onSelectCase}
-        />
-      </div>
+      <FilteredCasesView
+        status={selectedCrmStatus}
+        cases={casesForSelectedStatus}
+        onBack={() => setSelectedCrmStatus(null)}
+        onSelectCase={onSelectCase}
+      />
     );
   }
 
+  const { teamTotal, dayTargets, nextCases, payments, casesWorkedDetail, notes } = computedData;
+  const isWholeTeam = isTeamView && selectedOfficerFilter === 'all';
+  const hasCollections = teamTotal.dailyPaid > 0;
+  const hasWeeklyTarget = computedData.weeklyTarget > 0;
+  const visibleCaseRows = casesTableExpanded ? casesWorkedDetail : casesWorkedDetail.slice(0, CASES_TABLE_PREVIEW_ROWS);
+  const paymentsTotalAED = payments.reduce((s, p) => s + p.amountAED, 0);
+  const metaLine = isTeamView
+    ? 'Team activity for the selected date'
+    : `${coordinators[0]?.name || 'Officer'}: activity for the selected date`;
+
   // ─── Render: Main Report ──────────────────────────────────────────────────────
   return (
-    <div className="p-4 sm:p-6 min-h-full bg-background text-text-primary">
-      {/* ── Header ── */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6">
-        <div className="flex items-center gap-4">
-          {onBack && coordinators.length === 1 && (
-            <button onClick={onBack} className="flex-shrink-0 w-10 h-10 rounded-lg border border-border flex items-center justify-center hover:bg-surface-muted transition-colors">
-              {ICONS.arrow('w-5 h-5 text-text-secondary')}
-            </button>
-          )}
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-black text-text-primary tracking-tight">
-              {isTeamView ? 'Day-End Report' : `Day-End Report`}
-            </h1>
-            <p className="text-sm text-text-secondary mt-0.5">
-              {isTeamView
-                ? 'Team performance summary for the selected date'
-                : `${coordinators[0]?.name || 'Officer'} -- Daily activity and performance review`
-              }
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Officer selector for managers */}
-          {isTeamView && (
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-medium text-text-secondary">Officer:</label>
-              <select
-                value={selectedOfficerFilter}
-                onChange={e => setSelectedOfficerFilter(e.target.value)}
-                className="bg-surface border border-border rounded-lg px-3 py-1.5 text-sm text-text-primary shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-              >
-                <option value="all">All Officers</option>
-                {coordinators.map(c => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Date picker */}
-          <div className="flex items-center gap-2">
-            <label htmlFor="report-date" className="text-xs font-medium text-text-secondary">Date:</label>
-            <div className="relative">
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        title="Day-end report"
+        meta={metaLine}
+        actions={
+          <>
+            {onBack && coordinators.length === 1 && (
+              <HeaderButton onClick={onBack} aria-label="Back">
+                {ICONS.arrow('h-4 w-4')} Back
+              </HeaderButton>
+            )}
+            {isTeamView && (
+              <label className="flex items-center gap-2 text-[12px] text-text-secondary">
+                Officer
+                <select
+                  value={selectedOfficerFilter}
+                  onChange={e => setSelectedOfficerFilter(e.target.value)}
+                  className={FIELD_CLASS}
+                >
+                  <option value="all">All officers</option>
+                  {coordinators.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label htmlFor="report-date" className="flex items-center gap-2 text-[12px] text-text-secondary">
+              Date
               <input
                 type="date"
                 id="report-date"
                 value={date}
                 onChange={e => setDate(e.target.value)}
-                className="bg-surface border border-border rounded-lg shadow-sm pl-3 pr-10 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className={FIELD_CLASS}
               />
-              <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
-                {ICONS.calendar('h-4 w-4 text-text-secondary')}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+            </label>
+          </>
+        }
+      />
 
-      {/* ── Team KPI Bar (team view) ── */}
-      {isTeamView && selectedOfficerFilter === 'all' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <KpiCard title="Total Collected" value={formatCurrency(computedData.teamTotal.dailyPaid, 'AED')} icon={ICONS.recovered('w-7 h-7 text-accent')} valueColor="text-accent" iconBg="bg-accent/10" />
-          <KpiCard title="Total Calls" value={computedData.teamTotal.dailyCalls.toLocaleString()} icon={ICONS.phone('w-7 h-7 text-sky-500')} valueColor="text-sky-500" iconBg="bg-sky-500/10" />
-          <KpiCard title="Cases Worked" value={computedData.teamTotal.dailyDOE.toLocaleString()} icon={ICONS.clients('w-7 h-7 text-primary')} valueColor="text-primary" iconBg="bg-primary/10" />
-          <KpiCard title="Emails Sent" value={computedData.teamTotal.dailyEmails.toLocaleString()} icon={ICONS.email('w-7 h-7 text-violet-500')} valueColor="text-violet-500" iconBg="bg-violet-500/10" />
+      <div className="flex-1 space-y-5 py-5">
+        {/* ── Day figures ── */}
+        <div className={`${KPI_GRID_CLASS} grid-cols-2 lg:grid-cols-5`}>
+          <KpiCell label="Collected" value={formatCurrency(teamTotal.dailyPaid, 'AED')} />
+          <KpiCell label="Cases worked" value={teamTotal.dailyDOE.toLocaleString()} />
+          <KpiCell label="Calls made" value={teamTotal.dailyCalls.toLocaleString()} />
+          <KpiCell label="Emails sent" value={teamTotal.dailyEmails.toLocaleString()} />
+          <KpiCell
+            label="Worked cases marked as contact"
+            value={dayTargets.contactAttempts > 0 ? `${computedData.teamContactRate.toFixed(1)}%` : '—'}
+            sub={dayTargets.contactAttempts > 0 ? `${dayTargets.contactCount} of ${dayTargets.contactAttempts}` : 'No cases worked'}
+          />
         </div>
-      )}
 
-      {/* ── Additional Performance KPIs ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <Card className="!p-4">
-          <p className="text-xs font-medium text-text-secondary mb-1">Cost per Collection</p>
-          <p className="text-2xl font-black text-text-primary">
-            {computedData.costPerCollection > 0 ? `${(computedData.costPerCollection * 100).toFixed(1)}%` : '--'}
+        {isWholeTeam && hasCollections && computedData.bestOfficer && (
+          <p className="text-[13px] text-text-secondary">
+            Highest collection on this date: <span className="text-text-primary">{computedData.bestOfficer.name}</span>{' '}
+            (<span className="font-mono text-text-primary">{formatCurrency(computedData.bestOfficer.dailyPaid, 'AED')}</span>).
+            {computedData.worstOfficer && (
+              <>
+                {' '}Lowest: <span className="text-text-primary">{computedData.worstOfficer.name}</span>{' '}
+                (<span className="font-mono text-text-primary">{formatCurrency(computedData.worstOfficer.dailyPaid, 'AED')}</span>).
+              </>
+            )}
           </p>
-          <p className="text-[10px] text-text-secondary mt-1">Est. daily salary cost / collections</p>
-        </Card>
-        {isTeamView && computedData.bestOfficer && (
-          <Card className="!p-4 border-l-4 border-l-emerald-500">
-            <p className="text-xs font-medium text-text-secondary mb-1">Best Performing Officer</p>
-            <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400 truncate">{computedData.bestOfficer.name}</p>
-            <p className="text-sm font-semibold text-text-primary">{formatCurrency(computedData.bestOfficer.dailyPaid, 'AED')}</p>
-          </Card>
         )}
-        {isTeamView && computedData.worstOfficer && (
-          <Card className="!p-4 border-l-4 border-l-red-500">
-            <p className="text-xs font-medium text-text-secondary mb-1">Needs Attention</p>
-            <p className="text-lg font-bold text-red-600 dark:text-red-400 truncate">{computedData.worstOfficer.name}</p>
-            <p className="text-sm font-semibold text-text-primary">{formatCurrency(computedData.worstOfficer.dailyPaid, 'AED')}</p>
-          </Card>
-        )}
-        <Card className="!p-4">
-          <p className="text-xs font-medium text-text-secondary mb-1">Team Contact Rate</p>
-          <p className={`text-2xl font-black ${computedData.teamContactRate >= 40 ? 'text-emerald-500' : computedData.teamContactRate >= 25 ? 'text-amber-500' : 'text-red-500'}`}>
-            {computedData.teamContactRate.toFixed(1)}%
-          </p>
-          <p className="text-[10px] text-text-secondary mt-1">Contacts / total attempts</p>
-        </Card>
-      </div>
 
-      {/* ── AI Analysis Panel (prominent, at top) ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-        <div className="lg:col-span-2">
-          <AIAnalysisPanel analysis={computedData.aiAnalysis} onSelectCase={onSelectCase} />
-        </div>
-        <div className="lg:col-span-1">
-          <ProductivityScoreCard breakdown={computedData.productivityScore} />
-        </div>
-      </div>
-
-      {/* ── Recovery Strategy Panel ── */}
-      <div className="mb-6">
-        <div className="panel !p-0 overflow-hidden border-l-4" style={{ borderLeftColor: 'var(--color-accent)' }}>
-          <div className="px-5 py-4 border-b border-border" style={{ background: 'linear-gradient(135deg, var(--color-accent-glow), var(--color-primary-glow))' }}>
-            <div className="flex items-center gap-3">
-              {ICONS.bolt('w-6 h-6 text-amber-500')}
-              <div>
-                <h3 className="text-lg font-bold text-text-primary">Recovery Strategy</h3>
-                <p className="text-xs text-text-secondary">Top 5 high-value cases to focus on tomorrow (ranked by balance x recovery probability)</p>
-              </div>
-            </div>
+        {/* ── Day summary and targets ── */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="lg:col-span-2">
+            <DaySummaryPanel analysis={computedData.daySummary} onSelectCase={onSelectCase} />
           </div>
-          <div className="p-5 space-y-4">
-            {/* Target Gap Banner */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="bg-primary/5 border border-primary/15 p-3 rounded-lg">
-                <p className="text-xs font-medium text-text-secondary">If we recover these 5 cases</p>
-                <p className="text-xl font-black text-primary mt-1">
-                  {formatCurrency(computedData.recoveryPotential, 'AED')}
-                </p>
-                <p className="text-[10px] text-text-secondary mt-0.5">Potential weighted collection</p>
-              </div>
-              <div className={`p-3 rounded-lg ${computedData.weeklyGap > 0 ? 'bg-red-500/5 border border-red-500/15' : 'bg-emerald-500/5 border border-emerald-500/15'}`}>
-                <p className="text-xs font-medium text-text-secondary">Weekly Target Gap</p>
-                <p className={`text-xl font-black mt-1 ${computedData.weeklyGap > 0 ? 'text-red-500' : 'text-emerald-500'}`}>
-                  {computedData.weeklyGap > 0 ? formatCurrency(computedData.weeklyGap, 'AED') : 'On Track!'}
-                </p>
-                <p className="text-[10px] text-text-secondary mt-0.5">
-                  {computedData.weeklyGap > 0
-                    ? `Need ${formatCurrency(computedData.weeklyGap, 'AED')} more this week to hit target`
-                    : `Collected ${formatCurrency(computedData.weeklyCollected, 'AED')} of ${formatCurrency(computedData.weeklyTarget, 'AED')} weekly target`
-                  }
-                </p>
-              </div>
-            </div>
+          <DayTargetsPanel targets={dayTargets} />
+        </div>
 
-            {/* Recovery Cases Table */}
-            {computedData.recoveryCases.length > 0 ? (
-              <div className="overflow-auto">
-                <table className="min-w-full divide-y divide-border">
-                  <thead>
-                    <tr>
-                      <th className={TH_CLASS}>#</th>
-                      <th className={TH_CLASS}>Debtor</th>
-                      <th className={TH_CLASS}>Account</th>
-                      <th className={TH_CLASS}>Balance (AED)</th>
-                      <th className={TH_CLASS}>Recovery Prob.</th>
-                      <th className={TH_CLASS}>Score</th>
-                      <th className={TH_CLASS}>Recommended Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-surface divide-y divide-border">
-                    {computedData.recoveryCases.map((rc, i) => {
-                      const actionColors: Record<string, string> = {
-                        call: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-                        email: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
-                        legal: 'bg-red-500/10 text-red-600 dark:text-red-400',
-                        settlement: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-                      };
-                      const actionLabels: Record<string, string> = {
-                        call: 'Call',
-                        email: 'Email',
-                        legal: 'Legal Action',
-                        settlement: 'Settlement',
-                      };
-                      return (
-                        <tr key={rc.id} onClick={() => onSelectCase(rc.id)} className="hover:bg-surface-muted cursor-pointer transition-colors">
-                          <td className={`${TD_CLASS} font-bold text-primary`}>{i + 1}</td>
-                          <td className={`${TD_CLASS} font-medium`}>{rc.debtorName}</td>
-                          <td className={`${TD_CLASS} font-mono text-xs`}>{rc.account}</td>
-                          <td className={`${TD_CLASS} font-bold text-red-500`}>{formatCurrency(rc.balanceAED, 'AED')}</td>
-                          <td className={TD_CLASS}>
-                            <div className="flex items-center gap-2">
-                              <div className="w-16 bg-surface-muted rounded-full h-1.5 overflow-hidden">
-                                <div className={`h-1.5 rounded-full ${rc.probability >= 0.5 ? 'bg-emerald-500' : rc.probability >= 0.3 ? 'bg-amber-500' : 'bg-red-500'}`} style={{ width: `${rc.probability * 100}%` }} />
-                              </div>
-                              <span className="text-xs font-medium">{(rc.probability * 100).toFixed(0)}%</span>
-                            </div>
-                          </td>
-                          <td className={`${TD_CLASS} font-semibold text-primary`}>{formatCurrency(rc.score, 'AED')}</td>
-                          <td className={TD_CLASS}>
-                            <span className={`px-2 py-1 rounded-full text-xs font-bold ${actionColors[rc.action] || ''}`}>
-                              {actionLabels[rc.action] || rc.action}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+        {/* ── Cases to work next ── */}
+        <section className={PANEL_CLASS} aria-labelledby="next-cases-title">
+          <div className={PANEL_HEAD_CLASS}>
+            <h2 id="next-cases-title" className={PANEL_TITLE_CLASS}>Open cases to work next</h2>
+            <span className={PANEL_NOTE_CLASS}>
+              Top 5 open cases, ranked by balance weighted by case status (fixed weights, not a prediction).
+            </span>
+          </div>
+          <div className="border-b border-[var(--color-border)] px-4 py-3 text-[13px] text-text-secondary">
+            {!hasWeeklyTarget ? (
+              <p>Weekly target gap is not shown because no monthly collection target is set.</p>
+            ) : computedData.weeklyGap > 0 ? (
+              <p>
+                Collected this week: <span className="font-mono text-text-primary">{formatCurrency(computedData.weeklyCollected, 'AED')}</span> of{' '}
+                <span className="font-mono text-text-primary">{formatCurrency(computedData.weeklyTarget, 'AED')}</span>.{' '}
+                <span className="text-[var(--color-warning)]">
+                  <span className="font-mono">{formatCurrency(computedData.weeklyGap, 'AED')}</span> short of the weekly target.
+                </span>
+              </p>
             ) : (
-              <div className="p-6 text-center text-text-secondary text-sm">No open cases available for recovery strategy.</div>
+              <p>
+                Collected this week: <span className="font-mono text-text-primary">{formatCurrency(computedData.weeklyCollected, 'AED')}</span> of{' '}
+                <span className="font-mono text-text-primary">{formatCurrency(computedData.weeklyTarget, 'AED')}</span>.{' '}
+                <span className="text-[var(--color-success)]">Weekly target met.</span>
+              </p>
+            )}
+            {hasWeeklyTarget && (
+              <p className={`mt-1 ${PANEL_NOTE_CLASS}`}>
+                Weekly target is {WORKING_DAYS_PER_WEEK} daily targets. The week runs from Monday to the selected date, within the current month.
+              </p>
             )}
           </div>
-        </div>
-      </div>
-
-      {/* ── Payment Summary ── */}
-      <div className="mb-6">
-        <Card className="!p-0 overflow-hidden">
-          <div className="px-5 py-4 border-b border-border flex items-center gap-3">
-            {ICONS.money('w-5 h-5 text-text-secondary')}
-            <h3 className="text-lg font-bold text-text-primary">Payment Summary</h3>
-            {computedData.payments.length > 0 && (
-              <span className="ml-auto text-sm font-bold text-emerald-500">
-                Total: {formatCurrency(computedData.payments.reduce((s, p) => s + p.amountAED, 0), 'AED')}
-              </span>
-            )}
-          </div>
-          {computedData.payments.length > 0 ? (
+          {nextCases.length > 0 ? (
             <div className="overflow-auto">
-              <table className="min-w-full divide-y divide-border">
+              <table className="min-w-full">
                 <thead>
                   <tr>
-                    <th className={TH_CLASS}>Debtor</th>
-                    <th className={TH_CLASS}>Account</th>
-                    <th className={TH_CLASS}>Bank</th>
-                    <th className={TH_CLASS}>Amount</th>
-                    <th className={TH_CLASS}>Type</th>
-                    <th className={TH_CLASS}>Method</th>
-                    <th className={TH_CLASS}>Time</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>No.</th>
+                    <th scope="col" className={TH_CLASS}>Debtor</th>
+                    <th scope="col" className={TH_CLASS}>Account</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Balance (AED)</th>
+                    <th scope="col" className={TH_CLASS}>Status</th>
+                    <th scope="col" className={TH_CLASS}>Suggested action</th>
                   </tr>
                 </thead>
-                <tbody className="bg-surface divide-y divide-border">
-                  {computedData.payments.map((p, i) => (
-                    <tr key={i} onClick={() => onSelectCase(p.caseId)} className="hover:bg-surface-muted cursor-pointer transition-colors">
-                      <td className={TD_CLASS}>{p.debtor}</td>
-                      <td className={`${TD_CLASS} font-mono text-xs`}>{p.account}</td>
-                      <td className={TD_CLASS}>{p.bank}</td>
-                      <td className={`${TD_CLASS} font-bold text-emerald-600 dark:text-emerald-400`}>{formatCurrency(p.amount, p.currency)}</td>
-                      <td className={TD_CLASS}><span className="px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary">{p.type}</span></td>
-                      <td className={TD_CLASS}>{p.method}</td>
-                      <td className={`${TD_CLASS} text-text-secondary`}>{p.time}</td>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {nextCases.map((rc, i) => (
+                    <tr key={rc.id} onClick={() => onSelectCase(rc.id)} className={ROW_CLASS}>
+                      <td className={`${TD_CLASS} text-right font-mono text-text-tertiary`}>{i + 1}</td>
+                      <td className={TD_CLASS}>{rc.debtorName}</td>
+                      <td className={`${TD_CLASS} font-mono text-[12px]`}>{rc.account}</td>
+                      <td className={`${TD_CLASS} text-right font-mono`}>{formatCurrency(rc.balanceAED, 'AED')}</td>
+                      <td className={`${TD_CLASS} text-text-secondary`}>{rc.crmStatus}</td>
+                      <td className={`${TD_CLASS} text-text-secondary`}>{NEXT_ACTION_LABELS[rc.action]}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <div className="p-8 text-center">
-              <div className="inline-flex items-center gap-2 px-4 py-2 bg-red-500/10 border border-red-500/20 rounded-lg">
-                {ICONS.danger('w-5 h-5 text-red-500')}
-                <span className="text-sm font-bold text-red-600 dark:text-red-400">No payments recorded today</span>
-              </div>
-            </div>
+            <p className={EMPTY_CLASS}>No open cases with a balance.</p>
           )}
-        </Card>
-      </div>
+        </section>
 
-      {/* ── Charts Grid ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        {/* CRM Status Breakdown */}
-        <Card className="!p-0 flex flex-col">
-          <div className="p-4 border-b border-border">
-            <h3 className="text-base font-bold text-text-primary">Activity by CRM Status</h3>
-            <p className="text-xs text-text-secondary mt-0.5">Click a bar to view filtered cases</p>
-          </div>
-          <div className="p-4 flex-grow" style={{ minHeight: '280px' }}>
-            {computedData.activityBreakdown.crm.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={computedData.activityBreakdown.crm} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} className="stroke-border/50" />
-                  <XAxis type="number" stroke="currentColor" className="text-xs" hide />
-                  <YAxis type="category" dataKey="status" stroke="currentColor" className="text-xs" width={100} interval={0} />
-                  <Tooltip content={<CustomActivityTooltip />} cursor={{ fill: 'rgba(0,0,0,0.05)' }} />
-                  <Bar dataKey="count" name="Cases" barSize={16} className="cursor-pointer" onClick={(data: any) => setSelectedCrmStatus(data.payload.status)}>
-                    {computedData.activityBreakdown.crm.map((_entry, index) => <Cell key={`crm-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />)}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            ) : <div className="flex items-center justify-center h-full text-text-secondary text-sm">No activities recorded.</div>}
-          </div>
-        </Card>
-
-        {/* Sub-Status Breakdown */}
-        <Card className="!p-0 flex flex-col">
-          <div className="p-4 border-b border-border">
-            <h3 className="text-base font-bold text-text-primary">Activity by Sub-Status</h3>
-          </div>
-          <div className="p-4 flex-grow" style={{ minHeight: '280px' }}>
-            {computedData.activityBreakdown.sub.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={computedData.activityBreakdown.sub} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} className="stroke-border/50" />
-                  <XAxis type="number" stroke="currentColor" className="text-xs" hide />
-                  <YAxis type="category" dataKey="status" stroke="currentColor" className="text-xs" width={130} interval={0} />
-                  <Tooltip content={<CustomActivityTooltip />} cursor={{ fill: 'rgba(0,0,0,0.05)' }} />
-                  <Bar dataKey="count" name="Cases" barSize={16}>
-                    {computedData.activityBreakdown.sub.map((_entry, index) => <Cell key={`sub-${index}`} fill={CHART_COLORS[(index + 4) % CHART_COLORS.length]} />)}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            ) : <div className="flex items-center justify-center h-full text-text-secondary text-sm">No activities recorded.</div>}
-          </div>
-        </Card>
-
-        {/* Activity Timeline */}
-        <Card className="!p-0 flex flex-col">
-          <div className="p-4 border-b border-border">
-            <h3 className="text-base font-bold text-text-primary">Activity Timeline</h3>
-            <p className="text-xs text-text-secondary mt-0.5">Hour-by-hour distribution of work</p>
-          </div>
-          <div className="p-4 flex-grow" style={{ minHeight: '250px' }}>
-            {computedData.activityTimeline.some(t => t.count > 0) ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={computedData.activityTimeline} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
-                  <XAxis dataKey="name" className="text-xs" stroke="currentColor" tick={{ fontSize: 10 }} />
-                  <YAxis className="text-xs" stroke="currentColor" allowDecimals={false} />
-                  <Tooltip content={<CustomActivityTooltip />} cursor={{ fill: 'rgba(0,0,0,0.05)' }} />
-                  <Bar dataKey="count" name="Actions" barSize={32} radius={[4, 4, 0, 0]}>
-                    {computedData.activityTimeline.map((_entry, index) => {
-                      // Gradient: morning=navy, afternoon=orange
-                      const c = index < 2 ? NAVY : index < 4 ? ORANGE : '#8b5cf6';
-                      return <Cell key={`time-${index}`} fill={c} />;
-                    })}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            ) : <div className="flex items-center justify-center h-full text-text-secondary text-sm">No timeline data available.</div>}
-          </div>
-        </Card>
-
-        {/* Contact vs Non-Contact Pie */}
-        <Card className="!p-0 flex flex-col">
-          <div className="p-4 border-b border-border">
-            <h3 className="text-base font-bold text-text-primary">Contact vs Non-Contact</h3>
-          </div>
-          <div className="p-4 flex-grow flex items-center justify-center" style={{ minHeight: '250px' }}>
-            {computedData.contactPieData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={computedData.contactPieData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={55}
-                    outerRadius={85}
-                    paddingAngle={3}
-                    dataKey="value"
-                    nameKey="name"
-                    stroke="none"
-                  >
-                    {computedData.contactPieData.map((entry, index) => (
-                      <Cell key={`pie-${index}`} fill={entry.name === 'Contact' ? CONTACT_COLORS.contact : CONTACT_COLORS.nonContact} />
-                    ))}
-                  </Pie>
-                  <Tooltip content={<CustomPieTooltip />} />
-                </PieChart>
-              </ResponsiveContainer>
-            ) : <div className="text-text-secondary text-sm">No contact data available.</div>}
-            {/* Legend overlay */}
-            {computedData.contactPieData.length > 0 && (
-              <div className="absolute flex flex-col gap-2">
-                {computedData.contactPieData.map((d, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: d.name === 'Contact' ? CONTACT_COLORS.contact : CONTACT_COLORS.nonContact }} />
-                    <span className="text-xs font-medium text-text-secondary">{d.name}: <span className="font-bold text-text-primary">{d.value}</span></span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </Card>
-      </div>
-
-      {/* ── Cases Worked Table ── */}
-      <div className="mb-6">
-        <Card className="!p-0 overflow-hidden">
-          <div className="px-5 py-4 border-b border-border flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              {ICONS.activities('w-5 h-5 text-text-secondary')}
-              <h3 className="text-lg font-bold text-text-primary">Cases Worked Today</h3>
-              <span className="text-xs font-medium text-text-secondary bg-surface-muted px-2 py-0.5 rounded-full">
-                {computedData.casesWorkedDetail.length} case{computedData.casesWorkedDetail.length !== 1 ? 's' : ''}
+        {/* ── Payments ── */}
+        <section className={PANEL_CLASS} aria-labelledby="payments-title">
+          <div className={PANEL_HEAD_CLASS}>
+            <h2 id="payments-title" className={PANEL_TITLE_CLASS}>Payments</h2>
+            {payments.length > 0 && (
+              <span className="text-[12px] text-text-secondary">
+                Total in AED: <span className="font-mono text-text-primary">{formatCurrency(paymentsTotalAED, 'AED')}</span>
               </span>
-            </div>
-            {computedData.casesWorkedDetail.length > 10 && (
-              <button
-                onClick={() => setCasesTableExpanded(!casesTableExpanded)}
-                className="text-xs font-medium text-primary hover:underline"
-              >
-                {casesTableExpanded ? 'Show Less' : `Show All (${computedData.casesWorkedDetail.length})`}
-              </button>
             )}
           </div>
-          {computedData.casesWorkedDetail.length > 0 ? (
+          {payments.length > 0 ? (
             <div className="overflow-auto">
-              <table className="min-w-full divide-y divide-border">
+              <table className="min-w-full">
                 <thead>
                   <tr>
-                    <th className={TH_CLASS}>Debtor</th>
-                    <th className={TH_CLASS}>Account</th>
-                    <th className={TH_CLASS}>Bank</th>
-                    <th className={TH_CLASS}>Status Change</th>
-                    <th className={TH_CLASS}>Action Type</th>
-                    <th className={TH_CLASS}>Notes</th>
-                    <th className={TH_CLASS}>Time</th>
+                    <th scope="col" className={TH_CLASS}>Debtor</th>
+                    <th scope="col" className={TH_CLASS}>Account</th>
+                    <th scope="col" className={TH_CLASS}>Bank</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Amount</th>
+                    <th scope="col" className={TH_CLASS}>Type</th>
+                    <th scope="col" className={TH_CLASS}>Method</th>
+                    <th scope="col" className={TH_CLASS}>Time</th>
                   </tr>
                 </thead>
-                <tbody className="bg-surface divide-y divide-border">
-                  {(casesTableExpanded ? computedData.casesWorkedDetail : computedData.casesWorkedDetail.slice(0, 10)).map((row, i) => (
-                    <tr key={i} onClick={() => onSelectCase(row.caseId)} className="hover:bg-surface-muted cursor-pointer transition-colors">
-                      <td className={`${TD_CLASS} font-medium`}>{row.debtor}</td>
-                      <td className={`${TD_CLASS} font-mono text-xs`}>{row.account}</td>
-                      <td className={TD_CLASS}>{row.bank}</td>
-                      <td className={TD_CLASS}>
-                        {row.fromStatus === row.toStatus ? (
-                          <span className="text-xs text-text-secondary">{row.toStatus}</span>
-                        ) : (
-                          <span className="text-xs">
-                            <span className="text-text-secondary">{row.fromStatus}</span>
-                            <span className="mx-1 text-text-secondary/50">→</span>
-                            <span className="font-semibold text-primary">{row.toStatus}</span>
-                          </span>
-                        )}
-                      </td>
-                      <td className={TD_CLASS}>
-                        <span className="inline-flex flex-wrap gap-1">
-                          {row.actionType.split(', ').map((t, j) => (
-                            <span key={j} className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-muted text-text-secondary">{t}</span>
-                          ))}
-                        </span>
-                      </td>
-                      <td className={`${TD_CLASS} max-w-[200px] truncate text-text-secondary text-xs`} title={row.notes}>{row.notes}</td>
-                      <td className={`${TD_CLASS} text-text-secondary text-xs`}>{row.time}</td>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {payments.map((p, i) => (
+                    <tr key={i} onClick={() => onSelectCase(p.caseId)} className={ROW_CLASS}>
+                      <td className={TD_CLASS}>{p.debtor}</td>
+                      <td className={`${TD_CLASS} font-mono text-[12px]`}>{p.account}</td>
+                      <td className={TD_CLASS}>{p.bank}</td>
+                      <td className={`${TD_CLASS} text-right font-mono`}>{formatCurrency(p.amount, p.currency)}</td>
+                      <td className={`${TD_CLASS} text-text-secondary`}>{p.type}</td>
+                      <td className={`${TD_CLASS} text-text-secondary`}>{p.method}</td>
+                      <td className={`${TD_CLASS} font-mono text-[12px] text-text-secondary`}>{p.time}</td>
                     </tr>
                   ))}
                 </tbody>
-                {/* Summary Row */}
+              </table>
+            </div>
+          ) : (
+            <p className={EMPTY_CLASS}>No payments recorded on this date.</p>
+          )}
+        </section>
+
+        {/* ── Charts ── */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <section className={PANEL_CLASS} aria-labelledby="crm-status-title">
+            <div className={PANEL_HEAD_CLASS}>
+              <h2 id="crm-status-title" className={PANEL_TITLE_CLASS}>Worked cases by CRM status</h2>
+              <span className={PANEL_NOTE_CLASS}>Select a bar to list the cases</span>
+            </div>
+            {computedData.activityBreakdown.crm.length > 0 ? (
+              <div className="p-4" style={{ height: `${Math.max(computedData.activityBreakdown.crm.length * 28 + 30, 120)}px` }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={computedData.activityBreakdown.crm} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--color-border)" />
+                    <XAxis type="number" hide />
+                    <YAxis type="category" dataKey="status" stroke="var(--color-text-secondary)" className="text-xs" width={100} interval={0} />
+                    <Tooltip content={<CustomActivityTooltip />} cursor={{ fill: 'var(--color-bg-tertiary)' }} />
+                    <Bar dataKey="count" name="Cases" barSize={14} fill="var(--color-primary)" className="cursor-pointer" onClick={(data: any) => setSelectedCrmStatus(data.payload.status)} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : <p className={EMPTY_CLASS}>No activity recorded on this date.</p>}
+          </section>
+
+          <section className={PANEL_CLASS} aria-labelledby="sub-status-title">
+            <div className={PANEL_HEAD_CLASS}>
+              <h2 id="sub-status-title" className={PANEL_TITLE_CLASS}>Worked cases by sub-status</h2>
+            </div>
+            {computedData.activityBreakdown.sub.length > 0 ? (
+              <div className="p-4" style={{ height: `${Math.max(computedData.activityBreakdown.sub.length * 28 + 30, 120)}px` }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={computedData.activityBreakdown.sub} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--color-border)" />
+                    <XAxis type="number" hide />
+                    <YAxis type="category" dataKey="status" stroke="var(--color-text-secondary)" className="text-xs" width={130} interval={0} />
+                    <Tooltip content={<CustomActivityTooltip />} cursor={{ fill: 'var(--color-bg-tertiary)' }} />
+                    <Bar dataKey="count" name="Cases" barSize={14} fill="var(--color-primary)" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : <p className={EMPTY_CLASS}>No activity recorded on this date.</p>}
+          </section>
+
+          <section className={`${PANEL_CLASS} lg:col-span-2`} aria-labelledby="timeline-title">
+            <div className={PANEL_HEAD_CLASS}>
+              <h2 id="timeline-title" className={PANEL_TITLE_CLASS}>Actions by time of day</h2>
+              <span className={PANEL_NOTE_CLASS}>By the time each action was logged</span>
+            </div>
+            {computedData.activityTimeline.some(t => t.count > 0) ? (
+              <div className="p-4" style={{ height: '250px' }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={computedData.activityTimeline} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border)" />
+                    <XAxis dataKey="name" className="text-xs" stroke="var(--color-text-secondary)" tick={{ fontSize: 11 }} />
+                    <YAxis className="text-xs" stroke="var(--color-text-secondary)" allowDecimals={false} tickFormatter={formatAxisNumber} />
+                    <Tooltip content={<CustomActivityTooltip />} cursor={{ fill: 'var(--color-bg-tertiary)' }} />
+                    <Bar dataKey="count" name="Actions" barSize={32} fill="var(--color-primary)" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : <p className={EMPTY_CLASS}>No actions logged on this date.</p>}
+          </section>
+        </div>
+
+        {/* ── Cases worked ── */}
+        <section className={PANEL_CLASS} aria-labelledby="cases-worked-title">
+          <div className={PANEL_HEAD_CLASS}>
+            <h2 id="cases-worked-title" className={PANEL_TITLE_CLASS}>
+              Cases worked <span className="ml-1 font-mono text-[12px] text-text-tertiary">{casesWorkedDetail.length}</span>
+            </h2>
+            {casesWorkedDetail.length > CASES_TABLE_PREVIEW_ROWS && (
+              <button
+                type="button"
+                onClick={() => setCasesTableExpanded(!casesTableExpanded)}
+                className="text-[12px] text-text-secondary underline-offset-2 hover:text-text-primary hover:underline"
+              >
+                {casesTableExpanded ? 'Show fewer' : `Show all ${casesWorkedDetail.length}`}
+              </button>
+            )}
+          </div>
+          {casesWorkedDetail.length > 0 ? (
+            <div className="overflow-auto">
+              <table className="min-w-full">
+                <thead>
+                  <tr>
+                    <th scope="col" className={TH_CLASS}>Debtor</th>
+                    <th scope="col" className={TH_CLASS}>Account</th>
+                    <th scope="col" className={TH_CLASS}>Bank</th>
+                    <th scope="col" className={TH_CLASS}>Status change</th>
+                    <th scope="col" className={TH_CLASS}>Action type</th>
+                    <th scope="col" className={TH_CLASS}>Notes</th>
+                    <th scope="col" className={TH_CLASS}>Time</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {visibleCaseRows.map((row, i) => (
+                    <tr key={i} onClick={() => onSelectCase(row.caseId)} className={ROW_CLASS}>
+                      <td className={TD_CLASS}>{row.debtor}</td>
+                      <td className={`${TD_CLASS} font-mono text-[12px]`}>{row.account}</td>
+                      <td className={TD_CLASS}>{row.bank}</td>
+                      <td className={`${TD_CLASS} text-[12px]`}>
+                        {row.fromStatus === row.toStatus ? (
+                          <span className="text-text-secondary">{row.toStatus}</span>
+                        ) : (
+                          <>
+                            <span className="text-text-secondary">{row.fromStatus}</span>
+                            <span className="mx-1 text-text-tertiary">to</span>
+                            <span className="text-text-primary">{row.toStatus}</span>
+                          </>
+                        )}
+                      </td>
+                      <td className={`${TD_CLASS} text-[12px] text-text-secondary`}>{row.actionType}</td>
+                      <td className={`${TD_CLASS} max-w-[220px] truncate text-[12px] text-text-secondary`} title={row.notes}>{row.notes}</td>
+                      <td className={`${TD_CLASS} font-mono text-[12px] text-text-secondary`}>{row.time}</td>
+                    </tr>
+                  ))}
+                </tbody>
                 <tfoot>
-                  <tr className="bg-surface-muted">
-                    <td colSpan={3} className="px-4 py-3 text-sm font-bold text-text-primary">
-                      Total: {computedData.casesWorkedDetail.length} case{computedData.casesWorkedDetail.length !== 1 ? 's' : ''} worked
+                  <tr className="border-t border-[var(--color-border-strong)] bg-[var(--color-bg-tertiary)]">
+                    <td colSpan={3} className="px-4 py-2.5 text-[13px] font-medium text-text-primary">
+                      Total: {plural(casesWorkedDetail.length, 'case')} worked
                     </td>
-                    <td colSpan={4} className="px-4 py-3 text-sm text-text-secondary text-right">
-                      {computedData.teamTotal.dailyCalls} call{computedData.teamTotal.dailyCalls !== 1 ? 's' : ''} | {computedData.teamTotal.dailyEmails} email{computedData.teamTotal.dailyEmails !== 1 ? 's' : ''} | Collected: <span className="font-bold text-emerald-500">{formatCurrency(computedData.teamTotal.dailyPaid, 'AED')}</span>
+                    <td colSpan={4} className="px-4 py-2.5 text-right text-[13px] text-text-secondary">
+                      {plural(teamTotal.dailyCalls, 'call')}, {plural(teamTotal.dailyEmails, 'email')}, collected{' '}
+                      <span className="font-mono text-text-primary">{formatCurrency(teamTotal.dailyPaid, 'AED')}</span>
                     </td>
                   </tr>
                 </tfoot>
               </table>
             </div>
           ) : (
-            <div className="p-8 text-center text-text-secondary text-sm">No cases were worked on the selected date.</div>
+            <p className={EMPTY_CLASS}>No cases were worked on the selected date.</p>
           )}
-        </Card>
-      </div>
+        </section>
 
-      {/* ── Officer Snapshots (Team View) ── */}
-      {isTeamView && selectedOfficerFilter === 'all' && (
-        <div className="mb-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-xl font-bold text-text-primary">Officer Performance Snapshots</h3>
-            <span className="text-xs text-text-secondary">{computedData.snapshots.length} officer{computedData.snapshots.length !== 1 ? 's' : ''}</span>
+        {/* ── Officer snapshots (team view) ── */}
+        {isWholeTeam && (
+          <section aria-labelledby="officers-title">
+            <div className="mb-2 flex items-baseline justify-between">
+              <h2 id="officers-title" className={PANEL_TITLE_CLASS}>Officers</h2>
+              <span className={PANEL_NOTE_CLASS}>{plural(computedData.snapshots.length, 'officer')}</span>
+            </div>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {computedData.snapshots.map(data => (
+                <OfficerPerformanceSnapshot
+                  key={data.id}
+                  data={data}
+                  onSelect={onSelectOfficer ? () => onSelectOfficer(data.id) : undefined}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ── Rule-based notes ── */}
+        <section className={PANEL_CLASS} aria-labelledby="notes-title">
+          <div className={PANEL_HEAD_CLASS}>
+            <h2 id="notes-title" className={PANEL_TITLE_CLASS}>Rule-based notes</h2>
+            <span className={PANEL_NOTE_CLASS}>Fixed checks on last-contact dates, balances and workload. Not a model.</span>
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {computedData.snapshots.map(data => (
-              <OfficerPerformanceSnapshot
-                key={data.id}
-                data={data}
-                onSelect={onSelectOfficer ? () => onSelectOfficer(data.id) : undefined}
-              />
+          <dl className="divide-y divide-[var(--color-border)]">
+            {[
+              { title: 'Cases gone quiet', body: notes.focusArea },
+              { title: 'Smallest balances in negotiation or PTP', body: notes.quickWins },
+              { title: 'Large balances without contact', body: notes.riskAlert },
+              { title: 'Workload', body: notes.resourceSuggestion },
+            ].map(note => (
+              <div key={note.title} className="grid gap-1 px-4 py-3 sm:grid-cols-[220px_1fr] sm:gap-4">
+                <dt className="text-[13px] text-text-primary">{note.title}</dt>
+                <dd className="text-[13px] leading-relaxed text-text-secondary">{note.body}</dd>
+              </div>
             ))}
-          </div>
-        </div>
-      )}
-
-      {/* ── AI Strategy Recommendations ── */}
-      <div className="mb-6">
-        <div className="panel !p-0 overflow-hidden border-t-4" style={{ borderTopColor: 'var(--color-primary)' }}>
-          <div className="px-5 py-4 border-b border-border" style={{ background: 'linear-gradient(135deg, var(--color-primary-glow), transparent)' }}>
-            <div className="flex items-center gap-3">
-              {ICONS.lightbulb('w-6 h-6 text-amber-500')}
-              <div>
-                <h3 className="text-lg font-bold text-text-primary">AI Strategy Recommendations</h3>
-                <p className="text-xs text-text-secondary">Based on today's performance analysis</p>
-              </div>
-            </div>
-          </div>
-          <div className="p-5 space-y-4">
-            {/* 1. Focus Area */}
-            <div className="flex items-start gap-4 p-4 bg-surface-muted rounded-lg">
-              <div className="flex-shrink-0 w-8 h-8 rounded-full bg-red-500/10 text-red-500 text-sm font-bold flex items-center justify-center">1</div>
-              <div>
-                <h4 className="text-sm font-bold text-text-primary mb-1">Focus Area</h4>
-                <p className="text-sm text-text-secondary leading-relaxed">{computedData.aiStrategy.focusArea}</p>
-              </div>
-            </div>
-
-            {/* 2. Quick Wins */}
-            <div className="flex items-start gap-4 p-4 bg-surface-muted rounded-lg">
-              <div className="flex-shrink-0 w-8 h-8 rounded-full bg-emerald-500/10 text-emerald-500 text-sm font-bold flex items-center justify-center">2</div>
-              <div>
-                <h4 className="text-sm font-bold text-text-primary mb-1">Quick Wins</h4>
-                <p className="text-sm text-text-secondary leading-relaxed">{computedData.aiStrategy.quickWins}</p>
-              </div>
-            </div>
-
-            {/* 3. Risk Alert */}
-            <div className="flex items-start gap-4 p-4 bg-surface-muted rounded-lg">
-              <div className="flex-shrink-0 w-8 h-8 rounded-full bg-amber-500/10 text-amber-500 text-sm font-bold flex items-center justify-center">3</div>
-              <div>
-                <h4 className="text-sm font-bold text-text-primary mb-1">Risk Alert</h4>
-                <p className="text-sm text-text-secondary leading-relaxed">{computedData.aiStrategy.riskAlert}</p>
-              </div>
-            </div>
-
-            {/* 4. Resource Suggestion */}
-            <div className="flex items-start gap-4 p-4 bg-surface-muted rounded-lg">
-              <div className="flex-shrink-0 w-8 h-8 rounded-full bg-sky-500/10 text-sky-500 text-sm font-bold flex items-center justify-center">4</div>
-              <div>
-                <h4 className="text-sm font-bold text-text-primary mb-1">Resource Suggestion</h4>
-                <p className="text-sm text-text-secondary leading-relaxed">{computedData.aiStrategy.resourceSuggestion}</p>
-              </div>
-            </div>
-          </div>
-        </div>
+          </dl>
+        </section>
       </div>
     </div>
   );

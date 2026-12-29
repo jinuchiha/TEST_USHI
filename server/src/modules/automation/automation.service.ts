@@ -6,7 +6,7 @@ import { Action } from '../actions/entities/action.entity';
 import { Notification } from '../notifications/entities/notification.entity';
 import { User } from '../users/entities/user.entity';
 import { WorkflowRule } from './entities/workflow-rule.entity';
-import { CreateWorkflowRuleDto } from './dto/create-workflow-rule.dto';
+import { CreateWorkflowRuleDto, UpdateWorkflowRuleDto } from './dto/create-workflow-rule.dto';
 import { Role } from '../../common/enums';
 import { EventsService } from '../websocket/events.service';
 
@@ -102,7 +102,7 @@ export class AutomationService implements OnModuleInit {
     return this.rulesRepo.save(rule);
   }
 
-  async updateRule(id: string, dto: Partial<CreateWorkflowRuleDto>): Promise<WorkflowRule | null> {
+  async updateRule(id: string, dto: UpdateWorkflowRuleDto): Promise<WorkflowRule | null> {
     await this.rulesRepo.update(id, dto);
     return this.rulesRepo.findOne({ where: { id } });
   }

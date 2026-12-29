@@ -1,748 +1,486 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { useAuth } from '../../src/contexts/AuthContext';
-import { apiClient } from '../../src/api/client';
+import React, { useCallback, useEffect, useState } from 'react';
 import { User, Role } from '../../types';
+import { hrApi } from '../../src/api/hr.api';
+import type { AttendanceRecord, LeaveRequest, LeaveStatus } from '../../src/api/hr.api';
+import { useFeedback } from '../../src/contexts/FeedbackContext';
 import { PageHeader, HeaderButton } from '../shared/PageHeader';
 import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+import { TabBar } from '../shared/TabBar';
+import type { TabItem } from '../shared/TabBar';
+import {
+  LEAVE_TYPES, STATUS_LABEL, STATUS_PILL, checkInTimeOf, formatDay, formatHours, formatTime, getErrorMessage,
+  isWorkedStatus, toDateInputValue, useServerResource,
+} from '../../hooks/useAttendance';
+import { InlineError, LeaveBalancePanel, LeaveRequestDialog, LoadingLine } from './AttendancePopup';
 
-// ── Types ─────────────────────────────────────────────────────────────────────
-interface Session {
-    checkIn: string;
-    checkOut?: string;
-    ipAddress: string;
-    networkName: string;
-}
+// Attendance and leave live on the server (src/api/hr.api.ts). Nothing here reads or writes localStorage.
 
-interface TracingNote {
-    id: string;
-    note: string;
-    addedAt: string;
-    addedBy: string;
-}
-
-interface AttachmentItem {
-    id: string;
-    name: string;
-    dataUrl: string;
-    uploadedAt: string;
-}
-
-export interface AttendanceRecord {
-    id: string;
-    officerId: string;
-    officerName: string;
-    date: string; // YYYY-MM-DD
-    sessions: Session[];
-    status: 'present' | 'late' | 'half-day' | 'absent' | 'leave';
-    leaveType?: 'Sick' | 'Annual' | 'Emergency' | 'Unpaid';
-    totalHours: number;
-    remarks: string;
-    tracingNotes: TracingNote[];
-    attachments: AttachmentItem[];
-}
-
-interface Props {
-    currentUser: User;
-    allUsers?: User[];
-}
-
-// ── Constants ─────────────────────────────────────────────────────────────────
-const STORAGE_KEY = 'rv_attendance_v2';
-const LATE_THRESHOLD_HOUR = 9; // 9:00 AM is late
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-const loadRecords = (): AttendanceRecord[] => {
-    try { const s = localStorage.getItem(STORAGE_KEY); return s ? JSON.parse(s) : []; } catch { return []; }
-};
-const saveRecords = (records: AttendanceRecord[]) => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(records)); } catch {}
+type Props = {
+  currentUser: User;
+  allUsers?: User[];
 };
 
-const calcTotalHours = (sessions: Session[], now = new Date()) =>
-    sessions.reduce((total, s) => {
-        const out = s.checkOut ? new Date(s.checkOut) : now;
-        return total + (out.getTime() - new Date(s.checkIn).getTime()) / 3600000;
-    }, 0);
+type TabId = 'mine' | 'leave' | 'team';
+type LeaveFilter = LeaveStatus | 'all';
 
-// Detect local IP via WebRTC
-const getNetworkInfo = (): Promise<{ ip: string; network: string }> =>
-    new Promise(resolve => {
-        const fallback = () => resolve({ ip: 'unknown', network: 'Not detected' });
-        try {
-            const pc = new RTCPeerConnection({ iceServers: [] });
-            pc.createDataChannel('');
-            pc.createOffer().then(o => pc.setLocalDescription(o)).catch(fallback);
-            const seen = new Set<string>();
-            pc.onicecandidate = e => {
-                if (!e.candidate) return;
-                const m = e.candidate.candidate.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
-                if (m && !seen.has(m[1]) && !m[1].startsWith('0.')) {
-                    seen.add(m[1]);
-                    pc.close();
-                    const ip = m[1];
-                    const network = ip.startsWith('192.168') ? 'Office WiFi' :
-                        ip.startsWith('10.') ? 'Corporate LAN' :
-                        ip.startsWith('172.') ? 'VPN Network' : 'External';
-                    resolve({ ip, network });
-                }
-            };
-            setTimeout(() => { pc.close(); fallback(); }, 2000);
-        } catch { fallback(); }
-    });
-
-const statusColor = (s: string) =>
-    s === 'present' ? 'pill-success' :
-    s === 'late'    ? 'pill-warning' :
-    s === 'leave'   ? 'pill-info' :
-    s === 'half-day'? 'pill-secondary' :
-                      'pill-danger';
-
-const statusLabel = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace('-', ' ');
-
+const PAGE_SIZE = 30; // server page size for /attendance/my-log
 const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
-const TH_CLASS = 'px-3 py-2.5 text-left text-xs font-medium text-text-secondary bg-[var(--color-bg-tertiary)]';
+const PANEL_TITLE_CLASS = 'text-sm font-semibold text-text-primary';
+const TH_CLASS = 'px-3 py-2.5 text-left text-[12px] font-medium text-text-tertiary bg-[var(--color-bg-tertiary)]';
+const TD_CLASS = 'px-3 py-2.5';
 const FIELD_LABEL_CLASS = 'mb-1 block text-xs font-medium text-text-secondary';
-const FIELD_CLASS = 'w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-2 py-1.5 text-xs text-text-primary';
-const MODAL_CLASS = 'w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] shadow-floating';
-const MODAL_HEAD_CLASS = 'flex items-center justify-between border-b border-[var(--color-border)] px-5 py-3';
-const MODAL_CLOSE_CLASS = 'text-lg leading-none text-text-tertiary hover:text-text-primary';
-const ROW_BUTTON_CLASS = 'whitespace-nowrap rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-text-secondary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary';
+const FIELD_CLASS = 'rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-2 py-1.5 text-xs text-text-primary';
+const EMPTY_CLASS = 'px-4 py-10 text-center text-sm text-text-tertiary';
 
-const fmtTime = (iso: string) =>
-    new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-
-// ── Component ─────────────────────────────────────────────────────────────────
-const AttendancePortal: React.FC<Props> = ({ currentUser, allUsers = [] }) => {
-    const { useApi } = useAuth();
-    const [records, setRecords] = useState<AttendanceRecord[]>(loadRecords);
-    const [currentTime, setCurrentTime] = useState(new Date());
-    const [networkInfo, setNetworkInfo] = useState({ ip: 'Detecting...', network: 'Detecting...' });
-    const [autoMsg, setAutoMsg] = useState('');
-
-    // Filters
-    const [fDateFrom, setFDateFrom] = useState('');
-    const [fDateTo,   setFDateTo]   = useState('');
-    const [fStatus,   setFStatus]   = useState('all');
-    const [fOfficer,  setFOfficer]  = useState('all');
-    const [fSearch,   setFSearch]   = useState('');
-
-    // Modals
-    const [tracingModal, setTracingModal] = useState<{ open: boolean; recordId: string | null }>({ open: false, recordId: null });
-    const [tracingInput, setTracingInput] = useState('');
-    const [leaveModal,   setLeaveModal]   = useState<{ open: boolean; recordId?: string }>({ open: false });
-    const [leaveType,    setLeaveType]    = useState<AttendanceRecord['leaveType']>('Annual');
-    const [leaveNote,    setLeaveNote]    = useState('');
-    const [attachModal,  setAttachModal]  = useState<{ open: boolean; recordId: string | null }>({ open: false, recordId: null });
-
-    const fileInputRef = useRef<HTMLInputElement>(null);
-    const [uploadingId, setUploadingId] = useState<string | null>(null);
-
-    const isManager = [Role.MANAGER, Role.ADMIN, Role.CEO].includes(currentUser.role as Role);
-    const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
-
-    // Live clock
-    useEffect(() => {
-        const t = setInterval(() => setCurrentTime(new Date()), 1000);
-        return () => clearInterval(t);
-    }, []);
-
-    // Persist
-    useEffect(() => { if (!useApi) saveRecords(records); }, [records, useApi]);
-
-    // Auto check-in on first open
-    useEffect(() => {
-        if (useApi) return;
-        const existing = loadRecords().find(r => r.officerId === currentUser.id && r.date === todayStr);
-        if (!existing) {
-            getNetworkInfo().then(info => {
-                setNetworkInfo(info);
-                const hour = new Date().getHours();
-                const newRec: AttendanceRecord = {
-                    id: `att-${Date.now()}`,
-                    officerId: currentUser.id,
-                    officerName: currentUser.name,
-                    date: todayStr,
-                    sessions: [{ checkIn: new Date().toISOString(), ipAddress: info.ip, networkName: info.network }],
-                    status: hour >= LATE_THRESHOLD_HOUR ? 'late' : 'present',
-                    totalHours: 0,
-                    remarks: '',
-                    tracingNotes: [],
-                    attachments: [],
-                };
-                setRecords(prev => {
-                    const updated = [...prev, newRec];
-                    saveRecords(updated);
-                    return updated;
-                });
-                setAutoMsg(`Checked in automatically · ${info.network} · ${info.ip}`);
-                setTimeout(() => setAutoMsg(''), 5000);
-            });
-        } else {
-            getNetworkInfo().then(info => setNetworkInfo(info));
-        }
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-    const updateRecord = useCallback((id: string, updater: (r: AttendanceRecord) => AttendanceRecord) => {
-        setRecords(prev => prev.map(r => r.id === id ? updater(r) : r));
-    }, []);
-
-    const todayRecord = useMemo(() =>
-        records.find(r => r.officerId === currentUser.id && r.date === todayStr),
-        [records, currentUser.id, todayStr]
-    );
-
-    const activeSession = todayRecord?.sessions.find(s => !s.checkOut);
-    const isCheckedIn  = !!activeSession;
-    const hasCheckedOut = !!(todayRecord && !activeSession && todayRecord.sessions.length > 0);
-
-    const handleCheckIn = async () => {
-        const info = networkInfo.ip === 'Detecting...' ? await getNetworkInfo() : networkInfo;
-        setNetworkInfo(info);
-        const now = new Date().toISOString();
-        if (todayRecord) {
-            updateRecord(todayRecord.id, r => ({
-                ...r,
-                sessions: [...r.sessions, { checkIn: now, ipAddress: info.ip, networkName: info.network }],
-            }));
-        } else {
-            const newRec: AttendanceRecord = {
-                id: `att-${Date.now()}`,
-                officerId: currentUser.id,
-                officerName: currentUser.name,
-                date: todayStr,
-                sessions: [{ checkIn: now, ipAddress: info.ip, networkName: info.network }],
-                status: new Date().getHours() >= LATE_THRESHOLD_HOUR ? 'late' : 'present',
-                totalHours: 0,
-                remarks: '',
-                tracingNotes: [],
-                attachments: [],
-            };
-            setRecords(prev => [...prev, newRec]);
-        }
-    };
-
-    const handleCheckOut = () => {
-        if (!todayRecord || !activeSession) return;
-        const now = new Date().toISOString();
-        updateRecord(todayRecord.id, r => {
-            const sessions = r.sessions.map(s => !s.checkOut ? { ...s, checkOut: now } : s);
-            return { ...r, sessions, totalHours: parseFloat(calcTotalHours(sessions).toFixed(2)) };
-        });
-    };
-
-    const handleMarkLeave = (recordId?: string) => {
-        const id = recordId || todayRecord?.id;
-        if (!id) {
-            const newRec: AttendanceRecord = {
-                id: `att-${Date.now()}`,
-                officerId: currentUser.id,
-                officerName: currentUser.name,
-                date: todayStr,
-                sessions: [],
-                status: 'leave',
-                leaveType,
-                totalHours: 0,
-                remarks: leaveNote,
-                tracingNotes: [],
-                attachments: [],
-            };
-            setRecords(prev => [...prev, newRec]);
-        } else {
-            updateRecord(id, r => ({ ...r, status: 'leave', leaveType, remarks: leaveNote || r.remarks }));
-        }
-        setLeaveModal({ open: false });
-        setLeaveNote('');
-    };
-
-    const addTracingNote = (recordId: string) => {
-        if (!tracingInput.trim()) return;
-        updateRecord(recordId, r => ({
-            ...r,
-            tracingNotes: [...r.tracingNotes, {
-                id: `tr-${Date.now()}`,
-                note: tracingInput.trim(),
-                addedAt: new Date().toISOString(),
-                addedBy: currentUser.name,
-            }],
-        }));
-        setTracingInput('');
-    };
-
-    const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (!e.target.files || !uploadingId) return;
-        Array.from(e.target.files as FileList).forEach((file: File) => {
-            const reader = new FileReader();
-            reader.onload = ev => {
-                updateRecord(uploadingId, r => ({
-                    ...r,
-                    attachments: [...r.attachments, {
-                        id: `file-${Date.now()}`,
-                        name: file.name,
-                        dataUrl: ev.target?.result as string,
-                        uploadedAt: new Date().toISOString(),
-                    }],
-                }));
-            };
-            reader.readAsDataURL(file);
-        });
-        setUploadingId(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-    };
-
-    // Today's elapsed
-    const elapsedMins = activeSession
-        ? Math.round((currentTime.getTime() - new Date(activeSession.checkIn).getTime()) / 60000)
-        : 0;
-    const todayTotalMins = todayRecord
-        ? Math.round(calcTotalHours(todayRecord.sessions, currentTime) * 60)
-        : 0;
-
-    // Filtered table
-    const filteredRecords = useMemo(() => {
-        let data = isManager ? records : records.filter(r => r.officerId === currentUser.id);
-        if (fOfficer !== 'all') data = data.filter(r => r.officerId === fOfficer);
-        if (fStatus  !== 'all') data = data.filter(r => r.status === fStatus);
-        if (fDateFrom) data = data.filter(r => r.date >= fDateFrom);
-        if (fDateTo)   data = data.filter(r => r.date <= fDateTo);
-        if (fSearch) {
-            const q = fSearch.toLowerCase();
-            data = data.filter(r =>
-                r.officerName.toLowerCase().includes(q) ||
-                r.date.includes(q) ||
-                r.remarks.toLowerCase().includes(q) ||
-                r.sessions.some(s => s.ipAddress.includes(q))
-            );
-        }
-        return [...data].sort((a, b) => b.date.localeCompare(a.date));
-    }, [records, isManager, currentUser.id, fOfficer, fStatus, fDateFrom, fDateTo, fSearch]);
-
-    const summaryStats = useMemo(() => ({
-        present: filteredRecords.filter(r => r.status === 'present').length,
-        late:    filteredRecords.filter(r => r.status === 'late').length,
-        leave:   filteredRecords.filter(r => r.status === 'leave').length,
-        absent:  filteredRecords.filter(r => r.status === 'absent').length,
-        totalHrs: filteredRecords.reduce((s, r) => s + r.totalHours, 0),
-    }), [filteredRecords]);
-
-    const tracingRecord = records.find(r => r.id === tracingModal.recordId);
-    const attachRecord  = records.find(r => r.id === attachModal.recordId);
-
-    const shortDate = (date: string) => new Date(date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    const duration = (mins: number) => `${Math.floor(mins / 60)}h ${mins % 60}m`;
-
-    return (
-        <div className="flex min-h-full flex-col">
-            <PageHeader
-                eyebrow="HR"
-                title="Attendance"
-                meta={<>Network <span className="font-mono text-text-primary">{networkInfo.ip}</span> · {networkInfo.network}</>}
-                actions={<HeaderButton onClick={() => setLeaveModal({ open: true })}>Mark leave</HeaderButton>}
-            />
-
-            <div className="flex-1 space-y-5 pt-5">
-                {/* Auto check-in notice */}
-                {autoMsg && (
-                    <div role="status" className="flex items-center gap-2 rounded-lg bg-[var(--color-success-light)] px-4 py-2 text-xs font-medium text-[var(--color-success)]">
-                        {autoMsg}
-                        <button onClick={() => setAutoMsg('')} aria-label="Dismiss" className="ml-auto text-base leading-none opacity-70 hover:opacity-100">✕</button>
-                    </div>
-                )}
-
-                {/* Clock and sessions */}
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-
-                    {/* Clock and check-in */}
-                    <div className={`${PANEL_CLASS} p-6 text-center`}>
-                        <p className="font-mono text-[40px] font-medium leading-tight tracking-tight text-text-primary">
-                            {currentTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
-                        </p>
-                        <p className="mt-1 text-sm text-text-secondary">
-                            {currentTime.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-                        </p>
-
-                        <p className="mt-3 text-xs text-text-secondary">
-                            <span className="font-medium text-text-primary">{currentUser.name}</span>
-                            {currentUser.agentCode && <span className="ml-2 font-mono text-text-tertiary">{currentUser.agentCode}</span>}
-                        </p>
-
-                        <div className="mt-5">
-                            {!todayRecord && (
-                                <button onClick={handleCheckIn} className="btn-primary px-8 py-2.5 text-sm">
-                                    Check in
-                                </button>
-                            )}
-                            {isCheckedIn && (
-                                <div className="space-y-3">
-                                    <div className="pill-success inline-flex items-center gap-2 px-2.5 py-1 text-xs">
-                                        <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--color-success)]" />
-                                        On duty · <span className="font-mono">{duration(elapsedMins)}</span>
-                                    </div>
-                                    <div>
-                                        <p className="font-mono text-[26px] font-medium text-text-primary">{duration(todayTotalMins)}</p>
-                                        <p className="text-[12px] text-text-tertiary">Total today</p>
-                                    </div>
-                                    <button onClick={handleCheckOut} className="btn-secondary px-6 py-2 text-sm">
-                                        Check out
-                                    </button>
-                                </div>
-                            )}
-                            {hasCheckedOut && !isCheckedIn && (
-                                <div className="space-y-3">
-                                    <p className="text-xs text-text-secondary">
-                                        Day total <span className="font-mono text-text-primary">{duration(todayTotalMins)}</span>
-                                    </p>
-                                    <div>
-                                        <button onClick={handleCheckIn} className="btn-primary px-6 py-2 text-sm">
-                                            Check in again
-                                        </button>
-                                        <p className="mt-1 text-[12px] text-text-tertiary">Multiple sessions supported</p>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    {/* Today's sessions */}
-                    <div className={`${PANEL_CLASS} p-4`}>
-                        <div className="mb-3 flex items-center justify-between">
-                            <h3 className="text-sm font-semibold text-text-primary">Today's sessions</h3>
-                            {todayRecord && (
-                                <span className={`px-2 py-0.5 text-[11px] ${statusColor(todayRecord.status)}`}>
-                                    {statusLabel(todayRecord.status)}
-                                </span>
-                            )}
-                        </div>
-
-                        {!todayRecord || todayRecord.sessions.length === 0 ? (
-                            <p className="flex h-32 items-center justify-center text-sm text-text-tertiary">No sessions today</p>
-                        ) : (
-                            <div className="divide-y divide-[var(--color-border)] rounded-md border border-[var(--color-border)]">
-                                {todayRecord.sessions.map((s, i) => {
-                                    const mins = s.checkOut
-                                        ? Math.round((new Date(s.checkOut).getTime() - new Date(s.checkIn).getTime()) / 60000)
-                                        : Math.round((currentTime.getTime() - new Date(s.checkIn).getTime()) / 60000);
-                                    return (
-                                        <div key={i} className="p-3">
-                                            <div className="mb-1 flex items-center justify-between">
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className={`h-2 w-2 rounded-full ${!s.checkOut ? 'animate-pulse bg-[var(--color-success)]' : 'bg-[var(--color-border-strong)]'}`} />
-                                                    <span className="text-xs font-medium text-text-primary">Session {i + 1}</span>
-                                                </div>
-                                                <span className={`text-[11px] ${!s.checkOut ? 'text-[var(--color-success)]' : 'font-mono text-text-secondary'}`}>
-                                                    {!s.checkOut ? 'Active' : duration(mins)}
-                                                </span>
-                                            </div>
-                                            <div className="flex items-center gap-2 font-mono text-[12px] text-text-primary">
-                                                <span><span className="text-text-tertiary">In</span> {fmtTime(s.checkIn)}</span>
-                                                {s.checkOut && (
-                                                    <><span className="text-text-tertiary">→</span>
-                                                    <span><span className="text-text-tertiary">Out</span> {fmtTime(s.checkOut)}</span></>
-                                                )}
-                                            </div>
-                                            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-text-tertiary">
-                                                <span className="font-mono">{s.ipAddress}</span>
-                                                <span>· {s.networkName}</span>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
-                </div>
-
-                {/* Filters */}
-                <div className={`${PANEL_CLASS} p-4`}>
-                    <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                        <div>
-                            <label className={FIELD_LABEL_CLASS}>From</label>
-                            <input type="date" value={fDateFrom} onChange={e => setFDateFrom(e.target.value)} className={FIELD_CLASS} />
-                        </div>
-                        <div>
-                            <label className={FIELD_LABEL_CLASS}>To</label>
-                            <input type="date" value={fDateTo} onChange={e => setFDateTo(e.target.value)} className={FIELD_CLASS} />
-                        </div>
-                        <div>
-                            <label className={FIELD_LABEL_CLASS}>Status</label>
-                            <select value={fStatus} onChange={e => setFStatus(e.target.value)} className={FIELD_CLASS}>
-                                <option value="all">All statuses</option>
-                                <option value="present">Present</option>
-                                <option value="late">Late</option>
-                                <option value="leave">Leave</option>
-                                <option value="half-day">Half day</option>
-                                <option value="absent">Absent</option>
-                            </select>
-                        </div>
-                        {isManager && (
-                            <div>
-                                <label className={FIELD_LABEL_CLASS}>Officer</label>
-                                <select value={fOfficer} onChange={e => setFOfficer(e.target.value)} className={FIELD_CLASS}>
-                                    <option value="all">All officers</option>
-                                    {allUsers.filter(u => u.role === Role.OFFICER).map(u => (
-                                        <option key={u.id} value={u.id}>{u.name}</option>
-                                    ))}
-                                </select>
-                            </div>
-                        )}
-                        <div className={isManager ? '' : 'col-span-2'}>
-                            <label className={FIELD_LABEL_CLASS}>Search</label>
-                            <input type="text" value={fSearch} onChange={e => setFSearch(e.target.value)}
-                                placeholder="Name, date, IP or remarks" className={FIELD_CLASS} />
-                        </div>
-                        <div className="flex items-end gap-2">
-                            <button onClick={() => { setFDateFrom(''); setFDateTo(''); setFStatus('all'); setFOfficer('all'); setFSearch(''); }}
-                                className="btn-secondary flex-1 px-3 py-1.5 text-xs">
-                                Clear
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Summary of the filtered records */}
-                <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-3 lg:grid-cols-6`}>
-                    <KpiCell label="Records" value={filteredRecords.length} />
-                    <KpiCell label="Present" value={summaryStats.present} />
-                    <KpiCell label="Late" value={summaryStats.late} tone={summaryStats.late > 0 ? 'warn' : undefined} />
-                    <KpiCell label="On leave" value={summaryStats.leave} />
-                    <KpiCell label="Absent" value={summaryStats.absent} tone={summaryStats.absent > 0 ? 'bad' : undefined} />
-                    <KpiCell label="Total hours" value={`${summaryStats.totalHrs.toFixed(1)}h`} />
-                </div>
-
-                {/* Attendance table */}
-                <div className={`${PANEL_CLASS} overflow-hidden`}>
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-xs">
-                            <thead>
-                                <tr>
-                                    <th scope="col" className={`${TH_CLASS} whitespace-nowrap`}>Date</th>
-                                    {isManager && <th scope="col" className={TH_CLASS}>Officer</th>}
-                                    <th scope="col" className={TH_CLASS}>Status</th>
-                                    <th scope="col" className={`${TH_CLASS} min-w-[160px]`}>Sessions and IP</th>
-                                    <th scope="col" className={`${TH_CLASS} !text-right`}>Hours</th>
-                                    <th scope="col" className={TH_CLASS}>Leave</th>
-                                    <th scope="col" className={`${TH_CLASS} min-w-[180px]`}>Remarks</th>
-                                    <th scope="col" className={`${TH_CLASS} whitespace-nowrap`}>Tracing</th>
-                                    <th scope="col" className={`${TH_CLASS} whitespace-nowrap`}>Files</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[var(--color-border)]">
-                                {filteredRecords.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={isManager ? 9 : 8} className="py-12 text-center text-sm text-text-tertiary">
-                                            No attendance records found
-                                        </td>
-                                    </tr>
-                                ) : filteredRecords.map(r => (
-                                    <tr key={r.id} className="hover:bg-[var(--color-bg-tertiary)]">
-
-                                        {/* Date */}
-                                        <td className="whitespace-nowrap px-3 py-2.5 font-medium text-text-primary">
-                                            {shortDate(r.date)}
-                                            <div className="font-mono text-[10px] font-normal text-text-tertiary">{r.date}</div>
-                                        </td>
-
-                                        {/* Officer (manager only) */}
-                                        {isManager && (
-                                            <td className="px-3 py-2.5 font-medium text-text-primary">{r.officerName}</td>
-                                        )}
-
-                                        {/* Status */}
-                                        <td className="px-3 py-2.5">
-                                            <span className={`px-2 py-0.5 text-[11px] ${statusColor(r.status)}`}>
-                                                {statusLabel(r.status)}
-                                            </span>
-                                        </td>
-
-                                        {/* Sessions and IP */}
-                                        <td className="px-3 py-2.5">
-                                            {r.sessions.length === 0
-                                                ? <span className="text-text-tertiary">—</span>
-                                                : <div className="space-y-0.5">
-                                                    {r.sessions.map((s, i) => (
-                                                        <div key={i} className="flex items-center gap-1.5 text-[11px]">
-                                                            <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${!s.checkOut ? 'animate-pulse bg-[var(--color-success)]' : 'bg-[var(--color-border-strong)]'}`} />
-                                                            <span className="font-mono text-text-primary">{fmtTime(s.checkIn)}</span>
-                                                            {s.checkOut
-                                                                ? <><span className="text-text-tertiary">→</span><span className="font-mono text-text-primary">{fmtTime(s.checkOut)}</span></>
-                                                                : <span className="text-[var(--color-success)]">Live</span>
-                                                            }
-                                                            <span title={`${s.networkName}: ${s.ipAddress}`} className="max-w-[80px] cursor-help truncate font-mono text-[10px] text-text-tertiary">· {s.ipAddress}</span>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            }
-                                        </td>
-
-                                        {/* Hours */}
-                                        <td className="px-3 py-2.5 text-right font-mono text-text-primary">
-                                            {r.totalHours > 0 ? `${r.totalHours}h` : '—'}
-                                        </td>
-
-                                        {/* Leave type */}
-                                        <td className="px-3 py-2.5">
-                                            {r.leaveType
-                                                ? <span className="pill-info px-1.5 py-0.5 text-[11px]">{r.leaveType}</span>
-                                                : <button onClick={() => setLeaveModal({ open: true, recordId: r.id })}
-                                                    className="whitespace-nowrap rounded-md border border-dashed border-[var(--color-border-strong)] px-1.5 py-0.5 text-[11px] text-text-tertiary hover:text-text-primary">
-                                                    Add leave
-                                                  </button>
-                                            }
-                                        </td>
-
-                                        {/* Remarks, inline editable */}
-                                        <td className="px-3 py-2.5">
-                                            <input
-                                                type="text"
-                                                value={r.remarks}
-                                                onChange={e => updateRecord(r.id, rec => ({ ...rec, remarks: e.target.value }))}
-                                                placeholder="Add remark"
-                                                className="w-full border-b border-dashed border-[var(--color-border)] bg-transparent py-0.5 text-[11px] text-text-primary outline-none placeholder:text-text-tertiary focus:border-[var(--color-accent)]"
-                                            />
-                                        </td>
-
-                                        {/* Tracing notes */}
-                                        <td className="px-3 py-2.5">
-                                            <button
-                                                onClick={() => { setTracingModal({ open: true, recordId: r.id }); setTracingInput(''); }}
-                                                className={ROW_BUTTON_CLASS}
-                                                aria-label={`Tracing notes for ${r.officerName} on ${r.date}`}
-                                            >
-                                                Notes <span className="font-mono">{r.tracingNotes.length}</span>
-                                            </button>
-                                        </td>
-
-                                        {/* Files */}
-                                        <td className="px-3 py-2.5">
-                                            <button
-                                                onClick={() => setAttachModal({ open: true, recordId: r.id })}
-                                                className={ROW_BUTTON_CLASS}
-                                                aria-label={`Files for ${r.officerName} on ${r.date}`}
-                                            >
-                                                Files <span className="font-mono">{r.attachments.length}</span>
-                                            </button>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            {/* Hidden file input */}
-            <input ref={fileInputRef} type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xlsx" className="hidden" onChange={handleFileUpload} />
-
-            {/* Tracing modal */}
-            {tracingModal.open && tracingRecord && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setTracingModal({ open: false, recordId: null })}>
-                    <div className={`${MODAL_CLASS} max-w-md`} onClick={e => e.stopPropagation()}>
-                        <div className={MODAL_HEAD_CLASS}>
-                            <div>
-                                <p className="text-sm font-semibold text-text-primary">Tracing notes</p>
-                                <p className="text-[12px] text-text-tertiary">{tracingRecord.officerName} · {shortDate(tracingRecord.date)}</p>
-                            </div>
-                            <button onClick={() => setTracingModal({ open: false, recordId: null })} aria-label="Close" className={MODAL_CLOSE_CLASS}>✕</button>
-                        </div>
-                        <div className="max-h-64 space-y-2 overflow-y-auto p-4">
-                            {tracingRecord.tracingNotes.length === 0
-                                ? <p className="py-6 text-center text-sm text-text-tertiary">No tracing notes yet</p>
-                                : tracingRecord.tracingNotes.map(n => (
-                                    <div key={n.id} className="rounded-md bg-[var(--color-bg-tertiary)] p-2.5">
-                                        <p className="text-xs text-text-primary">{n.note}</p>
-                                        <p className="mt-1 text-[11px] text-text-tertiary">{n.addedBy} · {new Date(n.addedAt).toLocaleString()}</p>
-                                    </div>
-                                ))
-                            }
-                        </div>
-                        <div className="flex gap-2 px-4 pb-4">
-                            <input
-                                type="text"
-                                value={tracingInput}
-                                onChange={e => setTracingInput(e.target.value)}
-                                onKeyDown={e => e.key === 'Enter' && addTracingNote(tracingModal.recordId!)}
-                                placeholder="Add a tracing note and press Enter"
-                                className="flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-3 py-2 text-sm text-text-primary"
-                                autoFocus
-                            />
-                            <button onClick={() => addTracingNote(tracingModal.recordId!)} disabled={!tracingInput.trim()}
-                                className="btn-primary px-3 py-2 text-xs disabled:opacity-40">
-                                Add
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Attachments modal */}
-            {attachModal.open && attachRecord && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setAttachModal({ open: false, recordId: null })}>
-                    <div className={`${MODAL_CLASS} max-w-md`} onClick={e => e.stopPropagation()}>
-                        <div className={MODAL_HEAD_CLASS}>
-                            <div>
-                                <p className="text-sm font-semibold text-text-primary">Attachments</p>
-                                <p className="text-[12px] text-text-tertiary">{attachRecord.officerName} · <span className="font-mono">{attachRecord.date}</span></p>
-                            </div>
-                            <button onClick={() => setAttachModal({ open: false, recordId: null })} aria-label="Close" className={MODAL_CLOSE_CLASS}>✕</button>
-                        </div>
-                        <div className="max-h-64 space-y-2 overflow-y-auto p-4">
-                            {attachRecord.attachments.length === 0
-                                ? <p className="py-4 text-center text-sm text-text-tertiary">No files uploaded</p>
-                                : attachRecord.attachments.map(f => (
-                                    <div key={f.id} className="flex items-center gap-3 rounded-md bg-[var(--color-bg-tertiary)] p-2.5">
-                                        <div className="min-w-0 flex-1">
-                                            <p className="truncate text-xs font-medium text-text-primary">{f.name}</p>
-                                            <p className="text-[11px] text-text-tertiary">{new Date(f.uploadedAt).toLocaleString()}</p>
-                                        </div>
-                                        <a href={f.dataUrl} download={f.name} className="btn-secondary px-2 py-1 text-[11px]">Download</a>
-                                    </div>
-                                ))
-                            }
-                        </div>
-                        <div className="px-4 pb-4">
-                            <button onClick={() => { setUploadingId(attachRecord.id); setTimeout(() => fileInputRef.current?.click(), 50); }}
-                                className="w-full rounded-md border border-dashed border-[var(--color-border-strong)] py-2.5 text-sm font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)]">
-                                Upload files (PDF, image, document)
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Leave modal */}
-            {leaveModal.open && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setLeaveModal({ open: false })}>
-                    <div className={`${MODAL_CLASS} max-w-sm`} onClick={e => e.stopPropagation()}>
-                        <div className={MODAL_HEAD_CLASS}>
-                            <p className="text-sm font-semibold text-text-primary">Mark leave</p>
-                            <button onClick={() => setLeaveModal({ open: false })} aria-label="Close" className={MODAL_CLOSE_CLASS}>✕</button>
-                        </div>
-                        <div className="space-y-4 p-5">
-                            <div>
-                                <p className="mb-2 text-xs font-medium text-text-secondary">Leave type</p>
-                                <div className="grid grid-cols-2 gap-2">
-                                    {(['Sick', 'Annual', 'Emergency', 'Unpaid'] as const).map(t => (
-                                        <button key={t} onClick={() => setLeaveType(t)} aria-pressed={leaveType === t}
-                                            className={`rounded-md border py-2 text-xs ${leaveType === t ? 'border-[var(--color-accent)] bg-[var(--color-bg-tertiary)] font-medium text-text-primary' : 'border-[var(--color-border)] text-text-secondary hover:border-[var(--color-border-strong)]'}`}>
-                                            {t}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                            <div>
-                                <p className="mb-1.5 text-xs font-medium text-text-secondary">Reason (optional)</p>
-                                <input type="text" value={leaveNote} onChange={e => setLeaveNote(e.target.value)}
-                                    placeholder="Brief reason"
-                                    className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-3 py-2 text-sm text-text-primary" />
-                            </div>
-                            <button onClick={() => handleMarkLeave(leaveModal.recordId)} className="btn-primary w-full py-2.5 text-sm">
-                                Confirm leave
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-        </div>
-    );
+const LEAVE_STATUS_PILL: Record<LeaveStatus, string> = {
+  pending: 'pill-warning',
+  approved: 'pill-success',
+  rejected: 'pill-danger',
 };
+const LEAVE_STATUS_LABEL: Record<LeaveStatus, string> = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' };
+const leaveTypeLabel = (type: string) => LEAVE_TYPES.find(t => t.id === type)?.label ?? type;
+
+const loadStatus = () => hrApi.myCheckInStatus().then(res => res.data);
+const loadSnapshot = () => hrApi.todaySnapshot().then(res => res.data);
+
+function StatusPill({ status }: { status: AttendanceRecord['status'] }) {
+  return <span className={`inline-block px-2 py-0.5 text-[11px] ${STATUS_PILL[status]}`}>{STATUS_LABEL[status]}</span>;
+}
+
+function RecordsTable({ records, emptyText }: { records: AttendanceRecord[]; emptyText: string }) {
+  if (records.length === 0) return <p className={EMPTY_CLASS}>{emptyText}</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs">
+        <thead>
+          <tr>
+            <th scope="col" className={TH_CLASS}>Date</th>
+            <th scope="col" className={TH_CLASS}>Status</th>
+            <th scope="col" className={TH_CLASS}>Check-in</th>
+            <th scope="col" className={TH_CLASS}>Check-out</th>
+            <th scope="col" className={`${TH_CLASS} !text-right`}>Hours</th>
+            <th scope="col" className={`${TH_CLASS} !text-right`}>Overtime</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[var(--color-border)]">
+          {records.map(r => (
+            <tr key={r.id}>
+              <td className={`${TD_CLASS} whitespace-nowrap text-text-primary`}>
+                {formatDay(r.date)} <span className="ml-1 font-mono text-[11px] text-text-tertiary">{r.date}</span>
+              </td>
+              <td className={TD_CLASS}><StatusPill status={r.status} /></td>
+              <td className={`${TD_CLASS} font-mono text-text-primary`}>{checkInTimeOf(r) ?? '—'}</td>
+              <td className={`${TD_CLASS} font-mono text-text-primary`}>{isWorkedStatus(r.status) && r.checkOut ? formatTime(r.checkOut) : '—'}</td>
+              <td className={`${TD_CLASS} text-right font-mono text-text-primary`}>{formatHours(r.hoursWorked)}</td>
+              <td className={`${TD_CLASS} text-right font-mono text-text-primary`}>{formatHours(r.overtimeHours)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ── My attendance ────────────────────────────────────────────────────────────
+
+function MyAttendance({ currentUser }: { currentUser: User }) {
+  const { showToast } = useFeedback();
+  const [now, setNow] = useState(() => new Date());
+  const [page, setPage] = useState(1);
+  const [pendingAction, setPendingAction] = useState<'in' | 'out' | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const status = useServerResource(loadStatus, "Today's attendance could not be loaded");
+  const loadLog = useCallback(() => hrApi.myAttendanceLog(page).then(res => res.data), [page]);
+  const log = useServerResource(loadLog, 'Attendance history could not be loaded');
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const record = status.data?.record ?? null;
+  const isCheckedIn = !!status.data?.checkedIn && !!record;
+  const hasCheckedOut = isCheckedIn && !!record?.checkOut;
+  const { setData: setStatus } = status;
+  const { reload: reloadLog } = log;
+
+  const runAction = async (kind: 'in' | 'out') => {
+    setPendingAction(kind);
+    setActionError(null);
+    try {
+      const { data } = kind === 'in' ? await hrApi.checkIn() : await hrApi.checkOut();
+      if (kind === 'in' && !isWorkedStatus(data.status)) {
+        throw new Error(`The server has today marked as ${STATUS_LABEL[data.status].toLowerCase()}, so no check-in was recorded. Ask your manager to correct it.`);
+      }
+      setStatus({ checkedIn: true, record: data });
+      showToast(kind === 'in' ? 'Checked in' : 'Checked out');
+      reloadLog();
+    } catch (err: unknown) {
+      const message = getErrorMessage(err);
+      const label = kind === 'in' ? 'Check-in failed' : 'Check-out failed';
+      setActionError(`${label}. ${message}`);
+      showToast(`${label}: ${message}`, 'error');
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
+  const elapsedMins = record && isCheckedIn && !hasCheckedOut
+    ? Math.max(0, Math.round((now.getTime() - new Date(record.checkIn).getTime()) / 60000))
+    : 0;
+  const summary = log.data?.summary;
+  const records = log.data?.records ?? [];
+
+  return (
+    <div className="space-y-5">
+      <section className={`${PANEL_CLASS} p-5`} aria-label="Today">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="font-mono text-[30px] font-medium leading-tight text-text-primary">
+              {now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
+            </p>
+            <p className="mt-1 text-xs text-text-secondary">
+              {now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+              {' · '}<span className="font-medium text-text-primary">{currentUser.name}</span>
+              {currentUser.agentCode && <span className="ml-2 font-mono text-text-tertiary">{currentUser.agentCode}</span>}
+            </p>
+          </div>
+
+          <div className="min-w-[220px] flex-1 sm:max-w-sm">
+            {status.error && <InlineError label="Today's attendance could not be loaded" message={status.error} onRetry={status.reload} />}
+            {!status.error && !status.data && <LoadingLine label="Loading today's attendance" />}
+            {status.data && !isCheckedIn && (
+              <div className="space-y-2">
+                <p className="text-xs text-text-secondary">
+                  {record ? <>Today is marked as <StatusPill status={record.status} /></> : 'You have not checked in today.'}
+                </p>
+                <button type="button" onClick={() => runAction('in')} disabled={pendingAction !== null} className="btn-primary px-6 py-2 text-sm disabled:opacity-50">
+                  {pendingAction === 'in' ? 'Recording check-in' : 'Check in'}
+                </button>
+              </div>
+            )}
+            {isCheckedIn && record && (
+              <div className="space-y-2">
+                <p className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+                  <StatusPill status={record.status} />
+                  <span>In <span className="font-mono text-text-primary">{formatTime(record.checkIn)}</span></span>
+                  {record.checkOut && <span>Out <span className="font-mono text-text-primary">{formatTime(record.checkOut)}</span></span>}
+                </p>
+                {hasCheckedOut ? (
+                  <p className="text-xs text-text-secondary">Hours worked <span className="font-mono text-text-primary">{formatHours(record.hoursWorked)}</span></p>
+                ) : (
+                  <>
+                    <p className="text-xs text-text-secondary">
+                      On duty <span className="font-mono text-text-primary">{Math.floor(elapsedMins / 60)}h {elapsedMins % 60}m</span>
+                    </p>
+                    <button type="button" onClick={() => runAction('out')} disabled={pendingAction !== null} className="btn-secondary px-6 py-2 text-sm disabled:opacity-50">
+                      {pendingAction === 'out' ? 'Recording check-out' : 'Check out'}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {actionError && <p role="alert" className="mt-2 rounded-md bg-[var(--color-danger-light)] px-3 py-2 text-xs text-[var(--color-danger)]">{actionError}</p>}
+          </div>
+        </div>
+      </section>
+
+      {summary && (
+        <div className={`${KPI_GRID_CLASS} grid-cols-2 lg:grid-cols-4`}>
+          <KpiCell label="Days present (all time)" value={summary.totalPresent} />
+          <KpiCell label="Of which late" value={summary.totalLate} tone={summary.totalLate > 0 ? 'warn' : undefined} />
+          <KpiCell label="Days absent" value={summary.totalAbsent} tone={summary.totalAbsent > 0 ? 'bad' : undefined} />
+          <KpiCell label="Hours worked" value={summary.totalHours > 0 ? `${summary.totalHours}h` : '—'} />
+        </div>
+      )}
+
+      <section className={`${PANEL_CLASS} overflow-hidden`} aria-label="My attendance history">
+        <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-2.5">
+          <h3 className={PANEL_TITLE_CLASS}>My attendance history</h3>
+          <div className="flex items-center gap-2 text-xs text-text-secondary">
+            <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="btn-secondary px-2.5 py-1 text-xs disabled:opacity-40">Newer</button>
+            <span>Page <span className="font-mono text-text-primary">{page}</span></span>
+            <button type="button" onClick={() => setPage(p => p + 1)} disabled={records.length < PAGE_SIZE} className="btn-secondary px-2.5 py-1 text-xs disabled:opacity-40">Older</button>
+          </div>
+        </div>
+        {log.error && <div className="p-3"><InlineError label="Attendance history could not be loaded" message={log.error} onRetry={log.reload} /></div>}
+        {!log.error && !log.data && <div className="px-4"><LoadingLine label="Loading attendance history" /></div>}
+        {log.data && <RecordsTable records={records} emptyText={page === 1 ? 'No attendance recorded yet.' : 'No older records.'} />}
+      </section>
+    </div>
+  );
+}
+
+// ── Leave ────────────────────────────────────────────────────────────────────
+
+type LeaveRequestsProps = { canDecide: boolean; refreshKey: number; onDecided: () => void };
+
+function LeaveRequests({ canDecide, refreshKey, onDecided }: LeaveRequestsProps) {
+  const { showToast, confirm } = useFeedback();
+  const [filter, setFilter] = useState<LeaveFilter>('pending');
+  const [decidingId, setDecidingId] = useState<string | null>(null);
+  const loadRequests = useCallback(() => hrApi.listLeave(filter === 'all' ? undefined : filter).then(res => res.data), [filter]);
+  const requests = useServerResource(loadRequests, 'Leave requests could not be loaded');
+  const { reload } = requests;
+
+  // A request submitted from this page bumps refreshKey: fetch the list again.
+  useEffect(() => {
+    if (refreshKey > 0) reload();
+  }, [refreshKey, reload]);
+
+  const decide = async (request: LeaveRequest, approved: boolean) => {
+    const who = request.user?.name ?? 'this employee';
+    const isConfirmed = await confirm({
+      title: approved ? 'Approve leave request' : 'Reject leave request',
+      message: `${who}: ${leaveTypeLabel(request.type)} leave, ${request.startDate} to ${request.endDate} (${request.days} ${request.days === 1 ? 'day' : 'days'}).`,
+      confirmText: approved ? 'Approve' : 'Reject',
+      isDestructive: !approved,
+    });
+    if (!isConfirmed) return;
+    setDecidingId(request.id);
+    try {
+      await hrApi.approveLeave(request.id, approved);
+      showToast(approved ? 'Leave approved' : 'Leave rejected');
+      reload();
+      onDecided();
+    } catch (err: unknown) {
+      showToast(`Decision was not saved: ${getErrorMessage(err)}`, 'error');
+    } finally {
+      setDecidingId(null);
+    }
+  };
+
+  return (
+    <section className={`${PANEL_CLASS} overflow-hidden`} aria-label="Leave requests">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-2.5">
+        <h3 className={PANEL_TITLE_CLASS}>Team leave requests</h3>
+        <label className="flex items-center gap-2 text-xs text-text-secondary">
+          Status
+          <select value={filter} onChange={e => setFilter(e.target.value as LeaveFilter)} className={FIELD_CLASS}>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="all">All</option>
+          </select>
+        </label>
+      </div>
+      {requests.error && <div className="p-3"><InlineError label="Leave requests could not be loaded" message={requests.error} onRetry={requests.reload} /></div>}
+      {!requests.error && !requests.data && <div className="px-4"><LoadingLine label="Loading leave requests" /></div>}
+      {requests.data && requests.data.length === 0 && (
+        <p className={EMPTY_CLASS}>{filter === 'all' ? 'No leave requests.' : `No ${filter} leave requests.`}</p>
+      )}
+      {requests.data && requests.data.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr>
+                <th scope="col" className={TH_CLASS}>Employee</th>
+                <th scope="col" className={TH_CLASS}>Type</th>
+                <th scope="col" className={TH_CLASS}>Dates</th>
+                <th scope="col" className={`${TH_CLASS} !text-right`}>Days</th>
+                <th scope="col" className={`${TH_CLASS} min-w-[180px]`}>Reason</th>
+                <th scope="col" className={TH_CLASS}>Status</th>
+                {canDecide && <th scope="col" className={TH_CLASS}>Decision</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--color-border)]">
+              {requests.data.map(r => (
+                <tr key={r.id}>
+                  <td className={`${TD_CLASS} font-medium text-text-primary`}>{r.user?.name ?? '—'}</td>
+                  <td className={`${TD_CLASS} text-text-secondary`}>{leaveTypeLabel(r.type)}</td>
+                  <td className={`${TD_CLASS} whitespace-nowrap font-mono text-text-primary`}>{r.startDate} to {r.endDate}</td>
+                  <td className={`${TD_CLASS} text-right font-mono text-text-primary`}>{r.days}</td>
+                  <td className={`${TD_CLASS} text-text-secondary`}>{r.reason}</td>
+                  <td className={TD_CLASS}><span className={`inline-block px-2 py-0.5 text-[11px] ${LEAVE_STATUS_PILL[r.status]}`}>{LEAVE_STATUS_LABEL[r.status]}</span></td>
+                  {canDecide && (
+                    <td className={`${TD_CLASS} whitespace-nowrap`}>
+                      {r.status === 'pending' ? (
+                        <span className="flex gap-2">
+                          <button type="button" disabled={decidingId !== null} onClick={() => decide(r, true)} aria-label={`Approve leave for ${r.user?.name ?? 'employee'}`} className="btn-primary px-2.5 py-1 text-[11px] disabled:opacity-40">Approve</button>
+                          <button type="button" disabled={decidingId !== null} onClick={() => decide(r, false)} aria-label={`Reject leave for ${r.user?.name ?? 'employee'}`} className="btn-secondary px-2.5 py-1 text-[11px] disabled:opacity-40">Reject</button>
+                        </span>
+                      ) : <span className="text-text-tertiary">—</span>}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ── Team (manager, admin, CEO) ───────────────────────────────────────────────
+
+function TeamToday() {
+  const snapshot = useServerResource(loadSnapshot, "Today's team attendance could not be loaded");
+  const { data } = snapshot;
+  return (
+    <section className="space-y-3" aria-label="Team today">
+      {snapshot.error && <InlineError label="Today's team attendance could not be loaded" message={snapshot.error} onRetry={snapshot.reload} />}
+      {!snapshot.error && !data && <LoadingLine label="Loading today's team attendance" />}
+      {data && (
+        <>
+          <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-3 lg:grid-cols-5`}>
+            <KpiCell label="Active employees" value={data.totalEmployees} />
+            <KpiCell label="Present today" value={data.present} />
+            <KpiCell label="Of which late" value={data.late} tone={data.late > 0 ? 'warn' : undefined} />
+            <KpiCell label="On leave" value={data.onLeave} />
+            <KpiCell label="Not checked in" value={data.absent} tone={data.absent > 0 ? 'bad' : undefined} />
+          </div>
+          <div className={`${PANEL_CLASS} overflow-hidden`}>
+            <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-2.5">
+              <h3 className={PANEL_TITLE_CLASS}>Today</h3>
+              <button type="button" onClick={snapshot.reload} className="btn-secondary px-2.5 py-1 text-xs">Refresh</button>
+            </div>
+            {data.employees.length === 0 ? <p className={EMPTY_CLASS}>No active employees.</p> : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr>
+                      <th scope="col" className={TH_CLASS}>Employee</th>
+                      <th scope="col" className={TH_CLASS}>Role</th>
+                      <th scope="col" className={TH_CLASS}>Status</th>
+                      <th scope="col" className={TH_CLASS}>Check-in</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--color-border)]">
+                    {data.employees.map(e => (
+                      <tr key={e.id}>
+                        <td className={`${TD_CLASS} font-medium text-text-primary`}>{e.name}</td>
+                        <td className={`${TD_CLASS} text-text-secondary`}>{e.role}</td>
+                        <td className={TD_CLASS}><StatusPill status={e.status} /></td>
+                        <td className={`${TD_CLASS} font-mono text-text-primary`}>{e.checkIn && isWorkedStatus(e.status) ? formatTime(e.checkIn) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function EmployeeMonth({ userId, month }: { userId: string; month: string }) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const loadMonth = useCallback(() => hrApi.monthlyAttendance(userId, year, monthNumber).then(res => res.data), [userId, year, monthNumber]);
+  const monthly = useServerResource(loadMonth, 'Monthly attendance could not be loaded');
+  const s = monthly.data?.summary;
+  return (
+    <>
+      {monthly.error && <div className="p-3"><InlineError label="Monthly attendance could not be loaded" message={monthly.error} onRetry={monthly.reload} /></div>}
+      {!monthly.error && !monthly.data && <div className="px-4"><LoadingLine label="Loading monthly attendance" /></div>}
+      {monthly.data && s && (
+        <>
+          <div className={`${KPI_GRID_CLASS} grid-cols-2 rounded-none border-x-0 sm:grid-cols-3 lg:grid-cols-6`}>
+            <KpiCell label="Working days" value={s.workingDays} />
+            <KpiCell label="Present" value={s.presentDays} sub={`${s.attendancePct}% of working days`} />
+            <KpiCell label="Of which late" value={s.lateDays} tone={s.lateDays > 0 ? 'warn' : undefined} />
+            <KpiCell label="On leave" value={s.leaveDays} />
+            <KpiCell label="Hours" value={s.totalHours > 0 ? `${s.totalHours}h` : '—'} />
+            <KpiCell label="Overtime" value={s.totalOvertime > 0 ? `${s.totalOvertime}h` : '—'} />
+          </div>
+          <RecordsTable records={monthly.data.records} emptyText="No attendance recorded for this month." />
+        </>
+      )}
+    </>
+  );
+}
+
+function TeamMonthly({ users }: { users: User[] }) {
+  const [userId, setUserId] = useState('');
+  const [month, setMonth] = useState(() => toDateInputValue(new Date()).slice(0, 7));
+  return (
+    <section className={`${PANEL_CLASS} overflow-hidden`} aria-label="Monthly attendance by employee">
+      <div className="flex flex-wrap items-end gap-3 border-b border-[var(--color-border)] px-4 py-3">
+        <h3 className={`${PANEL_TITLE_CLASS} mr-auto`}>Monthly attendance by employee</h3>
+        <label className="text-xs">
+          <span className={FIELD_LABEL_CLASS}>Employee</span>
+          <select value={userId} onChange={e => setUserId(e.target.value)} className={FIELD_CLASS}>
+            <option value="">Choose an employee</option>
+            {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </select>
+        </label>
+        <label className="text-xs">
+          <span className={FIELD_LABEL_CLASS}>Month</span>
+          <input type="month" value={month} onChange={e => setMonth(e.target.value)} className={FIELD_CLASS} />
+        </label>
+      </div>
+      {userId && /^\d{4}-\d{2}$/.test(month)
+        ? <EmployeeMonth userId={userId} month={month} />
+        : <p className={EMPTY_CLASS}>Choose an employee and a month.</p>}
+    </section>
+  );
+}
+
+// ── Page ─────────────────────────────────────────────────────────────────────
+
+function AttendancePortal({ currentUser, allUsers = [] }: Props) {
+  // Mirrors the server guards: Manager/CEO read team data (Admin counts as Manager); only Manager/Admin decide leave.
+  const role = currentUser.role as Role;
+  const canViewTeam = [Role.MANAGER, Role.ADMIN, Role.CEO].includes(role);
+  const canDecideLeave = [Role.MANAGER, Role.ADMIN].includes(role);
+
+  const [activeTab, setActiveTab] = useState<TabId>('mine');
+  const [isLeaveOpen, setIsLeaveOpen] = useState(false);
+  const [leaveRefreshKey, setLeaveRefreshKey] = useState(0);
+
+  const year = new Date().getFullYear();
+  const monthKey = toDateInputValue(new Date()).slice(0, 7);
+  const loadBalance = useCallback(() => hrApi.myLeaveBalance(year).then(res => res.data), [year]);
+  const balance = useServerResource(loadBalance, 'Leave balance could not be loaded', activeTab === 'leave');
+  const { reload: reloadBalance } = balance;
+
+  const tabs: TabItem<TabId>[] = [
+    { id: 'mine', label: 'My attendance' },
+    { id: 'leave', label: 'Leave' },
+    ...(canViewTeam ? [{ id: 'team' as const, label: 'Team' }] : []),
+  ];
+
+  return (
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="HR"
+        title="Attendance"
+        actions={<HeaderButton onClick={() => setIsLeaveOpen(true)}>Apply for leave</HeaderButton>}
+      >
+        <TabBar<TabId> tabs={tabs} active={activeTab} onChange={setActiveTab} label="Attendance sections" />
+      </PageHeader>
+
+      <div className="flex-1 space-y-5 pt-5">
+        {activeTab === 'mine' && <MyAttendance currentUser={currentUser} />}
+
+        {activeTab === 'leave' && (
+          <>
+            <LeaveBalancePanel balance={balance} year={year} monthKey={monthKey} />
+            {canViewTeam
+              ? <LeaveRequests canDecide={canDecideLeave} refreshKey={leaveRefreshKey} onDecided={reloadBalance} />
+              : <p className="text-[12px] text-text-tertiary">Your own requests cannot be listed here yet. Your manager sees and decides them; approved leave appears in the balance above and in your attendance history.</p>}
+          </>
+        )}
+
+        {activeTab === 'team' && canViewTeam && (
+          <>
+            <TeamToday />
+            <TeamMonthly users={allUsers} />
+          </>
+        )}
+      </div>
+
+      {isLeaveOpen && (
+        <LeaveRequestDialog
+          onClose={() => setIsLeaveOpen(false)}
+          onSubmitted={() => setLeaveRefreshKey(k => k + 1)}
+        />
+      )}
+    </div>
+  );
+}
 
 export default AttendancePortal;

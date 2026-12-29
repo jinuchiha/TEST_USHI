@@ -80,9 +80,10 @@ body, .panel, input, textarea, select, button, a, .card {
 .btn-primary:active, .btn-accent:active, .btn-secondary:active, .btn-ghost:active {
   transform: translateY(1px);
 }
-.btn-accent { background: var(--color-accent); }
+.btn-primary, .dark .btn-primary { background: var(--color-action); color: var(--color-on-action); }
+.btn-primary:hover, .dark .btn-primary:hover { background: var(--color-action-hover); color: var(--color-on-action); }
+.btn-accent, .dark .btn-accent { background: var(--color-accent); color: var(--color-on-accent); }
 .btn-accent:hover { background: var(--color-accent-dark); }
-.dark .btn-accent { color: #14100B; }
 .dark .btn-accent:hover { background: var(--color-accent-light); }
 .btn-ghost { border-radius: var(--radius-sm); }
 
@@ -120,3 +121,35 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 }
 .stagger-children > * { animation-duration: 180ms; animation-delay: 0s !important; }
 .animate-float, .animate-pulse-glow, .animate-border-glow { animation: none; }
+
+/* ---------- Shell ---------- */
+/* Room at the end of every page for the floating "Ask" chip, so it never sits on pagination or the last row. */
+.rv-main { padding-bottom: 4.5rem; }
+@media print { .rv-main { padding-bottom: 0; } }
+
+/* Sidebar list: thin scrollbar on the dark rail, and a fade so the last item never looks cut in half. */
+.rv-nav-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-sidebar-hover) transparent;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+/* Tab bar: scrolls sideways on narrow screens; edges fade where more tabs are hidden. */
+.rv-tabs { scrollbar-width: none; scroll-snap-type: x proximity; }
+.rv-tabs::-webkit-scrollbar { display: none; }
+.rv-tabs[data-fade='end'] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+}
+.rv-tabs[data-fade='start'] {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+}
+.rv-tabs[data-fade='both'] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+}
+
+/* Keyboard hints mean nothing on a touch screen. */
+@media (pointer: coarse) { .rv-key-hint { display: none; } }

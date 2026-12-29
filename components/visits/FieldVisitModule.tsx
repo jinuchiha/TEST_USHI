@@ -1,8 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
 import { formatCurrency, formatDate } from '../../utils';
-import { ICONS } from '../../constants';
 import { useFeedback } from '../../src/contexts/FeedbackContext';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type VisitOutcome =
@@ -54,17 +55,44 @@ const OUTCOMES: VisitOutcome[] = [
   'Not Available', 'Locked Premises', 'Wrong Address', 'Premises Vacant', 'Other',
 ];
 
-const OUTCOME_COLORS: Record<VisitOutcome, string> = {
-  'Met Debtor': 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-  'Family Member Met': 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-  'PTP Given': 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400',
-  'Refused to Pay': 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-  'Not Available': 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  'Locked Premises': 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-  'Wrong Address': 'bg-red-200 text-red-800 dark:bg-red-900/40 dark:text-red-300',
-  'Premises Vacant': 'bg-gray-200 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
-  'Other': 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400',
+/** Only outcomes that are a real warning state carry a tone; the rest draw in ink. */
+const OUTCOME_TONE: Partial<Record<VisitOutcome, string>> = {
+  'Refused to Pay': 'text-[var(--color-danger)]',
+  'Wrong Address': 'text-[var(--color-danger)]',
+  'Not Available': 'text-[var(--color-warning)]',
+  'Locked Premises': 'text-[var(--color-warning)]',
+  'Premises Vacant': 'text-[var(--color-warning)]',
 };
+
+const OUTCOME_LABEL: Record<VisitOutcome, string> = {
+  'Met Debtor': 'Met debtor',
+  'Family Member Met': 'Family member met',
+  'PTP Given': 'PTP given',
+  'Refused to Pay': 'Refused to pay',
+  'Not Available': 'Not available',
+  'Locked Premises': 'Locked premises',
+  'Wrong Address': 'Wrong address',
+  'Premises Vacant': 'Premises vacant',
+  'Other': 'Other',
+};
+
+const NEXT_ACTION_LABEL: Record<NextAction, string> = {
+  None: 'None',
+  Revisit: 'Revisit',
+  Escalate: 'Escalate',
+  'Mark Untraceable': 'Mark untraceable',
+  Resolved: 'Resolved',
+};
+
+const DATE_FILTER_LABEL = { today: 'Today', week: '7 days', month: '30 days', all: 'All' } as const;
+
+const BROWSER_ONLY_NOTE = 'Saved in this browser only. Not shared with your team and lost if browser data is cleared.';
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const FIELD_CLASS =
+  'w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-[13px] text-text-primary focus:border-[var(--color-accent)] focus:outline-none';
+const LABEL_CLASS = 'mb-1 block text-[12px] font-medium text-text-secondary';
+const TH_CLASS = 'px-4 py-2.5 text-left text-[12px] font-medium text-text-tertiary';
+const LINK_CLASS = 'text-text-primary underline underline-offset-2 hover:text-[var(--color-accent)]';
 
 const FieldVisitModule: React.FC<FieldVisitModuleProps> = ({ cases, currentUser, onSelectCase }) => {
   const [visits, setVisits] = useState<FieldVisit[]>(load);
@@ -107,6 +135,7 @@ const FieldVisitModule: React.FC<FieldVisitModuleProps> = ({ cases, currentUser,
   // Auto-fill address from debtor when case selected
   React.useEffect(() => {
     if (selectedCase && !formAddress) setFormAddress(selectedCase.debtor.address || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- prefill only when the picked case changes
   }, [selectedCase]);
 
   const resetForm = () => {
@@ -227,7 +256,13 @@ const FieldVisitModule: React.FC<FieldVisitModuleProps> = ({ cases, currentUser,
     const todays = myVisits.filter(v => v.visitDate.startsWith(today));
     const successful = myVisits.filter(v => ['Met Debtor', 'Family Member Met', 'PTP Given'].includes(v.outcome));
     const ptpVisits = myVisits.filter(v => v.outcome === 'PTP Given');
-    const totalPtp = ptpVisits.reduce((s, v) => s + (v.ptpAmount || 0), 0);
+    // PTP amounts are kept per case currency: amounts in different currencies are never added together.
+    const ptpByCurrency: Record<string, number> = {};
+    ptpVisits.forEach(v => {
+      if (!v.ptpAmount) return;
+      const currency = cases.find(c => c.id === v.caseId)?.loan.currency || 'AED';
+      ptpByCurrency[currency] = (ptpByCurrency[currency] || 0) + v.ptpAmount;
+    });
     const upcomingRevisits = myVisits.filter(v => v.nextVisitDate && new Date(v.nextVisitDate) >= new Date()).length;
     return {
       total: myVisits.length,
@@ -235,10 +270,10 @@ const FieldVisitModule: React.FC<FieldVisitModuleProps> = ({ cases, currentUser,
       successful: successful.length,
       successRate: myVisits.length > 0 ? Math.round((successful.length / myVisits.length) * 100) : 0,
       ptpCount: ptpVisits.length,
-      ptpAmount: totalPtp,
+      ptpByCurrency,
       revisitsScheduled: upcomingRevisits,
     };
-  }, [myVisits]);
+  }, [myVisits, cases]);
 
   const upcomingVisits = useMemo(() => {
     return myVisits
@@ -249,72 +284,68 @@ const FieldVisitModule: React.FC<FieldVisitModuleProps> = ({ cases, currentUser,
 
   const getCase = (id: string) => cases.find(c => c.id === id);
 
+  const ptpEntries = Object.entries(stats.ptpByCurrency);
+  const closeForm = () => { setShowForm(false); resetForm(); };
+
   return (
-    <div className="space-y-6 animate-page-enter">
-      {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            {ICONS.mapPin('w-7 h-7')}
-            Field Visits
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Log debtor field visits with GPS, photo, and outcome</p>
-        </div>
-        <button onClick={openAdd} className="btn-primary px-4 py-2.5 text-sm flex items-center gap-2">
-          {ICONS.plus('w-4 h-4')} Log Visit
-        </button>
+    <div className="space-y-5 animate-page-enter">
+      <PageHeader
+        title="Field visits"
+        meta="Log debtor field visits with location, photo and outcome."
+        actions={<HeaderButton primary onClick={openAdd}>Log visit</HeaderButton>}
+      />
+
+      <p className="text-[12px] text-[var(--color-warning)]">{BROWSER_ONLY_NOTE}</p>
+
+      <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-3 lg:grid-cols-6`}>
+        <KpiCell label="Visits logged" value={stats.total} />
+        <KpiCell label="Today" value={stats.today} />
+        <KpiCell
+          label="Debtor or family met"
+          value={stats.total > 0 ? stats.successful : '—'}
+          sub={stats.total > 0 ? `${stats.successRate}% of visits` : undefined}
+        />
+        <KpiCell label="PTP given" value={stats.total > 0 ? stats.ptpCount : '—'} />
+        <KpiCell
+          label="PTP amount"
+          value={ptpEntries.length > 0 ? ptpEntries.map(([currency, amount]) => formatCurrency(amount, currency)).join(' · ') : '—'}
+        />
+        <KpiCell label="Revisits scheduled" value={stats.revisitsScheduled} />
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-        {[
-          { label: 'Total Visits', value: stats.total, color: 'text-text-primary' },
-          { label: 'Today', value: stats.today, color: 'text-blue-600' },
-          { label: 'Successful', value: stats.successful, color: 'text-emerald-600' },
-          { label: 'Success Rate', value: `${stats.successRate}%`, color: stats.successRate >= 50 ? 'text-emerald-600' : 'text-amber-600' },
-          { label: 'PTPs', value: stats.ptpCount, color: 'text-cyan-600' },
-          { label: 'PTP Amount', value: formatCurrency(stats.ptpAmount, 'AED'), color: 'text-cyan-600' },
-          { label: 'Revisits Due', value: stats.revisitsScheduled, color: 'text-orange-600' },
-        ].map(k => (
-          <div key={k.label} className="panel p-3">
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-base font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Upcoming Revisits */}
       {upcomingVisits.length > 0 && (
-        <div className="panel p-4 border-l-4 border-orange-400">
-          <h3 className="text-sm font-bold text-text-primary mb-2">Scheduled Revisits</h3>
-          <div className="space-y-1.5">
+        <section className={`${PANEL_CLASS} p-4`}>
+          <h2 className="mb-2 text-[14px] font-semibold text-text-primary">Scheduled revisits</h2>
+          <ul className="divide-y divide-[var(--color-border)]">
             {upcomingVisits.map(v => {
               const c = getCase(v.caseId);
               return (
-                <div key={v.id} className="flex items-center justify-between text-xs">
-                  <button onClick={() => onSelectCase(v.caseId)} className="font-semibold hover:text-[var(--color-primary)]">
-                    {c?.debtor.name || 'Unknown'} — {c?.loan.accountNumber}
+                <li key={v.id} className="flex items-center justify-between gap-3 py-1.5 text-[13px]">
+                  <button type="button" onClick={() => onSelectCase(v.caseId)} className="text-left text-text-primary hover:underline">
+                    {c?.debtor.name || 'Case not found'}
+                    {c && <span className="ml-2 font-mono text-[12px] text-text-tertiary">{c.loan.accountNumber}</span>}
                   </button>
-                  <span className="text-text-secondary">{formatDate(v.nextVisitDate!)} • {v.city || v.addressVisited.slice(0, 30)}</span>
-                </div>
+                  <span className="shrink-0 text-[12px] text-text-secondary">
+                    <span className="font-mono">{formatDate(v.nextVisitDate!)}</span> · {v.city || v.addressVisited.slice(0, 30)}
+                  </span>
+                </li>
               );
             })}
-          </div>
-        </div>
+          </ul>
+        </section>
       )}
 
-      {/* Add/Edit Form */}
       {showForm && (
-        <div className="panel p-5 space-y-4 animate-fade-in-up">
+        <section className={`${PANEL_CLASS} space-y-4 p-5`}>
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-text-primary">{editingId ? 'Edit' : 'Log'} Field Visit</h3>
-            <button onClick={() => { setShowForm(false); resetForm(); }} className="text-text-secondary hover:text-text-primary">{ICONS.close('w-5 h-5')}</button>
+            <h2 className="text-[15px] font-semibold text-text-primary">{editingId ? 'Edit field visit' : 'Log field visit'}</h2>
+            <HeaderButton onClick={closeForm}>Close</HeaderButton>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Case *</label>
-              <select value={formCaseId} onChange={e => setFormCaseId(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg">
+              <label htmlFor="fv-case" className={LABEL_CLASS}>Case (required)</label>
+              <select id="fv-case" value={formCaseId} onChange={e => setFormCaseId(e.target.value)} className={FIELD_CLASS}>
                 <option value="">Select case</option>
                 {myCases.slice(0, 200).map(c => (
                   <option key={c.id} value={c.id}>{c.debtor.name} — {c.loan.accountNumber}</option>
@@ -322,161 +353,178 @@ const FieldVisitModule: React.FC<FieldVisitModuleProps> = ({ cases, currentUser,
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Visit Date/Time *</label>
-              <input type="datetime-local" value={formDate} onChange={e => setFormDate(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" />
+              <label htmlFor="fv-date" className={LABEL_CLASS}>Visit date and time (required)</label>
+              <input id="fv-date" type="datetime-local" value={formDate} onChange={e => setFormDate(e.target.value)} className={`${FIELD_CLASS} font-mono`} />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Outcome *</label>
-              <select value={formOutcome} onChange={e => setFormOutcome(e.target.value as VisitOutcome)} className="w-full px-3 py-2 text-sm rounded-lg">
-                {OUTCOMES.map(o => <option key={o} value={o}>{o}</option>)}
+              <label htmlFor="fv-outcome" className={LABEL_CLASS}>Outcome (required)</label>
+              <select id="fv-outcome" value={formOutcome} onChange={e => setFormOutcome(e.target.value as VisitOutcome)} className={FIELD_CLASS}>
+                {OUTCOMES.map(o => <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>)}
               </select>
             </div>
             <div className="lg:col-span-2">
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Address Visited *</label>
-              <input value={formAddress} onChange={e => setFormAddress(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" placeholder="Building, street, area..." />
+              <label htmlFor="fv-address" className={LABEL_CLASS}>Address visited (required)</label>
+              <input id="fv-address" value={formAddress} onChange={e => setFormAddress(e.target.value)} className={FIELD_CLASS} placeholder="Building, street, area" />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">City / Emirate</label>
-              <input value={formCity} onChange={e => setFormCity(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" placeholder="Dubai / Sharjah / Karachi" />
+              <label htmlFor="fv-city" className={LABEL_CLASS}>City or emirate</label>
+              <input id="fv-city" value={formCity} onChange={e => setFormCity(e.target.value)} className={FIELD_CLASS} />
             </div>
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap">
-            <button onClick={captureGps} disabled={gpsCapturing} className="btn-secondary px-4 py-2 text-xs flex items-center gap-2 disabled:opacity-40">
-              {ICONS.mapPin('w-4 h-4')} {gpsCapturing ? 'Getting GPS...' : (formGpsLat ? 'Re-capture GPS' : 'Capture GPS')}
-            </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <HeaderButton onClick={captureGps} disabled={gpsCapturing}>
+              {gpsCapturing ? 'Getting location' : (formGpsLat ? 'Capture location again' : 'Capture location')}
+            </HeaderButton>
             {formGpsLat !== null && formGpsLng !== null && (
-              <a href={`https://maps.google.com/?q=${formGpsLat},${formGpsLng}`} target="_blank" rel="noopener" className="text-xs text-[var(--color-primary)] hover:underline">
-                {formGpsLat.toFixed(5)}, {formGpsLng.toFixed(5)} (open in maps)
+              <a href={`https://maps.google.com/?q=${formGpsLat},${formGpsLng}`} target="_blank" rel="noopener noreferrer" className={`text-[12px] ${LINK_CLASS}`}>
+                <span className="font-mono">{formGpsLat.toFixed(5)}, {formGpsLng.toFixed(5)}</span> (open in maps)
               </a>
             )}
             <div className="flex items-center gap-2">
-              <input type="file" accept="image/*" onChange={handlePhoto} className="text-xs" />
-              {formPhoto && <span className="text-[11px] text-emerald-600">✓ {formPhoto.name}</span>}
+              <input type="file" accept="image/*" onChange={handlePhoto} aria-label="Visit photo" className="text-[12px] text-text-secondary" />
+              {formPhoto && <span className="text-[12px] text-text-secondary">Attached: {formPhoto.name}</span>}
             </div>
           </div>
 
           {formOutcome === 'PTP Given' && (
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">PTP Amount</label>
-              <input type="number" value={formPtpAmount} onChange={e => setFormPtpAmount(e.target.value)} className="w-full sm:w-1/3 px-3 py-2 text-sm rounded-lg" placeholder="0.00" />
+              <label htmlFor="fv-ptp" className={LABEL_CLASS}>
+                PTP amount{selectedCase ? ` (${selectedCase.loan.currency})` : ''}
+              </label>
+              <input id="fv-ptp" type="number" value={formPtpAmount} onChange={e => setFormPtpAmount(e.target.value)} className={`${FIELD_CLASS} font-mono sm:w-1/3`} placeholder="0.00" />
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-text-secondary mb-1">Notes</label>
-            <textarea value={formNotes} onChange={e => setFormNotes(e.target.value)} rows={2} className="w-full px-3 py-2 text-sm rounded-lg resize-none" placeholder="What happened on the visit..." />
+            <label htmlFor="fv-notes" className={LABEL_CLASS}>Notes</label>
+            <textarea id="fv-notes" value={formNotes} onChange={e => setFormNotes(e.target.value)} rows={2} className={`${FIELD_CLASS} resize-none`} placeholder="What happened on the visit" />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Next Action</label>
-              <select value={formNextAction} onChange={e => setFormNextAction(e.target.value as NextAction)} className="w-full px-3 py-2 text-sm rounded-lg">
-                {(['None', 'Revisit', 'Escalate', 'Mark Untraceable', 'Resolved'] as NextAction[]).map(a => <option key={a} value={a}>{a}</option>)}
+              <label htmlFor="fv-next" className={LABEL_CLASS}>Next action</label>
+              <select id="fv-next" value={formNextAction} onChange={e => setFormNextAction(e.target.value as NextAction)} className={FIELD_CLASS}>
+                {(['None', 'Revisit', 'Escalate', 'Mark Untraceable', 'Resolved'] as NextAction[]).map(a => <option key={a} value={a}>{NEXT_ACTION_LABEL[a]}</option>)}
               </select>
             </div>
             {formNextAction === 'Revisit' && (
               <div>
-                <label className="block text-xs font-semibold text-text-secondary mb-1">Next Visit Date</label>
-                <input type="date" value={formNextDate} onChange={e => setFormNextDate(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" />
+                <label htmlFor="fv-next-date" className={LABEL_CLASS}>Next visit date</label>
+                <input id="fv-next-date" type="date" value={formNextDate} onChange={e => setFormNextDate(e.target.value)} className={`${FIELD_CLASS} font-mono`} />
               </div>
             )}
           </div>
 
           <div className="flex gap-2">
-            <button onClick={handleSave} disabled={!formCaseId || !formAddress || !formDate} className="btn-primary px-5 py-2 text-sm disabled:opacity-40">
-              {editingId ? 'Update' : 'Save'} Visit
-            </button>
-            <button onClick={() => { setShowForm(false); resetForm(); }} className="btn-secondary px-5 py-2 text-sm">Cancel</button>
+            <HeaderButton primary onClick={handleSave} disabled={!formCaseId || !formAddress || !formDate}>
+              {editingId ? 'Update visit' : 'Save visit'}
+            </HeaderButton>
+            <HeaderButton onClick={closeForm}>Cancel</HeaderButton>
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Filters */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search debtor / account / address / city..." className="px-3 py-2 text-sm rounded-lg flex-1 min-w-[200px]" />
-        <select value={filterOutcome} onChange={e => setFilterOutcome(e.target.value)} className="px-3 py-2 text-sm rounded-lg">
-          <option value="all">All Outcomes</option>
-          {OUTCOMES.map(o => <option key={o} value={o}>{o}</option>)}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder="Search debtor, account, address or city"
+          aria-label="Search visits"
+          className={`${FIELD_CLASS} min-w-[200px] flex-1`}
+        />
+        <select value={filterOutcome} onChange={e => setFilterOutcome(e.target.value)} aria-label="Outcome" className={`${FIELD_CLASS} sm:w-auto`}>
+          <option value="all">All outcomes</option>
+          {OUTCOMES.map(o => <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>)}
         </select>
-        <div className="flex bg-[var(--color-bg-tertiary)] rounded-lg p-0.5">
+        <div role="group" aria-label="Date range" className="flex overflow-hidden rounded-md border border-[var(--color-border-strong)]">
           {(['today', 'week', 'month', 'all'] as const).map(d => (
-            <button key={d} onClick={() => setFilterDate(d)} className={`px-3 py-1.5 text-xs font-semibold rounded-md ${filterDate === d ? 'bg-[var(--color-primary)] text-white' : 'text-text-secondary'}`}>
-              {d === 'today' ? 'Today' : d === 'week' ? '7 Days' : d === 'month' ? '30 Days' : 'All'}
+            <button
+              key={d}
+              type="button"
+              aria-pressed={filterDate === d}
+              onClick={() => setFilterDate(d)}
+              className={`border-r border-[var(--color-border-strong)] px-3 py-2 text-[13px] last:border-r-0 ${
+                filterDate === d ? 'bg-[var(--color-bg-tertiary)] font-medium text-text-primary' : 'bg-[var(--color-bg-elevated)] text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              {DATE_FILTER_LABEL[d]}
             </button>
           ))}
         </div>
       </div>
 
-      {/* List */}
       {filtered.length === 0 ? (
-        <div className="panel p-12 text-center">
-          <p className="text-text-secondary text-sm">No field visits in this range.</p>
-          <p className="text-text-tertiary text-xs mt-1">Click "Log Visit" to record one.</p>
+        <div className={`${PANEL_CLASS} px-4 py-12 text-center`}>
+          <p className="text-[13px] text-text-secondary">
+            {myVisits.length === 0 ? 'No field visits logged in this browser.' : 'No field visits match these filters.'}
+          </p>
         </div>
       ) : (
-        <div className="panel overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className={`${PANEL_CLASS} overflow-x-auto`}>
+          <table className="w-full text-[13px]">
             <thead>
               <tr className="bg-[var(--color-bg-tertiary)]">
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Debtor</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Date</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Outcome</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Address</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">City</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">GPS</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Officer</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Next</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Photo</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Actions</th>
+                <th className={TH_CLASS}>Debtor</th>
+                <th className={TH_CLASS}>Date</th>
+                <th className={TH_CLASS}>Outcome</th>
+                <th className={TH_CLASS}>Address</th>
+                <th className={TH_CLASS}>City</th>
+                <th className={TH_CLASS}>Location</th>
+                <th className={TH_CLASS}>Officer</th>
+                <th className={TH_CLASS}>Next</th>
+                <th className={TH_CLASS}>Photo</th>
+                <th className={TH_CLASS}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map(v => {
                 const c = getCase(v.caseId);
                 return (
-                  <tr key={v.id} className="border-t border-[var(--color-border)] hover:bg-[var(--color-bg-muted)]">
-                    <td className="py-3 px-4">
+                  <tr key={v.id} className="border-t border-[var(--color-border)]">
+                    <td className="px-4 py-2.5">
                       {c ? (
-                        <button onClick={() => onSelectCase(v.caseId)} className="text-left">
-                          <p className="text-sm font-semibold hover:text-[var(--color-primary)]">{c.debtor.name}</p>
-                          <p className="text-[11px] text-text-tertiary">{c.loan.accountNumber}</p>
+                        <button type="button" onClick={() => onSelectCase(v.caseId)} className="text-left hover:underline">
+                          <span className="block font-medium text-text-primary">{c.debtor.name}</span>
+                          <span className="block font-mono text-[12px] text-text-tertiary">{c.loan.accountNumber}</span>
                         </button>
                       ) : '—'}
                     </td>
-                    <td className="py-3 px-4 text-xs text-text-secondary">
+                    <td className="px-4 py-2.5 font-mono text-[12px] text-text-secondary">
                       <p>{new Date(v.visitDate).toLocaleDateString()}</p>
-                      <p className="text-[10px] text-text-tertiary">{new Date(v.visitDate).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</p>
+                      <p className="text-text-tertiary">{new Date(v.visitDate).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</p>
                     </td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2.5 py-1 text-[11px] font-bold rounded-full ${OUTCOME_COLORS[v.outcome]}`}>{v.outcome}</span>
-                      {v.ptpAmount && <p className="text-[10px] text-cyan-600 font-semibold mt-1">PTP: {formatCurrency(v.ptpAmount, c?.loan.currency || 'AED')}</p>}
+                    <td className="px-4 py-2.5">
+                      <span className={OUTCOME_TONE[v.outcome] || 'text-text-primary'}>{OUTCOME_LABEL[v.outcome] || v.outcome}</span>
+                      {v.ptpAmount ? (
+                        <p className="mt-0.5 font-mono text-[12px] text-text-primary">{formatCurrency(v.ptpAmount, c?.loan.currency || 'AED')}</p>
+                      ) : null}
                     </td>
-                    <td className="py-3 px-4 text-xs text-text-secondary max-w-[180px] truncate" title={v.addressVisited}>{v.addressVisited}</td>
-                    <td className="py-3 px-4 text-xs">{v.city || '—'}</td>
-                    <td className="py-3 px-4 text-xs">
+                    <td className="max-w-[180px] truncate px-4 py-2.5 text-text-secondary" title={v.addressVisited}>{v.addressVisited}</td>
+                    <td className="px-4 py-2.5 text-text-secondary">{v.city || '—'}</td>
+                    <td className="px-4 py-2.5">
                       {v.gpsLat && v.gpsLng ? (
-                        <a href={`https://maps.google.com/?q=${v.gpsLat},${v.gpsLng}`} target="_blank" rel="noopener" className="text-[var(--color-primary)] hover:underline">Open</a>
+                        <a href={`https://maps.google.com/?q=${v.gpsLat},${v.gpsLng}`} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>Open</a>
                       ) : '—'}
                     </td>
-                    <td className="py-3 px-4 text-xs text-text-secondary">{v.officerName}</td>
-                    <td className="py-3 px-4 text-xs">
+                    <td className="px-4 py-2.5 text-text-secondary">{v.officerName}</td>
+                    <td className="px-4 py-2.5">
                       {v.nextAction === 'None' ? '—' : (
-                        <span className={`text-[11px] font-semibold ${v.nextAction === 'Escalate' ? 'text-red-600' : v.nextAction === 'Revisit' ? 'text-orange-600' : 'text-text-secondary'}`}>
-                          {v.nextAction}
-                          {v.nextVisitDate && <span className="text-text-tertiary block text-[10px]">{formatDate(v.nextVisitDate)}</span>}
+                        <span className={v.nextAction === 'Escalate' ? 'text-[var(--color-danger)]' : 'text-text-primary'}>
+                          {NEXT_ACTION_LABEL[v.nextAction] || v.nextAction}
+                          {v.nextVisitDate && <span className="block font-mono text-[12px] text-text-tertiary">{formatDate(v.nextVisitDate)}</span>}
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="px-4 py-2.5">
                       {v.photo ? (
-                        <a href={v.photo.dataUrl} target="_blank" rel="noopener" className="text-xs text-[var(--color-primary)] hover:underline">View</a>
+                        <a href={v.photo.dataUrl} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>View</a>
                       ) : '—'}
                     </td>
-                    <td className="py-3 px-4">
-                      <div className="flex gap-1">
-                        <button onClick={() => openEdit(v)} className="px-2 py-1 text-[10px] font-semibold rounded bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-400">Edit</button>
-                        <button onClick={() => handleDelete(v.id)} className="px-2 py-1 text-[10px] font-semibold rounded bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400">Delete</button>
+                    <td className="px-4 py-2.5">
+                      <div className="flex gap-3">
+                        <button type="button" onClick={() => openEdit(v)} className="text-[13px] text-text-primary hover:underline">Edit</button>
+                        <button type="button" onClick={() => handleDelete(v.id)} className="text-[13px] text-[var(--color-danger)] hover:underline">Delete</button>
                       </div>
                     </td>
                   </tr>

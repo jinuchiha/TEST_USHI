@@ -1,10 +1,11 @@
 import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
-import { ICONS } from '../../constants';
 import { formatCurrency } from '../../utils';
 import { communicationApi } from '../../src/api';
 import type { BulkSendResult } from '../../src/api/communication.api';
 import { useFeedback } from '../../src/contexts/FeedbackContext';
+import PageHeader from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type Channel = 'sms' | 'whatsapp' | 'email';
@@ -102,10 +103,16 @@ interface RunResult {
 }
 
 const RESULT_STYLE: Record<BulkSendResult['status'], string> = {
-  sent: 'bg-emerald-100 text-emerald-700',
-  blocked: 'bg-amber-100 text-amber-700',
-  failed: 'bg-red-100 text-red-700',
+  sent: 'text-[var(--color-success)]',
+  blocked: 'text-[var(--color-warning)]',
+  failed: 'text-[var(--color-danger)]',
 };
+
+const CHANNEL_BUTTON: Record<Channel, string> = { sms: 'SMS', whatsapp: 'WhatsApp', email: 'Email' };
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const FIELD_CLASS = 'rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-[13px] text-text-primary focus:border-[var(--color-accent)] focus:outline-none';
+const TH_CLASS = 'px-4 py-2.5 text-left text-[12px] font-medium text-text-tertiary';
+const BUTTON_CLASS = 'h-8 rounded-md border border-[var(--color-border-strong)] px-3 text-[12px] font-medium text-text-secondary hover:bg-[var(--color-bg-tertiary)]';
 
 const errorText = (err: unknown) => {
   const status = (err as { status?: number })?.status;
@@ -235,37 +242,24 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
     : null;
 
   return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            {ICONS.email('w-7 h-7')}
-            Bulk Communication Center
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Mass send SMS / WhatsApp with templates — every message is compliance-checked and logged</p>
-        </div>
-      </div>
+    <div className="space-y-5 animate-page-enter">
+      <PageHeader
+        title="Bulk messages"
+        meta="Send one template by SMS, WhatsApp or email. Contact hours, the daily limit and Do-Not-Contact are checked per case before anything goes out."
+      />
 
       {!canBulkSend && (
-        <p role="note" className="panel p-3 text-xs text-text-secondary">
+        <p role="note" className={`${PANEL_CLASS} p-3 text-[13px] text-text-secondary`}>
           Bulk sending is limited to managers. Send individual messages from a case&apos;s Messages tab.
         </p>
       )}
 
-      {/* KPI strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3">
-        {[
-          { label: 'Filtered', value: stats.filtered, color: 'text-text-primary' },
-          { label: 'Selected', value: stats.selected, color: 'text-blue-600' },
-          { label: 'Eligible (this channel)', value: eligibleIds.length, color: 'text-emerald-600' },
-          { label: 'With phone', value: stats.withPhone, color: 'text-emerald-600' },
-          { label: 'With email', value: stats.withEmail, color: 'text-emerald-600' },
-        ].map(k => (
-          <div key={k.label} className="panel p-3">
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-lg font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </div>
-        ))}
+      <div className={KPI_GRID_CLASS}>
+        <KpiCell label="Match filters" value={stats.filtered} />
+        <KpiCell label="Selected" value={stats.selected} />
+        <KpiCell label="Eligible on this channel" value={eligibleIds.length} />
+        <KpiCell label="With phone" value={stats.withPhone} />
+        <KpiCell label="With email" value={stats.withEmail} />
       </div>
 
       {/* Channel selector */}
@@ -273,54 +267,55 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
         {(['sms', 'whatsapp', 'email'] as Channel[]).map(ch => (
           <button
             key={ch}
+            type="button"
+            aria-pressed={channel === ch}
             onClick={() => { setChannel(ch); setSelectedTemplateName(TEMPLATES.find(t => t.channel === ch)?.name || ''); }}
-            className={`px-4 py-2 text-sm font-semibold rounded-lg flex items-center gap-2 ${channel === ch ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-bg-tertiary)] text-text-secondary'}`}
+            className={`h-9 rounded-md border px-4 text-[13px] font-medium ${channel === ch ? 'border-[var(--color-accent)] text-[var(--color-accent)]' : 'border-[var(--color-border-strong)] text-text-secondary hover:bg-[var(--color-bg-tertiary)]'}`}
           >
-            {ch === 'sms' ? '📱' : ch === 'whatsapp' ? '💬' : '✉️'} {ch.toUpperCase()}
+            {CHANNEL_BUTTON[ch]}
           </button>
         ))}
       </div>
 
       {/* Template selector + preview */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="panel p-4 space-y-3">
-          <h3 className="text-sm font-bold">Pick Template</h3>
+        <div className={`${PANEL_CLASS} p-4 space-y-3`}>
+          <h3 className="text-[13px] font-semibold text-text-primary">Template</h3>
           <div className="space-y-1.5 max-h-[200px] overflow-y-auto">
             {channelTemplates.map(t => (
               <button
                 key={t.name}
+                type="button"
                 onClick={() => setSelectedTemplateName(t.name)}
-                className={`w-full text-left p-2.5 rounded-lg border text-xs ${selectedTemplateName === t.name ? 'border-[var(--color-primary)] bg-[var(--color-primary-glow)]' : 'border-[var(--color-border)] hover:bg-[var(--color-bg-muted)]'}`}
+                className={`w-full text-left p-2.5 rounded-md border text-[13px] ${selectedTemplateName === t.name ? 'border-[var(--color-accent)] bg-[var(--color-bg-tertiary)]' : 'border-[var(--color-border)] hover:bg-[var(--color-bg-tertiary)]'}`}
               >
-                <p className="font-semibold">{t.name}</p>
-                <div className="flex items-center gap-1 mt-1">
-                  <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${t.tone === 'reminder' ? 'bg-blue-100 text-blue-700' : t.tone === 'firm' ? 'bg-amber-100 text-amber-700' : t.tone === 'final' ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                    {t.tone}
-                  </span>
-                  <span className="text-[9px] text-text-tertiary">{t.language}</span>
-                  {t.channel !== 'email' && !isBulkReady(t) && <span className="text-[9px] text-amber-700">preview only — per-case amounts</span>}
+                <p className="font-medium text-text-primary">{t.name}</p>
+                <div className="flex items-center gap-2 mt-1 text-[12px] text-text-tertiary">
+                  <span>{t.tone}</span>
+                  <span>{t.language}</span>
+                  {t.channel !== 'email' && !isBulkReady(t) && <span className="text-[var(--color-warning)]">preview only — per-case amounts</span>}
                 </div>
               </button>
             ))}
           </div>
         </div>
 
-        <div className="panel p-4 space-y-3">
+        <div className={`${PANEL_CLASS} p-4 space-y-3`}>
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold">Preview</h3>
-            <select value={previewCaseId || filtered[0]?.id || ''} onChange={e => setPreviewCaseId(e.target.value)} className="px-2 py-1 text-xs rounded-lg max-w-[180px]">
+            <h3 className="text-[13px] font-semibold text-text-primary">Preview</h3>
+            <select aria-label="Preview case" value={previewCaseId || filtered[0]?.id || ''} onChange={e => setPreviewCaseId(e.target.value)} className={`${FIELD_CLASS} max-w-[180px] py-1`}>
               {filtered.slice(0, 30).map(c => <option key={c.id} value={c.id}>{c.debtor.name}</option>)}
             </select>
           </div>
           {selectedTemplate && previewCase ? (
-            <div className="p-3 rounded-lg bg-[var(--color-bg-tertiary)] text-xs whitespace-pre-line max-h-[200px] overflow-y-auto">
+            <div className="p-3 rounded-md bg-[var(--color-bg-tertiary)] text-[13px] text-text-primary whitespace-pre-line max-h-[200px] overflow-y-auto">
               {renderTemplate(selectedTemplate, previewCase, currentUser.name)}
             </div>
           ) : (
-            <p className="text-xs text-text-tertiary">No preview available.</p>
+            <p className="text-[13px] text-text-tertiary">No preview available.</p>
           )}
           {selectedTemplate && channel !== 'email' && !templateReady && (
-            <p className="text-[11px] text-amber-700">
+            <p className="text-[12px] text-[var(--color-warning)]">
               This template needs per-case settlement amounts, which bulk send cannot fill. Send it from the case page instead.
             </p>
           )}
@@ -328,21 +323,23 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
       </div>
 
       {/* Filters + recipients */}
-      <div className="panel p-4 space-y-3">
+      <div className={`${PANEL_CLASS} p-4 space-y-3`}>
         <div className="flex items-center justify-between flex-wrap gap-2">
-          <h3 className="text-sm font-bold">Recipients ({filtered.length} match filters, {stats.selected} selected)</h3>
+          <h3 className="text-[13px] font-semibold text-text-primary">
+            Recipients <span className="font-normal text-text-tertiary">· <span className="font-mono">{filtered.length}</span> match filters, <span className="font-mono">{stats.selected}</span> selected</span>
+          </h3>
           <div className="flex gap-2">
-            <button onClick={selectAll} className="btn-secondary px-3 py-1.5 text-xs">Select All</button>
-            <button onClick={clearSelection} className="btn-secondary px-3 py-1.5 text-xs">Clear</button>
+            <button type="button" onClick={selectAll} className={BUTTON_CLASS}>Select all</button>
+            <button type="button" onClick={clearSelection} className={BUTTON_CLASS}>Clear</button>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <select value={filterBank} onChange={e => setFilterBank(e.target.value)} className="px-3 py-2 text-xs rounded-lg">
+          <select aria-label="Bank" value={filterBank} onChange={e => setFilterBank(e.target.value)} className={FIELD_CLASS}>
             <option value="all">All banks</option>
             {banks.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
-          <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="px-3 py-2 text-xs rounded-lg">
+          <select aria-label="Status" value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className={FIELD_CLASS}>
             <option value="all">All statuses</option>
             <option value="CB">CB</option>
             <option value="UNDER NEGO">UNDER NEGO</option>
@@ -350,101 +347,106 @@ const BulkComms: React.FC<BulkCommsProps> = ({ cases, currentUser }) => {
             <option value="Dispute">Dispute</option>
             <option value="WIP">WIP</option>
           </select>
-          <select value={filterDpdMin} onChange={e => setFilterDpdMin(Number(e.target.value))} className="px-3 py-2 text-xs rounded-lg">
-            <option value={0}>All DPD</option>
-            <option value={30}>DPD 30+</option>
-            <option value={60}>DPD 60+</option>
-            <option value={90}>DPD 90+</option>
-            <option value={180}>DPD 180+</option>
-            <option value={365}>1+ year</option>
+          <select aria-label="Case age" value={filterDpdMin} onChange={e => setFilterDpdMin(Number(e.target.value))} className={FIELD_CLASS}>
+            <option value={0}>Any case age</option>
+            <option value={30}>In CRM 30+ days</option>
+            <option value={60}>In CRM 60+ days</option>
+            <option value={90}>In CRM 90+ days</option>
+            <option value={180}>In CRM 180+ days</option>
+            <option value={365}>In CRM 1+ year</option>
           </select>
         </div>
 
-        <div className="overflow-x-auto max-h-[300px] overflow-y-auto">
-          <table className="w-full text-xs">
+        <div className="overflow-x-auto max-h-[300px] overflow-y-auto rounded-md border border-[var(--color-border)]">
+          <table className="w-full text-[13px]">
             <thead className="sticky top-0 bg-[var(--color-bg-tertiary)] z-10">
               <tr>
-                <th className="text-left py-2 px-3 w-8">
+                <th className={`${TH_CLASS} w-8`}>
                   <input type="checkbox"
+                    aria-label="Select all matching cases"
                     checked={filtered.length > 0 && filtered.every(c => selectedIds.has(c.id))}
                     onChange={(e) => e.target.checked ? selectAll() : clearSelection()}
                   />
                 </th>
-                <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Debtor</th>
-                <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Bank</th>
-                <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Status</th>
-                <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Balance</th>
-                <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Channel</th>
+                <th className={TH_CLASS}>Debtor</th>
+                <th className={TH_CLASS}>Bank</th>
+                <th className={TH_CLASS}>Status</th>
+                <th className={`${TH_CLASS} text-right`}>Balance</th>
+                <th className={TH_CLASS}>Contact</th>
               </tr>
             </thead>
             <tbody>
               {filtered.slice(0, MAX_BULK).map(c => {
                 const canReach = isReachable(c);
                 return (
-                  <tr key={c.id} className={`border-t border-[var(--color-border)] hover:bg-[var(--color-bg-muted)] ${!canReach ? 'opacity-50' : ''}`}>
-                    <td className="py-2 px-3">
-                      <input type="checkbox" checked={selectedIds.has(c.id)} onChange={() => toggleSelect(c.id)} disabled={!canReach} />
+                  <tr key={c.id} className={`border-t border-[var(--color-border)] ${!canReach ? 'opacity-60' : ''}`}>
+                    <td className="py-2 px-4">
+                      <input type="checkbox" aria-label={`Select ${c.debtor.name}`} checked={selectedIds.has(c.id)} onChange={() => toggleSelect(c.id)} disabled={!canReach} />
                     </td>
-                    <td className="py-2 px-3">
-                      <p className="font-semibold">{c.debtor.name}{c.debtor.isDnc && <span className="ml-1 text-[9px] font-bold text-red-600">DNC</span>}</p>
-                      <p className="text-[10px] text-text-tertiary">{c.loan.accountNumber}</p>
+                    <td className="py-2 px-4">
+                      <p className="font-medium text-text-primary">{c.debtor.name}{c.debtor.isDnc && <span className="ml-2 text-[12px] font-medium text-[var(--color-danger)]">Do not contact</span>}</p>
+                      <p className="text-[12px] font-mono text-text-tertiary">{c.loan.accountNumber}</p>
                     </td>
-                    <td className="py-2 px-3 text-text-secondary">{c.loan.bank}</td>
-                    <td className="py-2 px-3 text-text-secondary">{c.crmStatus}</td>
-                    <td className="py-2 px-3 font-semibold">{formatCurrency(c.loan.currentBalance, c.loan.currency)}</td>
-                    <td className="py-2 px-3">
-                      {canReach ? <span className="text-emerald-600">✓ {channel}</span> : <span className="text-red-600">✗ no {channel === 'email' ? 'email' : 'phone'}</span>}
+                    <td className="py-2 px-4 text-text-secondary">{c.loan.bank}</td>
+                    <td className="py-2 px-4 text-text-secondary">{c.crmStatus}</td>
+                    <td className="py-2 px-4 text-right font-mono text-text-primary">{formatCurrency(c.loan.currentBalance, c.loan.currency)}</td>
+                    <td className="py-2 px-4">
+                      {canReach
+                        ? <span className="text-text-secondary">{channel === 'email' ? 'Email on file' : 'Phone on file'}</span>
+                        : <span className="text-[var(--color-danger)]">No {channel === 'email' ? 'email' : 'phone'}</span>}
                     </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          {filtered.length > MAX_BULK && <p className="text-center text-[10px] text-text-tertiary py-2">Showing {MAX_BULK} of {filtered.length}</p>}
+          {filtered.length === 0 && <p className="text-center text-[13px] text-text-tertiary py-6">No cases match these filters.</p>}
+          {filtered.length > MAX_BULK && <p className="text-center text-[12px] text-text-tertiary py-2">Showing {MAX_BULK} of {filtered.length}</p>}
         </div>
 
-        {tooMany && <p className="text-xs text-amber-700">Select at most {MAX_BULK} recipients per send.</p>}
+        {tooMany && <p className="text-[12px] text-[var(--color-warning)]">Select at most {MAX_BULK} recipients per send.</p>}
         <button
+          type="button"
           onClick={handleSend}
           disabled={sendDisabled}
-          className="btn-primary w-full py-3 text-sm font-bold disabled:opacity-40"
+          className="h-10 w-full rounded-md bg-[var(--color-action)] text-[13px] font-medium text-[var(--color-on-action)] hover:bg-[var(--color-action-hover)] disabled:cursor-not-allowed disabled:opacity-40"
         >
           {isSending
             ? `Sending to ${eligibleIds.length} recipient${eligibleIds.length !== 1 ? 's' : ''}…`
-            : `Send via ${channel.toUpperCase()} to ${eligibleIds.length} eligible recipient${eligibleIds.length !== 1 ? 's' : ''}`}
+            : `Send via ${CHANNEL_LABEL[channel]} to ${eligibleIds.length} eligible recipient${eligibleIds.length !== 1 ? 's' : ''}`}
         </button>
       </div>
 
       {/* Results of the last run (from the server, per case) */}
       {lastRun && (
-        <div className="panel" aria-label="Send results">
+        <div className={PANEL_CLASS} aria-label="Send results">
           <div className="p-3 border-b border-[var(--color-border)] flex flex-wrap items-center gap-3">
-            <h3 className="text-sm font-bold">Last send — {lastRun.templateName} ({lastRun.channel.toUpperCase()})</h3>
+            <h3 className="text-[13px] font-semibold text-text-primary">Last send — {lastRun.templateName} ({CHANNEL_LABEL[lastRun.channel]})</h3>
             {counts && lastRun.results.length > 0 && (
-              <p className="text-xs text-text-secondary">
-                <span className="font-semibold text-emerald-700">{counts.sent} sent</span> ·{' '}
-                <span className="font-semibold text-amber-700">{counts.blocked} blocked</span> ·{' '}
-                <span className="font-semibold text-red-700">{counts.failed} failed</span>
+              <p className="text-[12px] font-mono text-text-secondary">
+                <span className="text-[var(--color-success)]">{counts.sent} sent</span> ·{' '}
+                <span className="text-[var(--color-warning)]">{counts.blocked} blocked</span> ·{' '}
+                <span className="text-[var(--color-danger)]">{counts.failed} failed</span>
               </p>
             )}
           </div>
-          {lastRun.error && <p role="alert" className="p-3 text-xs font-medium text-red-700">{lastRun.error}</p>}
+          {lastRun.error && <p role="alert" className="p-3 text-[13px] font-medium text-[var(--color-danger)]">{lastRun.error}</p>}
           {lastRun.results.length > 0 && (
             <div className="overflow-x-auto max-h-[320px] overflow-y-auto">
-              <table className="w-full text-xs">
+              <table className="w-full text-[13px]">
                 <thead>
                   <tr className="bg-[var(--color-bg-tertiary)]">
-                    <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Debtor</th>
-                    <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Result</th>
-                    <th className="text-left py-2 px-3 text-[10px] font-semibold text-text-secondary">Reason</th>
+                    <th className={TH_CLASS}>Debtor</th>
+                    <th className={TH_CLASS}>Result</th>
+                    <th className={TH_CLASS}>Reason</th>
                   </tr>
                 </thead>
                 <tbody>
                   {lastRun.results.map(r => (
                     <tr key={r.caseId} className="border-t border-[var(--color-border)]">
-                      <td className="py-2 px-3">{caseById.get(r.caseId)?.debtor.name ?? r.caseId}</td>
-                      <td className="py-2 px-3"><span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${RESULT_STYLE[r.status]}`}>{r.status}</span></td>
-                      <td className="py-2 px-3 text-text-secondary">{r.reason ?? '—'}</td>
+                      <td className="py-2 px-4 text-text-primary">{caseById.get(r.caseId)?.debtor.name ?? r.caseId}</td>
+                      <td className="py-2 px-4"><span className={`text-[12px] font-medium ${RESULT_STYLE[r.status]}`}>{r.status}</span></td>
+                      <td className="py-2 px-4 text-text-secondary">{r.reason ?? '—'}</td>
                     </tr>
                   ))}
                 </tbody>

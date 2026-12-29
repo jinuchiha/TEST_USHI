@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ProductivityService } from './productivity.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -31,8 +31,13 @@ export class ProductivityController {
 
   @Patch('tasks/:id/:status')
   @ApiOperation({ summary: 'Update task status' })
-  async updateTask(@Param('id') id: string, @Param('status') status: 'in_progress' | 'completed' | 'skipped') {
-    const data = await this.productivityService.updateTaskStatus(id, status);
+  async updateTask(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('status') status: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') role: Role,
+  ) {
+    const data = await this.productivityService.updateTaskStatus(id, status, userId, role);
     return { data };
   }
 

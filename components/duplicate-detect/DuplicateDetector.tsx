@@ -1,7 +1,22 @@
 import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
-import { ICONS } from '../../constants';
 import { formatCurrency } from '../../utils';
+import { PageHeader } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+
+const FIELD = 'rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-2.5 py-1.5 text-[13px] text-text-primary';
+const NAME_MATCH_LIMIT = 500;
+const TYPE_LABEL: Record<LinkType, string> = {
+  cnic: 'Same CNIC', phone: 'Same phone', email: 'Same email', address: 'Same address', name: 'Similar names', employer: 'Same employer',
+};
+
+/** A total only means something when every case is in the same currency. */
+const sumIfOneCurrency = (cases: EnrichedCase[]): string | null => {
+  if (cases.length === 0) return null;
+  const currency = cases[0].loan.currency;
+  if (cases.some(c => c.loan.currency !== currency)) return null;
+  return formatCurrency(cases.reduce((sum, c) => sum + c.loan.currentBalance, 0), currency);
+};
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type LinkType = 'cnic' | 'phone' | 'email' | 'address' | 'name' | 'employer';
@@ -96,7 +111,7 @@ const DuplicateDetector: React.FC<DuplicateDetectorProps> = ({ cases, currentUse
       if (cs.length >= 2 && !result.some(r => cs.every(c => r.cases.find(x => x.id === c.id)))) {
         result.push({
           key: `phone-${k}`, type: 'phone',
-          label: `Same phone: +92${k}`,
+          label: `Same phone: ${k}`,
           cases: cs,
           totalBalance: cs.reduce((s, c) => s + c.loan.currentBalance, 0),
           totalRecovered: 0,
@@ -145,7 +160,7 @@ const DuplicateDetector: React.FC<DuplicateDetectorProps> = ({ cases, currentUse
     // ── Fuzzy name match (different CNIC/phone but similar name) ─────────
     // Limit comparison to avoid O(n²) explosion — only top 500 cases, only same bank
     const byBank = new Map<string, EnrichedCase[]>();
-    myCases.slice(0, 500).forEach(c => {
+    myCases.slice(0, NAME_MATCH_LIMIT).forEach(c => {
       if (!byBank.has(c.loan.bank)) byBank.set(c.loan.bank, []);
       byBank.get(c.loan.bank)!.push(c);
     });
@@ -167,7 +182,7 @@ const DuplicateDetector: React.FC<DuplicateDetectorProps> = ({ cases, currentUse
             } else {
               result.push({
                 key: `name-${a.id}-${b.id}`, type: 'name',
-                label: `Similar names @ ${a.loan.bank}: ${a.debtor.name} ≈ ${b.debtor.name}`,
+                label: `Similar names at ${a.loan.bank}: ${a.debtor.name} / ${b.debtor.name}`,
                 cases: [a, b],
                 totalBalance: a.loan.currentBalance + b.loan.currentBalance,
                 totalRecovered: 0,
@@ -195,8 +210,8 @@ const DuplicateDetector: React.FC<DuplicateDetectorProps> = ({ cases, currentUse
   }, [groups, filterType, minCases, search]);
 
   const stats = useMemo(() => {
-    const totalCases = new Set<string>();
-    groups.forEach(g => g.cases.forEach(c => totalCases.add(c.id)));
+    const linkedCases = new Map<string, EnrichedCase>();
+    groups.forEach(g => g.cases.forEach(c => linkedCases.set(c.id, c)));
     return {
       groups: groups.length,
       cnic: groups.filter(g => g.type === 'cnic').length,
@@ -204,117 +219,89 @@ const DuplicateDetector: React.FC<DuplicateDetectorProps> = ({ cases, currentUse
       email: groups.filter(g => g.type === 'email').length,
       address: groups.filter(g => g.type === 'address').length,
       name: groups.filter(g => g.type === 'name').length,
-      uniqueCasesInvolved: totalCases.size,
-      totalBalanceLinked: groups.reduce((s, g) => s + g.totalBalance, 0),
+      uniqueCasesInvolved: linkedCases.size,
+      linkedBalance: sumIfOneCurrency([...linkedCases.values()]),
     };
   }, [groups]);
 
-  const typeIcon: Record<LinkType, string> = {
-    cnic: '🪪', phone: '📞', email: '✉️', address: '🏠', name: '👤', employer: '💼',
-  };
-  const typeColor: Record<LinkType, string> = {
-    cnic: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-    phone: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-    email: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
-    address: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-    name: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-    employer: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-  };
+  const isFiltering = filterType !== 'all' || minCases > 2 || search !== '';
 
   return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            {ICONS.filter('w-7 h-7')}
-            Connected Debtors
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Same person across multiple banks, fake numbers, family clusters</p>
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Cases"
+        title="Connected debtors"
+        meta={
+          <>
+            Cases that share a CNIC, phone, email or address, or have similar debtor names at the same bank. A match is a lead to check, not proof.
+            {myCases.length > NAME_MATCH_LIMIT && ` Name matching covers the first ${NAME_MATCH_LIMIT} of ${myCases.length.toLocaleString()} cases.`}
+          </>
+        }
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8`}>
+          <KpiCell label="Groups" value={stats.groups} />
+          <KpiCell label="Same CNIC" value={stats.cnic} />
+          <KpiCell label="Same phone" value={stats.phone} />
+          <KpiCell label="Same email" value={stats.email} />
+          <KpiCell label="Same address" value={stats.address} />
+          <KpiCell label="Similar names" value={stats.name} />
+          <KpiCell label="Cases involved" value={stats.uniqueCasesInvolved} />
+          <KpiCell
+            label="Linked balance"
+            value={stats.linkedBalance ?? '—'}
+            sub={stats.uniqueCasesInvolved > 0 && !stats.linkedBalance ? 'Mixed currencies' : undefined}
+          />
         </div>
-      </div>
+      </PageHeader>
 
-      {/* KPI strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-        {[
-          { label: 'Groups', value: stats.groups, color: 'text-text-primary' },
-          { label: 'Same CNIC', value: stats.cnic, color: 'text-red-600' },
-          { label: 'Same Phone', value: stats.phone, color: 'text-blue-600' },
-          { label: 'Same Email', value: stats.email, color: 'text-purple-600' },
-          { label: 'Same Address', value: stats.address, color: 'text-amber-600' },
-          { label: 'Cases involved', value: stats.uniqueCasesInvolved, color: 'text-text-primary' },
-          { label: 'Linked balance', value: formatCurrency(stats.totalBalanceLinked, 'AED'), color: 'text-text-primary' },
-        ].map(k => (
-          <div key={k.label} className="panel p-3">
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-base font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="panel p-4 border-l-4 border-blue-400">
-        <h3 className="text-xs font-bold text-text-primary mb-1">Why this matters</h3>
-        <p className="text-[11px] text-text-secondary leading-relaxed">
-          <strong>Same CNIC across cases</strong> = one person defaulted on multiple Gulf bank loans. Bundle settlement / single negotiation.<br />
-          <strong>Same phone</strong> = could be family, fake number, or shared household. Cross-leverage.<br />
-          <strong>Same address</strong> = household members defaulted together. Plan one field visit.<br />
-          <strong>Similar names @ same bank</strong> = data entry errors or shell IDs.
-        </p>
-      </div>
-
-      {/* Filters */}
-      <div className="flex items-center gap-2 flex-wrap">
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search debtor or link..." className="px-3 py-2 text-sm rounded-lg flex-1 min-w-[200px]" />
-        <select value={filterType} onChange={e => setFilterType(e.target.value as any)} className="px-3 py-2 text-sm rounded-lg">
-          <option value="all">All Types</option>
-          <option value="cnic">🪪 Same CNIC</option>
-          <option value="phone">📞 Same Phone</option>
-          <option value="email">✉️ Same Email</option>
-          <option value="address">🏠 Same Address</option>
-          <option value="name">👤 Similar Names</option>
+      <div className="flex flex-wrap items-center gap-2 pt-5">
+        <input aria-label="Search debtor or link" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search debtor or link" className={`${FIELD} min-w-[200px] flex-1`} />
+        <select aria-label="Link type" value={filterType} onChange={e => setFilterType(e.target.value as 'all' | LinkType)} className={FIELD}>
+          <option value="all">All types</option>
+          <option value="cnic">Same CNIC</option>
+          <option value="phone">Same phone</option>
+          <option value="email">Same email</option>
+          <option value="address">Same address</option>
+          <option value="name">Similar names</option>
         </select>
-        <select value={minCases} onChange={e => setMinCases(Number(e.target.value))} className="px-3 py-2 text-sm rounded-lg">
+        <select aria-label="Minimum cases per group" value={minCases} onChange={e => setMinCases(Number(e.target.value))} className={FIELD}>
           <option value={2}>2+ cases per group</option>
           <option value={3}>3+ cases per group</option>
           <option value={5}>5+ cases per group</option>
         </select>
       </div>
 
-      {/* Groups */}
       {filtered.length === 0 ? (
-        <div className="panel p-12 text-center">
-          <p className="text-text-secondary text-sm">No connection groups found. ✓ Portfolio is clean.</p>
-        </div>
+        <p className="mt-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-12 text-center text-[13px] text-text-tertiary">
+          {isFiltering ? 'No groups match these filters.' : 'No shared identifiers found in these cases.'}
+        </p>
       ) : (
-        <div className="space-y-3">
+        <div className="mt-4 space-y-3">
           {filtered.slice(0, 50).map(g => (
-            <div key={g.key} className="panel overflow-hidden">
-              <div className="p-3 bg-[var(--color-bg-tertiary)] flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-lg">{typeIcon[g.type]}</span>
-                  <div>
-                    <p className="text-sm font-bold">{g.label}</p>
-                    <p className="text-[10px] text-text-tertiary">{g.cases.length} linked cases</p>
-                  </div>
+            <div key={g.key} className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--color-bg-tertiary)] px-3 py-2">
+                <div className="min-w-0">
+                  <p className="truncate text-[13px] font-medium text-text-primary">{g.label}</p>
+                  <p className="text-[12px] text-text-tertiary">
+                    {TYPE_LABEL[g.type]} · <span className="font-mono">{g.cases.length}</span> linked cases
+                  </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className={`px-2 py-1 text-[10px] font-bold rounded-full ${typeColor[g.type]}`}>{g.type.toUpperCase()}</span>
-                  <span className="text-xs font-bold">{formatCurrency(g.totalBalance, g.cases[0].loan.currency)}</span>
-                </div>
+                <span className="font-mono text-[13px] text-text-primary">{sumIfOneCurrency(g.cases) ?? 'Mixed currencies'}</span>
               </div>
               <div className="divide-y divide-[var(--color-border)]">
                 {g.cases.map(c => (
-                  <div key={c.id} onClick={() => onSelectCase(c.id)} className="p-3 hover:bg-[var(--color-bg-muted)] cursor-pointer flex items-center justify-between gap-3">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold truncate">{c.debtor.name}</p>
-                      <p className="text-[11px] text-text-tertiary truncate">{c.loan.bank} • {c.loan.accountNumber} • {c.crmStatus}/{c.subStatus || '—'}</p>
+                  <button key={c.id} type="button" onClick={() => onSelectCase(c.id)} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-[var(--color-bg-tertiary)]">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-medium text-text-primary">{c.debtor.name}</p>
+                      <p className="truncate text-[12px] text-text-tertiary">{c.loan.bank} · <span className="font-mono">{c.loan.accountNumber}</span> · {c.crmStatus}/{c.subStatus || '—'}</p>
                     </div>
-                    <span className="text-xs font-semibold flex-shrink-0">{formatCurrency(c.loan.currentBalance, c.loan.currency)}</span>
-                  </div>
+                    <span className="flex-shrink-0 font-mono text-[13px] text-text-primary">{formatCurrency(c.loan.currentBalance, c.loan.currency)}</span>
+                  </button>
                 ))}
               </div>
             </div>
           ))}
-          {filtered.length > 50 && <p className="text-center text-xs text-text-tertiary">Showing 50 of {filtered.length} groups</p>}
+          {filtered.length > 50 && <p className="text-center text-[12px] text-text-tertiary">Showing 50 of {filtered.length} groups</p>}
         </div>
       )}
     </div>

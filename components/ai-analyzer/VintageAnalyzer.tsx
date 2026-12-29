@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User, CRMStatus, SubStatus, ActionType } from '../../types';
-import { formatCurrency, formatDate } from '../../utils';
-import { ICONS } from '../../constants';
+import { formatCurrency, convertToAED } from '../../utils';
+import { PageHeader } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 // ── Vintage scoring ──────────────────────────────────────────────────────────
-// Strict, conservative recovery probability — based ONLY on case data.
-// Score 0-100. Lower = harder to recover. We bias toward pessimism.
+// Fixed-rule score worked out from the case record only. It is not a trained model and not a
+// measured recovery probability. Score 0-100; lower = harder to recover. The weights lean pessimistic.
 
 interface ScoreBreakdown {
   factor: string;
@@ -41,8 +42,8 @@ const scoreCase = (c: EnrichedCase): VintageScore => {
       case: c,
       score: 0,
       band: 'kill',
-      recommendation: 'WRITE-OFF — Cyber/fraud flag present',
-      reasoning: [{ factor: 'Cyber/Fraud', weight: 100, detail: 'Case marked as cyber/fraud — recovery near zero' }],
+      recommendation: 'Write-off candidate: cyber or fraud flag present',
+      reasoning: [{ factor: 'Cyber/Fraud', weight: 100, detail: 'Case marked as cyber or fraud' }],
       flags,
     };
   }
@@ -52,8 +53,8 @@ const scoreCase = (c: EnrichedCase): VintageScore => {
       case: c,
       score: 0,
       band: 'kill',
-      recommendation: 'WRITE-OFF — Death certificate on file',
-      reasoning: [{ factor: 'Death', weight: 100, detail: 'Debtor deceased — pursue estate or write off' }],
+      recommendation: 'Write-off candidate: death certificate on file',
+      reasoning: [{ factor: 'Death', weight: 100, detail: 'Debtor deceased. Pursue the estate or write off' }],
       flags,
     };
   }
@@ -63,8 +64,8 @@ const scoreCase = (c: EnrichedCase): VintageScore => {
       case: c,
       score: 0,
       band: 'kill',
-      recommendation: 'Already closed — no action',
-      reasoning: [{ factor: 'Status', weight: 100, detail: `Status is ${c.crmStatus} — case closed` }],
+      recommendation: 'Already withdrawn. No action',
+      reasoning: [{ factor: 'Status', weight: 100, detail: `Status is ${c.crmStatus}` }],
       flags,
     };
   }
@@ -77,16 +78,16 @@ const scoreCase = (c: EnrichedCase): VintageScore => {
   const caseAgeDays = daysSince(c.creationDate) ?? 0;
   if (caseAgeDays > 730) {
     score -= 35;
-    reasoning.push({ factor: 'Case age', weight: 35, detail: `${caseAgeDays} days old (>2yr) — historically <10% recovery` });
+    reasoning.push({ factor: 'Case age', weight: 35, detail: `${caseAgeDays} days old (over 2 years)` });
   } else if (caseAgeDays > 365) {
     score -= 22;
-    reasoning.push({ factor: 'Case age', weight: 22, detail: `${caseAgeDays} days old (>1yr) — recovery momentum lost` });
+    reasoning.push({ factor: 'Case age', weight: 22, detail: `${caseAgeDays} days old (over 1 year)` });
   } else if (caseAgeDays > 180) {
     score -= 12;
-    reasoning.push({ factor: 'Case age', weight: 12, detail: `${caseAgeDays} days old (>6mo) — bucket aged` });
+    reasoning.push({ factor: 'Case age', weight: 12, detail: `${caseAgeDays} days old (over 6 months)` });
   } else if (caseAgeDays > 90) {
     score -= 5;
-    reasoning.push({ factor: 'Case age', weight: 5, detail: `${caseAgeDays} days old — past prime collection window` });
+    reasoning.push({ factor: 'Case age', weight: 5, detail: `${caseAgeDays} days old (over 90 days)` });
   }
 
   // ── Last contact silence ───────────────────────────────────────────────
@@ -94,7 +95,7 @@ const scoreCase = (c: EnrichedCase): VintageScore => {
   if (sinceContact === null || sinceContact > 60) {
     score -= 18;
     reasoning.push({ factor: 'Contact silence', weight: 18, detail: sinceContact === null ? 'No recorded contact' : `${sinceContact} days since last contact` });
-    flags.push(sinceContact === null ? 'Never contacted' : `${sinceContact}d silence`);
+    flags.push(sinceContact === null ? 'Never contacted' : `${sinceContact} days silent`);
   } else if (sinceContact > 30) {
     score -= 10;
     reasoning.push({ factor: 'Contact silence', weight: 10, detail: `${sinceContact} days since last contact` });
@@ -122,21 +123,21 @@ const scoreCase = (c: EnrichedCase): VintageScore => {
 
   if (ptpActions.length > 0 && paymentActions.length === 0) {
     score -= 15;
-    reasoning.push({ factor: 'Broken PTPs', weight: 15, detail: `${ptpActions.length} PTPs given, 0 paid — pattern of broken promises` });
-    flags.push(`${ptpActions.length} broken PTPs`);
+    reasoning.push({ factor: 'Broken PTPs', weight: 15, detail: `${ptpActions.length} promises recorded, no payment recorded` });
+    flags.push(`${ptpActions.length} promises, no payment`);
   } else if (ptpActions.length >= 3 && paymentActions.length < ptpActions.length / 2) {
     score -= 8;
-    reasoning.push({ factor: 'PTP fulfillment', weight: 8, detail: `${paymentActions.length}/${ptpActions.length} PTPs paid — low fulfillment` });
+    reasoning.push({ factor: 'PTP fulfillment', weight: 8, detail: `${paymentActions.length} payments against ${ptpActions.length} promises` });
   } else if (paymentActions.length > 0) {
     score += 5;
-    reasoning.push({ factor: 'Payment history', weight: -5, detail: `${paymentActions.length} successful payment(s) — engaged debtor` });
+    reasoning.push({ factor: 'Payment history', weight: -5, detail: `${paymentActions.length} payment(s) recorded` });
   }
 
   // ── Effort exhaustion ──────────────────────────────────────────────────
   const totalActions = allActions.length;
   if (totalActions > 30 && paymentActions.length === 0) {
     score -= 20;
-    reasoning.push({ factor: 'Effort exhausted', weight: 20, detail: `${totalActions} actions logged, zero payment — diminishing returns` });
+    reasoning.push({ factor: 'Effort exhausted', weight: 20, detail: `${totalActions} actions logged, no payment` });
     flags.push('Effort exhausted');
   } else if (totalActions > 15 && paymentActions.length === 0) {
     score -= 10;
@@ -146,14 +147,14 @@ const scoreCase = (c: EnrichedCase): VintageScore => {
   // ── Tracing status (high signal) ───────────────────────────────────────
   if (c.tracingStatus === 'Tracing Not Avail' || c.subStatus === SubStatus.NOT_CONTACTABLE) {
     score -= 18;
-    reasoning.push({ factor: 'Untraceable', weight: 18, detail: 'No valid contact info — cannot reach debtor' });
+    reasoning.push({ factor: 'Untraceable', weight: 18, detail: 'Tracing not available or debtor not contactable' });
     flags.push('Untraceable');
   }
 
   // ── Active dispute / refusal ───────────────────────────────────────────
   if (c.crmStatus === CRMStatus.DISPUTE) {
     score -= 12;
-    reasoning.push({ factor: 'Dispute', weight: 12, detail: 'Open dispute — typically 6-12mo delay' });
+    reasoning.push({ factor: 'Dispute', weight: 12, detail: 'Open dispute' });
     flags.push('Dispute');
   }
   if (c.subStatus === SubStatus.REFUSE_TO_PAY || c.subStatus === SubStatus.NOT_INTERESTED_TO_PAY) {
@@ -165,7 +166,7 @@ const scoreCase = (c: EnrichedCase): VintageScore => {
   // ── Out of country (bigger problem in Gulf) ────────────────────────────
   if (c.subStatus === SubStatus.OUT_UAE || c.subStatus === SubStatus.OUT_UAE_PAKISTAN) {
     score -= 20;
-    reasoning.push({ factor: 'Out of country', weight: 20, detail: 'Debtor left jurisdiction — recovery extremely difficult' });
+    reasoning.push({ factor: 'Out of country', weight: 20, detail: 'Debtor is outside the UAE' });
     flags.push('Out of country');
   }
 
@@ -173,16 +174,16 @@ const scoreCase = (c: EnrichedCase): VintageScore => {
   const balance = c.loan.currentBalance;
   if (balance > 100000) {
     score -= 8;
-    reasoning.push({ factor: 'Large balance', weight: 8, detail: `${formatCurrency(balance, c.loan.currency)} — large lump-sum unlikely` });
+    reasoning.push({ factor: 'Large balance', weight: 8, detail: `Balance ${formatCurrency(balance, c.loan.currency)} is above 100,000` });
   } else if (balance < 5000) {
     score += 3;
-    reasoning.push({ factor: 'Small balance', weight: -3, detail: `${formatCurrency(balance, c.loan.currency)} — small enough for one-time settlement` });
+    reasoning.push({ factor: 'Small balance', weight: -3, detail: `Balance ${formatCurrency(balance, c.loan.currency)} is under 5,000` });
   }
 
   // ── Bucket / write-off proximity ───────────────────────────────────────
   if (c.loan.wod) {
     score -= 10;
-    reasoning.push({ factor: 'Write-off date set', weight: 10, detail: `Already written off on ${c.loan.wod}` });
+    reasoning.push({ factor: 'Write-off date set', weight: 10, detail: `Write-off date on file: ${c.loan.wod}` });
     flags.push('Write-off');
   }
 
@@ -194,16 +195,16 @@ const scoreCase = (c: EnrichedCase): VintageScore => {
   let recommendation: string;
   if (score >= 65) {
     band = 'high';
-    recommendation = 'PURSUE — full balance with payment plan';
+    recommendation = 'Pursue the full balance with a payment plan';
   } else if (score >= 40) {
     band = 'medium';
-    recommendation = 'SETTLE 30-50% — offer time-bound discount';
+    recommendation = 'Offer a time-bound settlement';
   } else if (score >= 20) {
     band = 'low';
-    recommendation = 'SETTLE 50-70% or final letter before write-off';
+    recommendation = 'Offer a deeper settlement or send a final letter before write-off';
   } else {
     band = 'kill';
-    recommendation = 'WRITE-OFF candidate — no further effort';
+    recommendation = 'Write-off candidate';
   }
 
   return { case: c, score, band, recommendation, reasoning, flags };
@@ -216,9 +217,24 @@ interface VintageAnalyzerProps {
   onSelectCase: (caseId: string) => void;
 }
 
+type BandFilter = 'all' | VintageScore['band'];
+
+const BAND_LABEL: Record<VintageScore['band'], string> = {
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  kill: 'Very low',
+};
+
+const PANEL_CLASS = 'overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const FIELD_CLASS =
+  'h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-[13px] text-text-primary';
+const TH_CLASS = 'px-3 py-2 text-left font-medium';
+const MAX_ROWS = 200;
+
 const VintageAnalyzer: React.FC<VintageAnalyzerProps> = ({ cases, onSelectCase }) => {
   const [vintageDays, setVintageDays] = useState(180);
-  const [bandFilter, setBandFilter] = useState<'all' | 'high' | 'medium' | 'low' | 'kill'>('all');
+  const [bandFilter, setBandFilter] = useState<BandFilter>('all');
   const [bankFilter, setBankFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -253,8 +269,8 @@ const VintageAnalyzer: React.FC<VintageAnalyzerProps> = ({ cases, onSelectCase }
     const medium = scored.filter(s => s.band === 'medium');
     const low = scored.filter(s => s.band === 'low');
     const kill = scored.filter(s => s.band === 'kill');
-    const totalBalance = scored.reduce((s, x) => s + x.case.loan.currentBalance, 0);
-    const recoverableProjection = scored.reduce((sum, x) => sum + x.case.loan.currentBalance * (x.score / 100), 0);
+    const totalBalance = scored.reduce((s, x) => s + convertToAED(x.case.loan.currentBalance, x.case.loan.currency), 0);
+    const recoverableProjection = scored.reduce((sum, x) => sum + convertToAED(x.case.loan.currentBalance, x.case.loan.currency) * (x.score / 100), 0);
     return {
       total: scored.length,
       high: high.length,
@@ -266,179 +282,165 @@ const VintageAnalyzer: React.FC<VintageAnalyzerProps> = ({ cases, onSelectCase }
     };
   }, [scored]);
 
-  const bandColor: Record<VintageScore['band'], string> = {
-    high: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-    medium: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-    low: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-    kill: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-  };
-  const bandLabel: Record<VintageScore['band'], string> = {
-    high: 'HIGH',
-    medium: 'MEDIUM',
-    low: 'LOW',
-    kill: 'KILL',
-  };
+  const hasCases = stats.total > 0;
 
   return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            {ICONS.lightbulb('w-7 h-7')}
-            Vintage Account Analyzer
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Strict AI scoring of aged accounts — recovery probability based on real case data</p>
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Analysis"
+        title="Vintage account scoring"
+        meta="Rule-based score for aged accounts, worked out in this browser from each case's own record. Not a prediction model."
+        actions={
+          <label className="flex items-center gap-2 text-[12px] text-text-secondary">
+            Case age
+            <select value={vintageDays} onChange={e => setVintageDays(Number(e.target.value))} className={FIELD_CLASS}>
+              <option value={90}>90 days or more</option>
+              <option value={180}>180 days or more</option>
+              <option value={365}>1 year or more</option>
+              <option value={730}>2 years or more</option>
+            </select>
+          </label>
+        }
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-2 sm:grid-cols-4 lg:grid-cols-7`}>
+          <KpiCell label="Aged cases" value={stats.total.toLocaleString()} />
+          <KpiCell label="High (65 and up)" value={stats.high.toLocaleString()} />
+          <KpiCell label="Medium (40 to 64)" value={stats.medium.toLocaleString()} />
+          <KpiCell label="Low (20 to 39)" value={stats.low.toLocaleString()} />
+          <KpiCell label="Very low (under 20)" value={stats.kill.toLocaleString()} />
+          <KpiCell label="Total balance (AED equivalent)" value={hasCases ? formatCurrency(stats.totalBalance, 'AED') : '\u2014'} />
+          <KpiCell
+            label="Score-weighted balance"
+            value={hasCases ? formatCurrency(Math.round(stats.recoverableProjection), 'AED') : '\u2014'}
+            sub="Balance x score / 100"
+          />
         </div>
-        <div className="flex items-center gap-2">
-          <label className="text-xs text-text-secondary">Vintage threshold</label>
-          <select value={vintageDays} onChange={e => setVintageDays(Number(e.target.value))} className="px-3 py-2 text-xs rounded-lg">
-            <option value={90}>90+ days</option>
-            <option value={180}>180+ days</option>
-            <option value={365}>1+ year</option>
-            <option value={730}>2+ years</option>
+      </PageHeader>
+
+      <div className="flex-1 space-y-5 pt-5">
+        <section className={`${PANEL_CLASS} p-4`} aria-labelledby="vintage-rules-title">
+          <h2 id="vintage-rules-title" className="mb-1.5 text-[13px] font-medium text-text-primary">How the score is worked out</h2>
+          <p className="text-[13px] leading-relaxed text-text-secondary">
+            Every case starts at 100. A cyber flag, a death certificate or a withdrawn status sets it to 0. Fixed points are then
+            taken off for case age (5 to 35), contact silence (4 to 18), non contact (12), non work (10), promises with no payment (15), few payments against promises (8),
+            many actions with no payment (10 or 20), untraceable (18), dispute (12), refusal (15), out of country (20), a balance
+            above 100,000 (8) and a write-off date (10). Points are added for payment history (5) and a balance under 5,000 (3).
+            The bands and the suggested action follow from the score alone: 65 and up pursue, 40 to 64 settle, 20 to 39 deeper
+            settlement or final letter, under 20 write-off candidate. The weights are fixed rules, not learned from past recoveries.
+            Score-weighted balance is each balance multiplied by its score, added up; it is an estimate, not a forecast of collections.
+          </p>
+        </section>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search debtor or account"
+            aria-label="Search debtor or account"
+            className={`${FIELD_CLASS} min-w-[200px] flex-1`}
+          />
+          <select value={bandFilter} onChange={e => setBandFilter(e.target.value as BandFilter)} aria-label="Band" className={FIELD_CLASS}>
+            <option value="all">All bands</option>
+            <option value="high">High (65 and up)</option>
+            <option value="medium">Medium (40 to 64)</option>
+            <option value="low">Low (20 to 39)</option>
+            <option value="kill">Very low (under 20)</option>
+          </select>
+          <select value={bankFilter} onChange={e => setBankFilter(e.target.value)} aria-label="Bank" className={FIELD_CLASS}>
+            <option value="all">All banks</option>
+            {banks.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
         </div>
-      </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-        {[
-          { label: 'Vintage Cases', value: stats.total, color: 'text-text-primary' },
-          { label: 'High (65+)', value: stats.high, color: 'text-emerald-600' },
-          { label: 'Medium (40-64)', value: stats.medium, color: 'text-amber-600' },
-          { label: 'Low (20-39)', value: stats.low, color: 'text-orange-600' },
-          { label: 'Kill (<20)', value: stats.kill, color: 'text-red-600' },
-          { label: 'Total Balance', value: formatCurrency(stats.totalBalance, 'AED'), color: 'text-text-primary' },
-          { label: 'AI Projection', value: formatCurrency(Math.round(stats.recoverableProjection), 'AED'), color: 'text-blue-600' },
-        ].map(k => (
-          <div key={k.label} className="panel p-3">
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-base font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="panel p-4 border-l-4 border-blue-400">
-        <h3 className="text-xs font-bold text-text-primary mb-1">How the score works (strict scoring)</h3>
-        <p className="text-[11px] text-text-secondary leading-relaxed">
-          Starts at 100. Hard kills (Cyber, Death, Withdrawn) → 0. Penalties: case age (-5 to -35), contact silence (-4 to -18), Non Contact (-12), Non Work (-10),
-          broken PTPs (-15), effort exhausted (-20), untraceable (-18), dispute (-12), refusal (-15), out of country (-20), large balance (-8). Bonus: payment history (+5), small balance (+3).
-          Bands: <span className="font-bold text-emerald-600">HIGH 65+</span> = pursue, <span className="font-bold text-amber-600">MEDIUM 40-64</span> = settle 30-50%, <span className="font-bold text-orange-600">LOW 20-39</span> = settle 50-70%, <span className="font-bold text-red-600">KILL &lt;20</span> = write-off.
-        </p>
-      </div>
-
-      {/* Filters */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search debtor / account..." className="px-3 py-2 text-sm rounded-lg flex-1 min-w-[200px]" />
-        <select value={bandFilter} onChange={e => setBandFilter(e.target.value as any)} className="px-3 py-2 text-sm rounded-lg">
-          <option value="all">All Bands</option>
-          <option value="high">HIGH (65+)</option>
-          <option value="medium">MEDIUM (40-64)</option>
-          <option value="low">LOW (20-39)</option>
-          <option value="kill">KILL (&lt;20)</option>
-        </select>
-        <select value={bankFilter} onChange={e => setBankFilter(e.target.value)} className="px-3 py-2 text-sm rounded-lg">
-          <option value="all">All Banks</option>
-          {banks.map(b => <option key={b} value={b}>{b}</option>)}
-        </select>
-      </div>
-
-      {/* Table */}
-      {filtered.length === 0 ? (
-        <div className="panel p-12 text-center">
-          <p className="text-text-secondary text-sm">No vintage cases match the filters.</p>
-        </div>
-      ) : (
-        <div className="panel overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-[var(--color-bg-tertiary)]">
-                  <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Score</th>
-                  <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Band</th>
-                  <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Debtor / Account</th>
-                  <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Bank</th>
-                  <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Balance</th>
-                  <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Age (days)</th>
-                  <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Last Contact</th>
-                  <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Flags</th>
-                  <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Recommendation</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.slice(0, 200).map(s => {
-                  const isExpanded = expandedId === s.case.id;
-                  const age = daysSince(s.case.creationDate) ?? 0;
-                  const sinceContact = daysSince(s.case.lastContactDate);
-                  return (
-                    <React.Fragment key={s.case.id}>
-                      <tr className="border-t border-[var(--color-border)] hover:bg-[var(--color-bg-muted)] cursor-pointer"
-                          onClick={() => setExpandedId(isExpanded ? null : s.case.id)}>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-2">
-                            <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm ${s.score >= 65 ? 'bg-emerald-500' : s.score >= 40 ? 'bg-amber-500' : s.score >= 20 ? 'bg-orange-500' : 'bg-red-500'}`}>
-                              {s.score}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className={`px-2.5 py-1 text-[11px] font-bold rounded-full ${bandColor[s.band]}`}>{bandLabel[s.band]}</span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <button onClick={(e) => { e.stopPropagation(); onSelectCase(s.case.id); }} className="text-left">
-                            <p className="text-sm font-semibold hover:text-[var(--color-primary)]">{s.case.debtor.name}</p>
-                            <p className="text-[11px] text-text-tertiary">{s.case.loan.accountNumber}</p>
-                          </button>
-                        </td>
-                        <td className="py-3 px-4 text-xs text-text-secondary">{s.case.loan.bank}</td>
-                        <td className="py-3 px-4 text-xs font-semibold">{formatCurrency(s.case.loan.currentBalance, s.case.loan.currency)}</td>
-                        <td className="py-3 px-4 text-xs text-text-secondary">{age}</td>
-                        <td className="py-3 px-4 text-xs text-text-secondary">{sinceContact !== null ? `${sinceContact}d ago` : 'never'}</td>
-                        <td className="py-3 px-4">
-                          <div className="flex flex-wrap gap-1 max-w-[160px]">
-                            {s.flags.slice(0, 3).map(f => (
-                              <span key={f} className="text-[9px] px-1.5 py-0.5 bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400 rounded font-semibold">{f}</span>
-                            ))}
-                            {s.flags.length > 3 && <span className="text-[9px] text-text-tertiary">+{s.flags.length - 3}</span>}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-xs text-text-secondary max-w-[260px]">{s.recommendation}</td>
-                      </tr>
-                      {isExpanded && (
-                        <tr className="bg-[var(--color-bg-muted)]">
-                          <td colSpan={9} className="py-4 px-6">
-                            <p className="text-xs font-bold text-text-primary mb-2">Score breakdown for {s.case.debtor.name}</p>
-                            <div className="space-y-1">
-                              {s.reasoning.map((r, i) => (
-                                <div key={i} className="flex items-center justify-between text-xs">
-                                  <span className="text-text-secondary">{r.detail}</span>
-                                  <span className={`font-mono font-bold ${r.weight > 0 ? 'text-red-600' : 'text-emerald-600'}`}>
-                                    {r.weight > 0 ? '-' : '+'}{Math.abs(r.weight)}
-                                  </span>
-                                </div>
+        {filtered.length === 0 ? (
+          <p className={`${PANEL_CLASS} px-4 py-8 text-center text-[13px] text-text-secondary`}>
+            {hasCases ? 'No aged cases match the filters.' : 'No cases are old enough for this threshold.'}
+          </p>
+        ) : (
+          <section className={PANEL_CLASS} aria-label="Scored cases">
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px]">
+                <thead className="bg-[var(--color-bg-tertiary)] text-[12px] text-text-tertiary">
+                  <tr>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Score</th>
+                    <th scope="col" className={TH_CLASS}>Band</th>
+                    <th scope="col" className={TH_CLASS}>Debtor and account</th>
+                    <th scope="col" className={TH_CLASS}>Bank</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Balance</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Age (days)</th>
+                    <th scope="col" className={TH_CLASS}>Last contact</th>
+                    <th scope="col" className={TH_CLASS}>Flags</th>
+                    <th scope="col" className={TH_CLASS}>Suggested action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {filtered.slice(0, MAX_ROWS).map(s => {
+                    const isExpanded = expandedId === s.case.id;
+                    const age = daysSince(s.case.creationDate) ?? 0;
+                    const sinceContact = daysSince(s.case.lastContactDate);
+                    return (
+                      <React.Fragment key={s.case.id}>
+                        <tr
+                          className="cursor-pointer hover:bg-[var(--color-bg-tertiary)]"
+                          onClick={() => setExpandedId(isExpanded ? null : s.case.id)}
+                        >
+                          <td className="px-3 py-2 text-right font-mono font-medium text-text-primary">{s.score}</td>
+                          <td className="px-3 py-2 text-text-secondary">{BAND_LABEL[s.band]}</td>
+                          <td className="px-3 py-2">
+                            <button type="button" onClick={(e) => { e.stopPropagation(); onSelectCase(s.case.id); }} className="text-left">
+                              <span className="block font-medium text-text-primary hover:underline">{s.case.debtor.name}</span>
+                              <span className="block font-mono text-[11px] text-text-tertiary">{s.case.loan.accountNumber}</span>
+                            </button>
+                          </td>
+                          <td className="px-3 py-2 text-text-secondary">{s.case.loan.bank}</td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-text-primary">{formatCurrency(s.case.loan.currentBalance, s.case.loan.currency)}</td>
+                          <td className="px-3 py-2 text-right font-mono text-text-primary">{age}</td>
+                          <td className="whitespace-nowrap px-3 py-2 text-text-secondary">{sinceContact !== null ? `${sinceContact} days ago` : 'Never'}</td>
+                          <td className="px-3 py-2">
+                            <div className="flex max-w-[180px] flex-wrap gap-1">
+                              {s.flags.slice(0, 3).map(f => (
+                                <span key={f} className="rounded-sm bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 text-[11px] text-text-secondary">{f}</span>
                               ))}
-                              {s.reasoning.length === 0 && <p className="text-xs text-text-tertiary">No penalties — clean case</p>}
-                            </div>
-                            <div className="mt-3 p-3 bg-[var(--color-bg-primary)] rounded-lg">
-                              <p className="text-[11px] font-bold text-text-primary mb-1">AI Recommendation</p>
-                              <p className="text-xs text-text-secondary">{s.recommendation}</p>
+                              {s.flags.length > 3 && <span className="text-[11px] text-text-tertiary">+{s.flags.length - 3}</span>}
                             </div>
                           </td>
+                          <td className="max-w-[260px] px-3 py-2 text-text-secondary">{s.recommendation}</td>
                         </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {filtered.length > 200 && (
-            <div className="p-3 text-center text-xs text-text-tertiary border-t border-[var(--color-border)]">
-              Showing top 200 of {filtered.length} — refine filters to narrow down
+                        {isExpanded && (
+                          <tr className="bg-[var(--color-bg-tertiary)]">
+                            <td colSpan={9} className="px-4 py-3">
+                              <p className="mb-2 text-[12px] font-medium text-text-primary">Score breakdown for {s.case.debtor.name}</p>
+                              <div className="space-y-1">
+                                {s.reasoning.map((r, i) => (
+                                  <div key={i} className="flex items-center justify-between gap-4 text-[12px]">
+                                    <span className="text-text-secondary">{r.detail}</span>
+                                    <span className="font-mono text-text-primary">
+                                      {r.weight > 0 ? '-' : '+'}{Math.abs(r.weight)}
+                                    </span>
+                                  </div>
+                                ))}
+                                {s.reasoning.length === 0 && <p className="text-[12px] text-text-tertiary">No rule applied. The score stays at 100.</p>}
+                              </div>
+                              <p className="mt-3 text-[12px] text-text-secondary">
+                                <span className="text-text-tertiary">Suggested action from the score band: </span>{s.recommendation}
+                              </p>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          )}
-        </div>
-      )}
+            {filtered.length > MAX_ROWS && (
+              <p className="border-t border-[var(--color-border)] px-3 py-2.5 text-center text-[12px] text-text-tertiary">
+                Showing the top {MAX_ROWS} of {filtered.length.toLocaleString()}. Narrow the filters to see the rest.
+              </p>
+            )}
+          </section>
+        )}
+      </div>
     </div>
   );
 };

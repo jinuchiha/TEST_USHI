@@ -4,7 +4,8 @@ import Card from '../shared/Card';
 import { formatCurrency, formatDate, getStatusPillClasses, getAge, convertToAED, exportToCsv } from '../../utils';
 import { ICONS } from '../../constants';
 import { PageHeader, HeaderButton } from '../shared/PageHeader';
-import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+import { KpiCell, KPI_GRID_CLASS, TABLE_HEAD_CLASS } from '../shared/KpiCell';
+import EmptyState from '../shared/EmptyState';
 
 interface NewAllocationsViewProps {
   cases: EnrichedCase[];
@@ -14,7 +15,7 @@ interface NewAllocationsViewProps {
 type SortableKey = 'debtor.name' | 'loan.bank' | 'loan.currentBalance' | 'creationDate' | 'statusCode';
 
 const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelectCase }) => {
-  const [currentPage, setCurrentPage] = useState(1);
+  const [requestedPage, setCurrentPage] = useState(1);
   const [casesPerPage, setCasesPerPage] = useState(50);
   const [searchTerm, setSearchTerm] = useState('');
   
@@ -102,12 +103,15 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
     return tempCases;
   }, [cases, searchTerm, activeFilters, sortConfig]);
 
+  const totalPages = Math.ceil(filteredCases.length / casesPerPage);
+  // A search or filter can shrink the list below the page the user was on.
+  const currentPage = Math.min(requestedPage, Math.max(1, totalPages));
+  const hasActiveQuery = searchTerm.trim() !== '' || activeFilters.bank !== 'all' || activeFilters.os !== 'all' || activeFilters.age !== 'all';
+
   const paginatedCases = useMemo(() => {
     const startIndex = (currentPage - 1) * casesPerPage;
     return filteredCases.slice(startIndex, startIndex + casesPerPage);
   }, [filteredCases, currentPage, casesPerPage]);
-  
-  const totalPages = Math.ceil(filteredCases.length / casesPerPage);
   
    const handleExport = () => {
     const headers = {
@@ -124,29 +128,29 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
     exportToCsv(`new_allocations_${new Date().toISOString().split('T')[0]}`, filteredCases, headers);
   };
 
-  const TH_CLASS = "px-4 py-2.5 text-left text-[12px] font-medium text-text-secondary bg-[var(--color-bg-tertiary)] sticky top-0";
-  const SORTABLE_TH_CLASS = `${TH_CLASS} cursor-pointer transition-colors`;
+  const TH_CLASS = `${TABLE_HEAD_CLASS} !px-4 sticky top-0`;
+  const SORTABLE_TH_CLASS = `${TH_CLASS} cursor-pointer select-none hover:text-text-primary`;
   const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
 
   const getSortIndicator = (key: SortableKey) => {
     if (sortConfig?.key !== key) return null;
-    return <span className="ml-1 opacity-70">{sortConfig.direction === 'ascending' ? '▲' : '▼'}</span>;
+    return <span className="ml-1 opacity-70">{sortConfig.direction === 'ascending' ? '\u2191' : '\u2193'}</span>;
   };
   
   const FilterPanel = () => (
-    <div className="bg-background p-4 rounded-lg border border-border mt-4 space-y-4">
+    <div className="space-y-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-muted)] p-4">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <div>
           <label className="text-sm font-medium text-text-secondary">Bank</label>
-          <select value={activeFilters.bank} onChange={e => handleFilterChange('bank', e.target.value)} className="w-full mt-1 py-2 pl-3 pr-8 border border-border bg-surface rounded-md shadow-sm focus:outline-none text-sm">
-              <option value="all">All Banks</option>
+          <select value={activeFilters.bank} onChange={e => handleFilterChange('bank', e.target.value)} className="mt-1 w-full rounded-md py-2 pl-3 pr-8 text-sm">
+              <option value="all">All banks</option>
               {uniqueBanks.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
         </div>
         <div>
-          <label className="text-sm font-medium text-text-secondary">Outstanding Balance</label>
-          <select value={activeFilters.os} onChange={e => handleFilterChange('os', e.target.value)} className="w-full mt-1 py-2 pl-3 pr-8 border border-border bg-surface rounded-md shadow-sm focus:outline-none text-sm">
-              <option value="all">All Balances</option>
+          <label className="text-sm font-medium text-text-secondary">Outstanding balance</label>
+          <select value={activeFilters.os} onChange={e => handleFilterChange('os', e.target.value)} className="mt-1 w-full rounded-md py-2 pl-3 pr-8 text-sm">
+              <option value="all">All balances</option>
               <option value="0-5000">&lt; 5,000</option>
               <option value="5000-10000">5,000 - 10,000</option>
               <option value="10000-25000">10,000 - 25,000</option>
@@ -154,26 +158,26 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
           </select>
         </div>
          <div>
-          <label className="text-sm font-medium text-text-secondary">Case Age</label>
-          <select value={activeFilters.age} onChange={e => handleFilterChange('age', e.target.value)} className="w-full mt-1 py-2 pl-3 pr-8 border border-border bg-surface rounded-md shadow-sm focus:outline-none text-sm">
-              <option value="all">Any Time</option>
-              <option value="7">Last 7 Days</option>
-              <option value="30">Last 30 Days</option>
+          <label className="text-sm font-medium text-text-secondary">Case age</label>
+          <select value={activeFilters.age} onChange={e => handleFilterChange('age', e.target.value)} className="mt-1 w-full rounded-md py-2 pl-3 pr-8 text-sm">
+              <option value="all">Any time</option>
+              <option value="7">Last 7 days</option>
+              <option value="30">Last 30 days</option>
           </select>
         </div>
       </div>
     </div>
   );
   
-  const PaginationControls = () => totalPages === 0 ? null : (
-    <div className="flex items-center justify-between flex-shrink-0 pt-4 border-t border-border">
+  const PaginationControls = () => filteredCases.length === 0 ? null : (
+    <div className="mt-4 flex flex-shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-4">
             <div className="flex items-center gap-4">
-                <div className="text-sm text-text-secondary">
-                    Showing <span className="font-medium text-text-primary">{(currentPage - 1) * casesPerPage + 1}</span> to <span className="font-medium text-text-primary">{Math.min(currentPage * casesPerPage, filteredCases.length)}</span> of <span className="font-medium text-text-primary">{filteredCases.length}</span> results
+                <div className="text-[13px] text-text-secondary">
+                    Showing <span className="font-mono text-text-primary">{(currentPage - 1) * casesPerPage + 1}</span> to <span className="font-mono text-text-primary">{Math.min(currentPage * casesPerPage, filteredCases.length)}</span> of <span className="font-mono text-text-primary">{filteredCases.length}</span> results
                 </div>
                  <div className="flex items-center gap-2">
-                    <label htmlFor="cases-per-page" className="text-sm text-text-secondary">Per Page:</label>
-                    <select id="cases-per-page" value={casesPerPage} onChange={e => setCasesPerPage(Number(e.target.value))} className="text-sm bg-surface border border-border rounded-md p-1 focus:ring-1">
+                    <label htmlFor="cases-per-page" className="text-sm text-text-secondary">Per page</label>
+                    <select id="cases-per-page" value={casesPerPage} onChange={e => setCasesPerPage(Number(e.target.value))} className="h-8 rounded-md px-1.5 text-[13px]">
                         <option value={50}>50</option>
                         <option value={70}>70</option>
                         <option value={100}>100</option>
@@ -184,15 +188,15 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
                 <button
                     onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                     disabled={currentPage === 1}
-                    className="px-4 py-2 text-sm font-medium text-text-primary bg-surface border border-border rounded-md hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 h-9 text-[13px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     Previous
                 </button>
-                <span className="text-sm text-text-secondary">Page {currentPage} of {totalPages}</span>
+                <span className="font-mono text-[13px] text-text-secondary">{currentPage} / {totalPages}</span>
                 <button
                     onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                     disabled={currentPage === totalPages || totalPages === 0}
-                    className="px-4 py-2 text-sm font-medium text-text-primary bg-surface border border-border rounded-md hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 h-9 text-[13px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     Next
                 </button>
@@ -224,22 +228,22 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
                       type="text" 
                       value={searchTerm} 
                       onChange={e => setSearchTerm(e.target.value)} 
-                      placeholder="Search by name, account, or passport..." 
-                      className="w-full block text-text-primary bg-surface pl-10 pr-3 py-2 border border-border rounded-md leading-5 placeholder-text-secondary focus:outline-none focus:ring-1 sm:text-sm"
+                      placeholder="Search by name, account or passport"
+                      aria-label="Search by name, account or passport"
+                      className="block h-9 w-full rounded-md pl-10 pr-3 sm:text-sm"
                   />
               </div>
-              <button onClick={() => setIsFilterOpen(!isFilterOpen)} className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-text-primary bg-surface border border-border rounded-md shadow-sm hover:bg-surface-muted w-full md:w-auto">
+              <button onClick={() => setIsFilterOpen(!isFilterOpen)} aria-expanded={isFilterOpen} className="flex h-9 w-full items-center justify-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-[13px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)] md:w-auto">
                   {ICONS.filter('w-4 h-4')}
                   <span>Filters</span>
               </button>
           </div>
           {isFilterOpen && <FilterPanel />}
           
-          <div className="mt-4"><PaginationControls /></div>
 
 
-        <div className="overflow-auto border-t border-border flex-grow mt-4">
-            <table className="min-w-full divide-y divide-border">
+        <div className="mt-4 flex-grow overflow-auto rounded-lg border border-[var(--color-border)]">
+            <table className="min-w-full">
                 <thead>
                     <tr>
                         <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('debtor.name')}>
@@ -252,38 +256,36 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
                             Bank {getSortIndicator('loan.bank')}
                         </th>
                         <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('loan.currentBalance')}>
-                            O/S Balance {getSortIndicator('loan.currentBalance')}
+                            Outstanding {getSortIndicator('loan.currentBalance')}
                         </th>
                         <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('creationDate')}>
-                            Date Assigned {getSortIndicator('creationDate')}
+                            Date assigned {getSortIndicator('creationDate')}
                         </th>
                         <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('statusCode')}>
-                            Status Code {getSortIndicator('statusCode')}
+                            Status code {getSortIndicator('statusCode')}
                         </th>
                     </tr>
                 </thead>
-                <tbody className="bg-surface divide-y divide-border">
+                <tbody className="divide-y divide-[var(--color-border)]">
                     {paginatedCases.map(c => {
                         return (
-                        <tr key={c.id} onClick={() => onSelectCase(c.id)} className="hover:bg-primary-light cursor-pointer">
+                        <tr key={c.id} onClick={() => onSelectCase(c.id)} className="cursor-pointer hover:bg-[var(--color-bg-muted)]">
                             <td className={TD_CLASS}>
                                 <div className="font-medium text-text-primary">{c.debtor.name}</div>
                                 <div className="text-xs text-text-secondary">{getAge(c.debtor.dob)} years old</div>
                             </td>
                             <td className={TD_CLASS}>
-                                <div>{c.loan.accountNumber}</div>
+                                <div className="font-mono">{c.loan.accountNumber}</div>
                                 <div className="text-xs text-text-secondary">{c.debtor.passport}</div>
                             </td>
                             <td className={TD_CLASS}>
                                 <div>{c.loan.bank}</div>
                                 <div className="text-xs text-text-secondary">{c.loan.product}</div>
                             </td>
-                            <td className={`${TD_CLASS} font-semibold text-red-500`}>{formatCurrency(c.loan.currentBalance, c.loan.currency)}</td>
+                            <td className={`${TD_CLASS} font-mono`}>{formatCurrency(c.loan.currentBalance, c.loan.currency)}</td>
                             <td className={TD_CLASS}>{formatDate(c.creationDate)}</td>
                             <td className={TD_CLASS}>
-                                <span className={`px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full ${
-                                    c.statusCode === 'NEW' ? 'bg-blue-500/20 text-blue-400' : 'bg-amber-500/20 text-amber-400'
-                                }`}>
+                                <span className="inline-flex rounded-sm bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 font-mono text-xs text-text-secondary">
                                     {c.statusCode}
                                 </span>
                             </td>
@@ -292,21 +294,14 @@ const NewAllocationsView: React.FC<NewAllocationsViewProps> = ({ cases, onSelect
                 </tbody>
             </table>
              {paginatedCases.length === 0 && (
-                <div className="flex flex-col items-center justify-center text-center p-12">
-                  <div className="inline-flex items-center justify-center w-14 h-14 rounded-full mb-3 bg-[var(--color-bg-tertiary)] text-text-tertiary">
-                    {ICONS.case('w-7 h-7')}
-                  </div>
-                  <h3 className="text-base font-semibold text-text-primary">No new allocations</h3>
-                  <p className="text-sm mt-1 max-w-sm text-text-secondary">
-                    No new allocations match your filters. New cases appear here when your manager assigns them.
-                  </p>
-                </div>
+                <EmptyState
+                  title={hasActiveQuery ? 'No new allocations match these filters' : 'No new allocations'}
+                  description={hasActiveQuery ? undefined : 'Cases appear here when your manager assigns them to you.'}
+                />
              )}
         </div>
           {/* Pagination Controls */}
-          <div className="mt-4">
-            <PaginationControls />
-          </div>
+          <PaginationControls />
       </Card>
       </div>
     </div>

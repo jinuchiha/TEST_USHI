@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
-import { ICONS } from '../../constants';
 import { formatCurrency } from '../../utils';
 import { useFeedback } from '../../src/contexts/FeedbackContext';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type Sentiment = 'positive' | 'neutral' | 'negative' | 'hostile';
@@ -21,7 +22,7 @@ interface CallRecord {
   outcome: CallOutcome;
   sentiment: Sentiment;
   keywords: string[];      // detected
-  summary: string;         // AI-generated
+  summary: string;         // built from matched keywords
   ptpAmount?: number;
   ptpDate?: string;
   flags: string[];         // detected red flags
@@ -29,10 +30,15 @@ interface CallRecord {
 
 const STORAGE_KEY = 'rv_call_records';
 const load = (): CallRecord[] => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; } };
-const save = (d: CallRecord[]) => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(d)); } catch {} };
+/** Returns false when the browser refused the write (usually the storage quota, since audio is stored inline). */
+const save = (d: CallRecord[]): boolean => {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(d)); return true; } catch { return false; }
+};
 const genId = () => `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-// ── Sentiment & keyword analysis (deterministic, English+Urdu mix) ──────────
+// ── Keyword matching over the typed transcript (deterministic, English+Urdu mix) ──
+// This is plain substring matching against the word lists below. It is not AI, and it never
+// reads the audio: only the text in the transcript box is checked.
 const POSITIVE_WORDS = ['agreed', 'pay', 'paying', 'transfer', 'tomorrow', 'kal', 'aaj', 'today', 'haan', 'yes', 'theek', 'ok', 'sahi', 'commit', 'promise', 'will pay', 'can pay', 'sure', 'definitely', 'inshallah'];
 const NEGATIVE_WORDS = ['no', 'nahi', 'not', 'cannot', 'dispute', 'fraud', 'wrong', 'mistake', 'galat', 'refuse', 'mana', 'difficult', 'mushkil', 'problem', 'unable'];
 const HOSTILE_WORDS = ['shut up', 'don\'t call', 'mat karo', 'bahar', 'block', 'harassment', 'fuck', 'damn', 'idiot', 'gaali', 'illegal', 'sue', 'lawyer', 'court', 'kar lo'];
@@ -64,10 +70,10 @@ function analyze(transcript: string): { sentiment: Sentiment; keywords: string[]
   if (matchCount(REFUSAL_WORDS) >= 1) keywords.push('refusal');
 
   const flags: string[] = [];
-  if (hostile >= 2) flags.push('🚨 Highly hostile — escalate to manager');
-  if (matchCount(FRAUD_WORDS) >= 1) flags.push('⚖️ Possible cyber/fraud claim — verify');
-  if (matchCount(REFUSAL_WORDS) >= 1) flags.push('❌ Explicit refusal logged');
-  if (text.includes('out of country') || text.includes('mulk se bahar') || text.includes('saudi') || text.includes('dubai')) flags.push('✈️ Possible out-of-country');
+  if (hostile >= 2) flags.push('Two or more hostile keywords matched. Consider escalating to a manager.');
+  if (matchCount(FRAUD_WORDS) >= 1) flags.push('Fraud or identity keyword matched. Verify the claim.');
+  if (matchCount(REFUSAL_WORDS) >= 1) flags.push('Refusal keyword matched.');
+  if (text.includes('out of country') || text.includes('mulk se bahar') || text.includes('saudi') || text.includes('dubai')) flags.push('Out-of-country keyword matched.');
 
   // PTP extraction (simple regex for currency + date)
   const ptp: { amount?: number; date?: string } = {};
@@ -85,20 +91,46 @@ function analyze(transcript: string): { sentiment: Sentiment; keywords: string[]
   else if (matchCount(REFUSAL_WORDS) >= 1) suggestedOutcome = 'refused';
   else if (text.length === 0) suggestedOutcome = 'no_answer';
 
-  // AI summary (rule-based)
+  // Summary assembled from the matched keyword groups
   const summaryParts: string[] = [];
-  if (sentiment === 'positive') summaryParts.push('Positive interaction.');
-  else if (sentiment === 'negative') summaryParts.push('Difficult conversation.');
-  else if (sentiment === 'hostile') summaryParts.push('⚠️ Hostile interaction.');
-  if (keywords.includes('PTP signal')) summaryParts.push('Debtor indicated payment commitment' + (ptp.amount ? ` (${ptp.amount})` : '') + (ptp.date ? ` for ${ptp.date}` : '') + '.');
-  if (keywords.includes('settlement requested')) summaryParts.push('Settlement discussion opened.');
-  if (keywords.includes('hardship claim')) summaryParts.push('Hardship claimed — verify documentation.');
-  if (keywords.includes('fraud claim')) summaryParts.push('Fraud/identity dispute raised — escalate.');
-  if (keywords.includes('refusal')) summaryParts.push('Refusal logged.');
-  if (summaryParts.length === 0) summaryParts.push('Standard contact attempt.');
+  if (sentiment === 'positive') summaryParts.push('Positive keywords matched.');
+  else if (sentiment === 'negative') summaryParts.push('Negative keywords matched.');
+  else if (sentiment === 'hostile') summaryParts.push('Hostile keywords matched.');
+  if (keywords.includes('PTP signal')) summaryParts.push('Promise-to-pay keyword matched' + (ptp.amount ? ` (${ptp.amount})` : '') + (ptp.date ? ` for ${ptp.date}` : '') + '.');
+  if (keywords.includes('settlement requested')) summaryParts.push('Settlement keyword matched.');
+  if (keywords.includes('hardship claim')) summaryParts.push('Hardship keyword matched. Verify documentation.');
+  if (keywords.includes('fraud claim')) summaryParts.push('Fraud or identity keyword matched.');
+  if (keywords.includes('refusal')) summaryParts.push('Refusal keyword matched.');
+  if (summaryParts.length === 0) summaryParts.push('No keywords matched.');
 
   return { sentiment, keywords, flags, summary: summaryParts.join(' '), suggestedOutcome, ptp };
 }
+
+const BROWSER_ONLY_NOTE = 'Saved in this browser only. Not shared with your team and lost if browser data is cleared.';
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const FIELD_CLASS =
+  'rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-[13px] text-text-primary focus:border-[var(--color-accent)] focus:outline-none';
+const LABEL_CLASS = 'mb-1 block text-[12px] font-medium text-text-secondary';
+
+const OUTCOME_LABEL: Record<CallOutcome, string> = {
+  answered: 'Answered',
+  voicemail: 'Voicemail',
+  no_answer: 'No answer',
+  busy: 'Busy',
+  switched_off: 'Switched off',
+  wrong_number: 'Wrong number',
+  refused: 'Refused',
+};
+const SENTIMENT_LABEL: Record<Sentiment, string> = { positive: 'Positive', neutral: 'Neutral', negative: 'Negative', hostile: 'Hostile' };
+const SENTIMENT_CLASS: Record<Sentiment, string> = {
+  positive: 'text-text-primary',
+  neutral: 'text-text-secondary',
+  negative: 'text-[var(--color-warning)]',
+  hostile: 'text-[var(--color-danger)]',
+};
+
+/** Records saved before the restyle carry emoji in their flags and summaries; strip them on display. */
+const plainText = (value: string): string => value.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]|\u{FE0F}/gu, '').replace(/—/g, '-').trim();
 
 // ── Component ────────────────────────────────────────────────────────────────
 interface VoiceCallStudioProps {
@@ -182,7 +214,7 @@ const VoiceCallStudio: React.FC<VoiceCallStudioProps> = ({ cases, currentUser, o
       setIsRecording(true);
       setRecordingTime(0);
       timerRef.current = window.setInterval(() => setRecordingTime(t => t + 1), 1000);
-    } catch (err) {
+    } catch {
       showToast('Microphone access was denied or is unavailable. Upload an audio file instead.', 'error');
     }
   };
@@ -264,11 +296,14 @@ const VoiceCallStudio: React.FC<VoiceCallStudioProps> = ({ cases, currentUser, o
       flags: a.flags,
     };
     const updated = [rec, ...records];
+    if (!save(updated)) {
+      showToast('Could not save: browser storage is full. Remove the audio or delete older call records, then try again.', 'error');
+      return;
+    }
     setRecords(updated);
-    save(updated);
     // Reset
     setTranscript(''); setAudioDataUrl(undefined); setDuration(0); setOutcome('answered');
-    showToast('Call saved and analysed.', 'success');
+    showToast('Call record saved in this browser.', 'success');
   };
 
   const deleteRecord = async (id: string) => {
@@ -299,198 +334,175 @@ const VoiceCallStudio: React.FC<VoiceCallStudioProps> = ({ cases, currentUser, o
     };
   }, [myRecords]);
 
-  const sentimentColor: Record<Sentiment, string> = {
-    positive: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-    neutral: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-    negative: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-    hostile: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-  };
-  const sentimentEmoji: Record<Sentiment, string> = { positive: '😊', neutral: '😐', negative: '😟', hostile: '😡' };
-
   const fmtSec = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const wordCount = transcript.split(/\s+/).filter(Boolean).length;
 
   return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            <span className="text-3xl">🎙️</span>
-            Voice Call Studio
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Record / upload calls — AI auto-analyzes sentiment, PTPs, red flags</p>
-        </div>
+    <div className="space-y-5 animate-page-enter">
+      <PageHeader
+        title="Call notes"
+        meta="Record or attach call audio, type the transcript, and get keyword matches on the text. Matching is a fixed word list, not AI, and the audio itself is not analysed."
+      />
+
+      <p className="text-[12px] text-[var(--color-warning)]">{BROWSER_ONLY_NOTE}</p>
+
+      <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-3 lg:grid-cols-6`}>
+        <KpiCell label="Call records" value={stats.total} />
+        <KpiCell label="Today" value={stats.today} />
+        <KpiCell label="Positive keyword tone" value={stats.total > 0 ? stats.positive : '—'} />
+        <KpiCell label="Share positive" value={stats.total > 0 ? `${stats.positiveRate}%` : '—'} />
+        <KpiCell label="PTP keyword matched" value={stats.total > 0 ? stats.ptpDetected : '—'} />
+        <KpiCell label="Recorded time" value={stats.total > 0 ? `${stats.totalHours}h` : '—'} />
       </div>
 
-      {/* KPI strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
-        {[
-          { label: 'Total Calls', value: stats.total, color: 'text-text-primary' },
-          { label: 'Today', value: stats.today, color: 'text-blue-600' },
-          { label: 'Positive', value: stats.positive, color: 'text-emerald-600' },
-          { label: 'Positive Rate', value: `${stats.positiveRate}%`, color: stats.positiveRate >= 40 ? 'text-emerald-600' : 'text-amber-600' },
-          { label: 'PTPs Detected', value: stats.ptpDetected, color: 'text-cyan-600' },
-          { label: 'Total Hours', value: `${stats.totalHours}h`, color: 'text-text-primary' },
-        ].map(k => (
-          <div key={k.label} className="panel p-3">
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-lg font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* ── Recorder + Form ───────────────────────────────────────────── */}
-        <div className="lg:col-span-2 panel p-4 space-y-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* ── Recorder + form ───────────────────────────────────────────── */}
+        <div className={`${PANEL_CLASS} space-y-4 p-4 lg:col-span-2`}>
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold">New Call</h3>
+            <h2 className="text-[14px] font-semibold text-text-primary">New call record</h2>
             {isRecording && (
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                <span className="text-xs font-bold text-red-600">REC {fmtSec(recordingTime)}</span>
+                <span className="h-2 w-2 rounded-full bg-[var(--color-danger)]" />
+                <span className="font-mono text-[12px] text-[var(--color-danger)]">Recording {fmtSec(recordingTime)}</span>
               </div>
             )}
           </div>
 
-          {/* Case picker */}
           <div>
-            <label className="block text-[10px] font-bold text-text-secondary uppercase mb-1">Case *</label>
-            <select value={selectedCaseId} onChange={e => setSelectedCaseId(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg">
+            <label htmlFor="call-case" className={LABEL_CLASS}>Case (required)</label>
+            <select id="call-case" value={selectedCaseId} onChange={e => setSelectedCaseId(e.target.value)} className={`${FIELD_CLASS} w-full`}>
               <option value="">Select case</option>
               {myCases.slice(0, 200).map(c => (
                 <option key={c.id} value={c.id}>{c.debtor.name} — {c.loan.accountNumber} — {c.loan.bank}</option>
               ))}
             </select>
             {selectedCase && (
-              <p className="text-[11px] text-text-tertiary mt-1">{formatCurrency(selectedCase.loan.currentBalance, selectedCase.loan.currency)} • {selectedCase.crmStatus}</p>
+              <p className="mt-1 text-[12px] text-text-tertiary">
+                <span className="font-mono text-text-primary">{formatCurrency(selectedCase.loan.currentBalance, selectedCase.loan.currency)}</span> · {selectedCase.crmStatus}
+              </p>
             )}
           </div>
 
-          {/* Recorder controls */}
-          <div className="flex flex-wrap gap-2 items-center">
+          <div className="flex flex-wrap items-center gap-2">
             {!isRecording ? (
-              <button onClick={startRecording} className="px-4 py-2 text-sm font-bold bg-red-500 text-white rounded-lg flex items-center gap-2 hover:bg-red-600">
-                ⏺ Start Recording
-              </button>
+              <HeaderButton onClick={startRecording}>Start recording</HeaderButton>
             ) : (
-              <button onClick={stopRecording} className="px-4 py-2 text-sm font-bold bg-gray-700 text-white rounded-lg flex items-center gap-2 hover:bg-gray-800">
-                ⏹ Stop ({fmtSec(recordingTime)})
-              </button>
+              <HeaderButton onClick={stopRecording}>Stop ({fmtSec(recordingTime)})</HeaderButton>
             )}
-            <button onClick={toggleLiveTranscript} className={`px-3 py-2 text-xs font-semibold rounded-lg ${liveTranscriptOn ? 'bg-blue-500 text-white' : 'bg-[var(--color-bg-tertiary)] text-text-secondary'}`}>
-              🎤 {liveTranscriptOn ? 'Live STT ON' : 'Live STT OFF'}
-            </button>
-            <label className="px-3 py-2 text-xs font-semibold rounded-lg bg-[var(--color-bg-tertiary)] text-text-secondary cursor-pointer hover:bg-[var(--color-bg-muted)]">
-              📁 Upload audio
+            <HeaderButton onClick={toggleLiveTranscript} aria-pressed={liveTranscriptOn}>
+              {liveTranscriptOn ? 'Stop browser dictation' : 'Start browser dictation'}
+            </HeaderButton>
+            <label className="inline-flex h-9 cursor-pointer items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-[13px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)]">
+              Attach audio file
               <input type="file" accept="audio/*" onChange={handleAudioUpload} className="hidden" />
             </label>
-            {audioDataUrl && (
-              <span className="text-[11px] text-emerald-600">✓ Audio attached</span>
-            )}
+            {audioDataUrl && <span className="text-[12px] text-text-secondary">Audio attached</span>}
           </div>
+          <p className="text-[12px] text-text-tertiary">
+            Dictation uses the browser's own speech-to-text on your microphone (Chrome or Edge), which may send audio to the browser vendor.
+            Recorded or attached audio is stored as is and is never transcribed.
+          </p>
 
-          {/* Audio preview */}
-          {audioDataUrl && (
-            <audio controls src={audioDataUrl} className="w-full" />
-          )}
+          {audioDataUrl && <audio controls src={audioDataUrl} className="w-full" />}
 
-          {/* Transcript */}
           <div>
-            <label className="block text-[10px] font-bold text-text-secondary uppercase mb-1">Transcript {liveTranscriptOn && <span className="text-blue-600">(live updating)</span>}</label>
+            <label htmlFor="call-transcript" className={LABEL_CLASS}>
+              Transcript{liveTranscriptOn && <span className="font-normal text-text-tertiary"> (dictation on)</span>}
+            </label>
             <textarea
+              id="call-transcript"
               value={transcript}
               onChange={e => setTranscript(e.target.value)}
               rows={6}
-              placeholder="Type or paste call transcript here. AI will analyze sentiment, detect PTPs, flag risks..."
-              className="w-full px-3 py-2 text-sm rounded-lg resize-none"
+              placeholder="Type or paste what was said on the call."
+              className={`${FIELD_CLASS} w-full resize-none`}
             />
-            <p className="text-[10px] text-text-tertiary mt-1">{transcript.split(/\s+/).filter(Boolean).length} words</p>
+            <p className="mt-1 text-[12px] text-text-tertiary"><span className="font-mono">{wordCount}</span> words</p>
           </div>
 
-          {/* Outcome */}
           <div>
-            <label className="block text-[10px] font-bold text-text-secondary uppercase mb-1">Outcome</label>
-            <select value={outcome} onChange={e => setOutcome(e.target.value as CallOutcome)} className="w-full px-3 py-2 text-sm rounded-lg">
-              <option value="answered">Answered</option>
-              <option value="voicemail">Voicemail</option>
-              <option value="no_answer">No answer</option>
-              <option value="busy">Busy</option>
-              <option value="switched_off">Switched off</option>
-              <option value="wrong_number">Wrong number</option>
-              <option value="refused">Refused</option>
+            <label htmlFor="call-outcome" className={LABEL_CLASS}>Outcome</label>
+            <select id="call-outcome" value={outcome} onChange={e => setOutcome(e.target.value as CallOutcome)} className={`${FIELD_CLASS} w-full`}>
+              {(Object.keys(OUTCOME_LABEL) as CallOutcome[]).map(o => (
+                <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>
+              ))}
             </select>
             {analysis && (analysis.suggestedOutcome !== outcome) && (
-              <button onClick={() => setOutcome(analysis.suggestedOutcome)} className="text-[10px] text-blue-600 hover:underline mt-1">
-                💡 AI suggests: {analysis.suggestedOutcome}
+              <button type="button" onClick={() => setOutcome(analysis.suggestedOutcome)} className="mt-1 text-[12px] text-text-secondary underline underline-offset-2 hover:text-text-primary">
+                Keywords suggest: {OUTCOME_LABEL[analysis.suggestedOutcome]}
               </button>
             )}
           </div>
 
-          {/* Live AI analysis */}
           {analysis && transcript.length > 20 && (
-            <div className="panel p-3 bg-[var(--color-bg-tertiary)] space-y-2">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${sentimentColor[analysis.sentiment]}`}>
-                  {sentimentEmoji[analysis.sentiment]} {analysis.sentiment.toUpperCase()}
+            <div className="space-y-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-3">
+              <p className="text-[12px] text-text-tertiary">Keyword matches in the transcript</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className={`rounded-sm bg-[var(--color-bg-secondary)] px-1.5 py-0.5 text-[12px] font-medium ${SENTIMENT_CLASS[analysis.sentiment]}`}>
+                  Tone: {SENTIMENT_LABEL[analysis.sentiment]}
                 </span>
                 {analysis.keywords.map(k => (
-                  <span key={k} className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">{k}</span>
+                  <span key={k} className="rounded-sm bg-[var(--color-bg-secondary)] px-1.5 py-0.5 text-[12px] text-text-secondary">{k}</span>
                 ))}
               </div>
-              <p className="text-xs"><strong>AI Summary:</strong> {analysis.summary}</p>
+              <p className="text-[13px] text-text-primary">{analysis.summary}</p>
               {analysis.flags.length > 0 && (
-                <div className="space-y-0.5">
-                  {analysis.flags.map((f, i) => <p key={i} className="text-[11px]">{f}</p>)}
-                </div>
+                <ul className="space-y-0.5">
+                  {analysis.flags.map((f, i) => <li key={i} className="text-[12px] text-[var(--color-warning)]">{plainText(f)}</li>)}
+                </ul>
               )}
               {(analysis.ptp.amount || analysis.ptp.date) && (
-                <p className="text-[11px] text-cyan-700 dark:text-cyan-400">
-                  💰 PTP detected: {analysis.ptp.amount ? `Amount ${analysis.ptp.amount}` : ''} {analysis.ptp.date ? `Date: ${analysis.ptp.date}` : ''}
+                <p className="text-[12px] text-text-secondary">
+                  Text matched as a promise:{' '}
+                  {analysis.ptp.amount ? <span className="font-mono text-text-primary">amount {analysis.ptp.amount.toLocaleString('en-US')}</span> : null}
+                  {analysis.ptp.amount && analysis.ptp.date ? ', ' : ''}
+                  {analysis.ptp.date ? `when: ${analysis.ptp.date}` : ''}. Not logged on the case.
                 </p>
               )}
             </div>
           )}
 
-          <button onClick={saveCall} disabled={!selectedCaseId || !transcript.trim()} className="btn-primary w-full py-2.5 text-sm disabled:opacity-40">
-            Save Call + AI Analysis
-          </button>
+          <HeaderButton primary onClick={saveCall} disabled={!selectedCaseId || !transcript.trim()} className="w-full justify-center">
+            Save call record
+          </HeaderButton>
         </div>
 
         {/* ── Records list ──────────────────────────────────────────────── */}
-        <div className="panel overflow-hidden flex flex-col" style={{ maxHeight: 'calc(100vh - 220px)' }}>
-          <div className="p-3 border-b border-[var(--color-border)] space-y-2">
-            <h3 className="text-sm font-bold">Past Calls ({filteredRecords.length})</h3>
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search transcript / debtor..." className="w-full px-2 py-1.5 text-xs rounded-lg" />
-            <select value={filterCaseId} onChange={e => setFilterCaseId(e.target.value)} className="w-full px-2 py-1.5 text-xs rounded-lg">
+        <div className={`${PANEL_CLASS} flex max-h-[calc(100vh-220px)] flex-col overflow-hidden`}>
+          <div className="space-y-2 border-b border-[var(--color-border)] p-3">
+            <h2 className="text-[14px] font-semibold text-text-primary">
+              Saved calls <span className="font-mono font-normal text-text-tertiary">{filteredRecords.length}</span>
+            </h2>
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search transcript or debtor" aria-label="Search saved calls" className={`${FIELD_CLASS} w-full`} />
+            <select value={filterCaseId} onChange={e => setFilterCaseId(e.target.value)} aria-label="Filter by case" className={`${FIELD_CLASS} w-full`}>
               <option value="all">All cases</option>
               {myCases.slice(0, 100).map(c => <option key={c.id} value={c.id}>{c.debtor.name}</option>)}
             </select>
           </div>
-          <div className="overflow-y-auto flex-1 divide-y divide-[var(--color-border)]">
+          <div className="flex-1 divide-y divide-[var(--color-border)] overflow-y-auto">
             {filteredRecords.length === 0 ? (
-              <p className="p-6 text-center text-xs text-text-secondary">No calls.</p>
+              <p className="p-6 text-center text-[13px] text-text-secondary">
+                {myRecords.length === 0 ? 'No call records saved in this browser.' : 'No call records match.'}
+              </p>
             ) : filteredRecords.map(r => {
               const c = cases.find(x => x.id === r.caseId);
+              const isSelected = selectedRecordId === r.id;
               return (
                 <button
                   key={r.id}
-                  onClick={() => setSelectedRecordId(r.id === selectedRecordId ? null : r.id)}
-                  className={`w-full text-left p-3 hover:bg-[var(--color-bg-muted)] ${selectedRecordId === r.id ? 'bg-[var(--color-primary-glow)]' : ''}`}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedRecordId(isSelected ? null : r.id)}
+                  className={`w-full px-3 py-2.5 text-left hover:bg-[var(--color-bg-tertiary)] ${isSelected ? 'bg-[var(--color-bg-tertiary)]' : ''}`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold truncate">{c?.debtor.name || 'Unknown'}</p>
-                      <p className="text-[10px] text-text-tertiary">{new Date(r.timestamp).toLocaleString()}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-medium text-text-primary">{c?.debtor.name || 'Case not found'}</p>
+                      <p className="font-mono text-[11px] text-text-tertiary">{new Date(r.timestamp).toLocaleString()}</p>
                     </div>
-                    <span className="text-lg">{sentimentEmoji[r.sentiment]}</span>
+                    <span className={`shrink-0 text-[12px] ${SENTIMENT_CLASS[r.sentiment]}`}>{SENTIMENT_LABEL[r.sentiment]}</span>
                   </div>
-                  <p className="text-[10px] text-text-secondary mt-1 line-clamp-2">{r.summary}</p>
-                  {r.keywords.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1">
-                      {r.keywords.slice(0, 2).map(k => (
-                        <span key={k} className="text-[9px] px-1 py-0 bg-[var(--color-bg-tertiary)] rounded">{k}</span>
-                      ))}
-                    </div>
-                  )}
+                  <p className="mt-1 line-clamp-2 text-[12px] text-text-secondary">{plainText(r.summary)}</p>
                 </button>
               );
             })}
@@ -498,35 +510,32 @@ const VoiceCallStudio: React.FC<VoiceCallStudioProps> = ({ cases, currentUser, o
         </div>
       </div>
 
-      {/* Selected record detail */}
       {selectedRecord && (
-        <div className="panel p-4 space-y-3">
+        <div className={`${PANEL_CLASS} space-y-3 p-4`}>
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold">Call Details</h3>
+            <h2 className="text-[14px] font-semibold text-text-primary">Call record</h2>
             <div className="flex gap-2">
-              <button onClick={() => onSelectCase(selectedRecord.caseId)} className="text-xs text-[var(--color-primary)] hover:underline">Open case →</button>
-              <button onClick={() => deleteRecord(selectedRecord.id)} className="text-xs text-red-600 hover:underline">Delete</button>
+              <HeaderButton onClick={() => onSelectCase(selectedRecord.caseId)}>Open case</HeaderButton>
+              <HeaderButton onClick={() => deleteRecord(selectedRecord.id)} className="text-[var(--color-danger)]">Delete</HeaderButton>
             </div>
           </div>
           {selectedRecord.audioDataUrl && <audio controls src={selectedRecord.audioDataUrl} className="w-full" />}
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${sentimentColor[selectedRecord.sentiment]}`}>
-              {sentimentEmoji[selectedRecord.sentiment]} {selectedRecord.sentiment.toUpperCase()}
-            </span>
-            <span className="text-[10px] text-text-tertiary">{selectedRecord.outcome}</span>
-            <span className="text-[10px] text-text-tertiary">{fmtSec(selectedRecord.duration)}</span>
-            <span className="text-[10px] text-text-tertiary">by {selectedRecord.officerName}</span>
-          </div>
-          <p className="text-xs"><strong>Summary:</strong> {selectedRecord.summary}</p>
-          <details>
-            <summary className="text-xs font-bold cursor-pointer">Full transcript</summary>
-            <p className="text-xs text-text-secondary whitespace-pre-line mt-2 bg-[var(--color-bg-tertiary)] p-3 rounded-lg max-h-[200px] overflow-y-auto">{selectedRecord.transcript}</p>
-          </details>
+          <p className="text-[12px] text-text-tertiary">
+            <span className={`font-medium ${SENTIMENT_CLASS[selectedRecord.sentiment]}`}>Keyword tone: {SENTIMENT_LABEL[selectedRecord.sentiment]}</span>
+            {' · '}{OUTCOME_LABEL[selectedRecord.outcome] || selectedRecord.outcome}
+            {' · '}<span className="font-mono">{fmtSec(selectedRecord.duration)}</span>
+            {' · '}{selectedRecord.officerName}
+          </p>
+          <p className="text-[13px] text-text-primary">{plainText(selectedRecord.summary)}</p>
           {selectedRecord.flags.length > 0 && (
-            <div className="space-y-0.5">
-              {selectedRecord.flags.map((f, i) => <p key={i} className="text-[11px]">{f}</p>)}
-            </div>
+            <ul className="space-y-0.5">
+              {selectedRecord.flags.map((f, i) => <li key={i} className="text-[12px] text-[var(--color-warning)]">{plainText(f)}</li>)}
+            </ul>
           )}
+          <details>
+            <summary className="cursor-pointer text-[13px] font-medium text-text-primary">Full transcript</summary>
+            <p className="mt-2 max-h-[200px] overflow-y-auto whitespace-pre-line rounded-md bg-[var(--color-bg-tertiary)] p-3 text-[13px] text-text-secondary">{selectedRecord.transcript}</p>
+          </details>
         </div>
       )}
     </div>

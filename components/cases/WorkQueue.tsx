@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { EnrichedCase, User, CRMStatus, Role } from '../../types';
-import { formatCurrency } from '../../utils';
+import { formatCurrency, sumInAED } from '../../utils';
 import { PageHeader, HeaderButton } from '../shared/PageHeader';
 import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 import { TabBar } from '../shared/TabBar';
@@ -352,10 +352,10 @@ const WorkQueue: React.FC<WorkQueueProps> = ({ cases, currentUser, onSelectCase 
               <span className="font-mono text-text-secondary">{officerCases.length}</span> cases
             </span>
             <span>
-              Total outstanding:{' '}
+              Total outstanding (AED equivalent):{' '}
               <span className="font-mono text-text-primary">
                 {formatCurrency(
-                  filteredCases.reduce((sum, s) => sum + (s.caseData.loan?.currentBalance || 0), 0),
+                  sumInAED(filteredCases, s => s.caseData.loan?.currentBalance, s => s.caseData.loan?.currency),
                   'AED'
                 )}
               </span>

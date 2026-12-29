@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { User } from '../../types';
-import { ICONS } from '../../constants';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { TabBar } from '../shared/TabBar';
 import { calculateProbability, emptyIntake, IntakeData, ProbabilityResult } from './probabilityModel';
 import { PAKISTAN_PROVINCES } from '../pakistan-tracing/pakistanHelpers';
 
@@ -10,6 +11,24 @@ interface AICaseIntakeProps {
 
 const STEPS = ['Loan', 'Demographics', 'Contactability', 'Risk Flags', 'Result'] as const;
 type Step = typeof STEPS[number];
+const STEP_TABS: { id: Step; label: string }[] = [
+  { id: 'Loan', label: '1. Loan' },
+  { id: 'Demographics', label: '2. Demographics' },
+  { id: 'Contactability', label: '3. Contactability' },
+  { id: 'Risk Flags', label: '4. Risk flags' },
+  { id: 'Result', label: '5. Result' },
+];
+
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const BOX_CLASS = 'rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-3';
+const INPUT_CLASS = 'block h-9 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 text-[13px] text-text-primary placeholder:text-text-tertiary';
+const STEP_TITLE_CLASS = 'text-[13px] font-medium text-text-primary';
+const BAND_LABEL: Record<ProbabilityResult['band'], string> = {
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  kill: 'Write-off candidate',
+};
 
 const fmtCurrency = (n: number, c: string) => `${c} ${n.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 
@@ -21,7 +40,7 @@ const AICaseIntake: React.FC<AICaseIntakeProps> = ({ currentUser }) => {
     setData(prev => ({ ...prev, [key]: value }));
   };
 
-  // Live probability — recalculates on every change
+  // Rule score from probabilityModel.ts: fixed weights applied to the form. Recalculates on every change.
   const result: ProbabilityResult = useMemo(() => calculateProbability(data), [data]);
 
   const stepIndex = STEPS.indexOf(step);
@@ -31,62 +50,32 @@ const AICaseIntake: React.FC<AICaseIntakeProps> = ({ currentUser }) => {
 
   const reset = () => { setData(emptyIntake()); setStep('Loan'); };
 
-  // Color scale for probability gauge
-  const gaugeColor = result.probability >= 65 ? 'bg-emerald-500' : result.probability >= 40 ? 'bg-amber-500' : result.probability >= 20 ? 'bg-orange-500' : 'bg-red-500';
-  const bandLabel: Record<ProbabilityResult['band'], string> = { high: 'HIGH PROBABILITY', medium: 'MEDIUM', low: 'LOW', kill: 'WRITE-OFF' };
-  const bandColor: Record<ProbabilityResult['band'], string> = {
-    high: 'text-emerald-600',
-    medium: 'text-amber-600',
-    low: 'text-orange-600',
-    kill: 'text-red-600',
-  };
-  const confColor: Record<ProbabilityResult['confidence'], string> = {
-    high: 'text-emerald-600',
-    medium: 'text-amber-600',
-    low: 'text-red-600',
-  };
-
   return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            <span className="text-3xl">🧠</span>
-            AI Case Intake & Probability
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Bank case fill karein — AI 30+ factors par recovery probability calculate karega</p>
-        </div>
-        <button onClick={reset} className="btn-secondary px-3 py-2 text-xs">Reset</button>
-      </div>
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Cases"
+        title="Case intake estimate"
+        meta="Rule-based estimate: fixed weights and fixed bank base rates applied to what you enter. Not a trained model and not measured from your portfolio."
+        actions={<HeaderButton onClick={reset}>Reset</HeaderButton>}
+      >
+        <TabBar<Step> tabs={STEP_TABS} active={step} onChange={setStep} label="Intake steps" />
+      </PageHeader>
 
-      {/* Step indicator */}
-      <div className="flex items-center gap-1">
-        {STEPS.map((s, i) => (
-          <React.Fragment key={s}>
-            <button
-              onClick={() => setStep(s)}
-              className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-full ${step === s ? 'bg-[var(--color-primary)] text-white' : i < stepIndex ? 'bg-[var(--color-primary-glow)] text-[var(--color-primary)]' : 'bg-[var(--color-bg-tertiary)] text-text-secondary'}`}
-            >
-              <span className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center text-[10px]">{i + 1}</span>
-              {s}
-            </button>
-            {i < STEPS.length - 1 && <div className={`flex-1 h-0.5 ${i < stepIndex ? 'bg-[var(--color-primary)]' : 'bg-[var(--color-border)]'}`} />}
-          </React.Fragment>
-        ))}
-      </div>
+      <p className="pt-4 text-[12px] text-[var(--color-warning)]">
+        Nothing on this screen is saved. The answers and the estimate are lost when you leave the page.
+      </p>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* ── Form ────────────────────────────────────────────────────── */}
-        <div className="lg:col-span-2 panel p-5 space-y-4">
+      <div className="grid flex-1 grid-cols-1 items-start gap-4 pt-4 lg:grid-cols-3">
+        <div className={`${PANEL_CLASS} space-y-4 p-5 lg:col-span-2`}>
           {step === 'Loan' && (
             <>
-              <h3 className="text-sm font-bold">Loan & Account</h3>
+              <h2 className={STEP_TITLE_CLASS}>Loan and account</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field label="Bank">
-                  <input value={data.bank} onChange={e => update('bank', e.target.value)} className="input" placeholder="e.g. Emirates NBD, NCB, FAB..." />
+                  <input value={data.bank} onChange={e => update('bank', e.target.value)} className={INPUT_CLASS} placeholder="Bank name" />
                 </Field>
                 <Field label="Product">
-                  <select value={data.product} onChange={e => update('product', e.target.value)} className="input">
+                  <select value={data.product} onChange={e => update('product', e.target.value)} className={INPUT_CLASS}>
                     <option>Personal Loan</option>
                     <option>Credit Card</option>
                     <option>Auto Loan</option>
@@ -95,25 +84,25 @@ const AICaseIntake: React.FC<AICaseIntakeProps> = ({ currentUser }) => {
                     <option>Salary Loan</option>
                   </select>
                 </Field>
-                <Field label="Original Amount">
-                  <input type="number" value={data.originalAmount || ''} onChange={e => update('originalAmount', Number(e.target.value))} className="input" />
+                <Field label="Original amount">
+                  <input type="number" value={data.originalAmount || ''} onChange={e => update('originalAmount', Number(e.target.value))} className={INPUT_CLASS} />
                 </Field>
-                <Field label="Current Balance">
-                  <input type="number" value={data.currentBalance || ''} onChange={e => update('currentBalance', Number(e.target.value))} className="input" />
+                <Field label="Current balance">
+                  <input type="number" value={data.currentBalance || ''} onChange={e => update('currentBalance', Number(e.target.value))} className={INPUT_CLASS} />
                 </Field>
                 <Field label="Currency">
-                  <select value={data.currency} onChange={e => update('currency', e.target.value)} className="input">
+                  <select value={data.currency} onChange={e => update('currency', e.target.value)} className={INPUT_CLASS}>
                     {['AED', 'SAR', 'KWD', 'BHD', 'QAR', 'OMR'].map(c => <option key={c}>{c}</option>)}
                   </select>
                 </Field>
-                <Field label="DPD (Days Past Due)">
-                  <input type="number" value={data.dpd || ''} onChange={e => update('dpd', Number(e.target.value))} className="input" placeholder="0-3000+" />
+                <Field label="Days past due">
+                  <input type="number" value={data.dpd || ''} onChange={e => update('dpd', Number(e.target.value))} className={INPUT_CLASS}  />
                 </Field>
                 <Field label="In recovery (years)">
-                  <input type="number" step="0.5" value={data.caseAgeYears || ''} onChange={e => update('caseAgeYears', Number(e.target.value))} className="input" placeholder="0 = newly received" />
+                  <input type="number" step="0.5" value={data.caseAgeYears || ''} onChange={e => update('caseAgeYears', Number(e.target.value))} className={INPUT_CLASS} placeholder="0 = newly received" />
                 </Field>
                 <Field label="Already recovered (before us)">
-                  <input type="number" value={data.priorRecovered || ''} onChange={e => update('priorRecovered', Number(e.target.value))} className="input" placeholder="If any prior payments" />
+                  <input type="number" value={data.priorRecovered || ''} onChange={e => update('priorRecovered', Number(e.target.value))} className={INPUT_CLASS}  />
                 </Field>
               </div>
             </>
@@ -121,29 +110,29 @@ const AICaseIntake: React.FC<AICaseIntakeProps> = ({ currentUser }) => {
 
           {step === 'Demographics' && (
             <>
-              <h3 className="text-sm font-bold">Debtor Demographics</h3>
+              <h2 className={STEP_TITLE_CLASS}>Debtor demographics</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Field label="Age Group">
-                  <select value={data.ageGroup} onChange={e => update('ageGroup', e.target.value as any)} className="input">
+                <Field label="Age group">
+                  <select value={data.ageGroup} onChange={e => update('ageGroup', e.target.value as IntakeData['ageGroup'])} className={INPUT_CLASS}>
                     <option value="unknown">Unknown</option>
                     <option value="under_30">Under 30</option>
-                    <option value="30_45">30-45 (prime)</option>
+                    <option value="30_45">30-45</option>
                     <option value="45_60">45-60</option>
                     <option value="over_60">Over 60</option>
                   </select>
                 </Field>
-                <Field label="Employment Type">
-                  <select value={data.employmentType} onChange={e => update('employmentType', e.target.value as any)} className="input">
+                <Field label="Employment type">
+                  <select value={data.employmentType} onChange={e => update('employmentType', e.target.value as IntakeData['employmentType'])} className={INPUT_CLASS}>
                     <option value="unknown">Unknown</option>
-                    <option value="salaried">Salaried (best)</option>
+                    <option value="salaried">Salaried</option>
                     <option value="business">Business owner</option>
                     <option value="unemployed">Unemployed</option>
                     <option value="retired">Retired</option>
                     <option value="student">Student</option>
                   </select>
                 </Field>
-                <Field label="Monthly Income (PKR)">
-                  <select value={data.monthlyIncome} onChange={e => update('monthlyIncome', e.target.value as any)} className="input">
+                <Field label="Monthly income (PKR)">
+                  <select value={data.monthlyIncome} onChange={e => update('monthlyIncome', e.target.value as IntakeData['monthlyIncome'])} className={INPUT_CLASS}>
                     <option value="unknown">Unknown</option>
                     <option value="under_50k">Under 50k</option>
                     <option value="50_100k">50k - 100k</option>
@@ -153,10 +142,10 @@ const AICaseIntake: React.FC<AICaseIntakeProps> = ({ currentUser }) => {
                   </select>
                 </Field>
                 <Field label="City">
-                  <input value={data.city} onChange={e => update('city', e.target.value)} className="input" placeholder="Karachi / Lahore / etc" />
+                  <input value={data.city} onChange={e => update('city', e.target.value)} className={INPUT_CLASS}  />
                 </Field>
                 <Field label="Province">
-                  <select value={data.province} onChange={e => update('province', e.target.value)} className="input">
+                  <select value={data.province} onChange={e => update('province', e.target.value)} className={INPUT_CLASS}>
                     <option value="">Select</option>
                     {PAKISTAN_PROVINCES.map(p => <option key={p} value={p}>{p}</option>)}
                   </select>
@@ -173,7 +162,7 @@ const AICaseIntake: React.FC<AICaseIntakeProps> = ({ currentUser }) => {
 
           {step === 'Contactability' && (
             <>
-              <h3 className="text-sm font-bold">Contactability</h3>
+              <h2 className={STEP_TITLE_CLASS}>Contactability</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Toggle label="Valid Pakistani mobile" value={data.hasValidPkPhone} onChange={v => update('hasValidPkPhone', v)} />
                 <Toggle label="WhatsApp active" value={data.whatsappActive} onChange={v => update('whatsappActive', v)} />
@@ -181,7 +170,7 @@ const AICaseIntake: React.FC<AICaseIntakeProps> = ({ currentUser }) => {
                 <Toggle label="Address verified" value={data.addressVerified} onChange={v => update('addressVerified', v)} />
                 <Toggle label="Reached before (anyone)" value={data.reachedBefore} onChange={v => update('reachedBefore', v)} />
                 <Field label="Last call disposition">
-                  <select value={data.dispositionLast} onChange={e => update('dispositionLast', e.target.value as any)} className="input">
+                  <select value={data.dispositionLast} onChange={e => update('dispositionLast', e.target.value as IntakeData['dispositionLast'])} className={INPUT_CLASS}>
                     <option value="never">Never contacted</option>
                     <option value="answered">Answered (neutral)</option>
                     <option value="ptp">Promise to pay</option>
@@ -197,16 +186,16 @@ const AICaseIntake: React.FC<AICaseIntakeProps> = ({ currentUser }) => {
 
           {step === 'Risk Flags' && (
             <>
-              <h3 className="text-sm font-bold">Risk Flags (red flags = score drops)</h3>
+              <h2 className={STEP_TITLE_CLASS}>Risk flags (each one lowers the score)</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Toggle label="🚨 Cyber/Fraud flag" value={data.cyberFlag} onChange={v => update('cyberFlag', v)} danger />
-                <Toggle label="⚰️ Deceased" value={data.deceasedFlag} onChange={v => update('deceasedFlag', v)} danger />
-                <Toggle label="✈️ Out of Pakistan" value={data.outOfCountry} onChange={v => update('outOfCountry', v)} danger />
-                <Toggle label="⚖️ Active dispute" value={data.disputeFiled} onChange={v => update('disputeFiled', v)} danger />
-                <Toggle label="💼 Bankruptcy filed" value={data.bankruptcyFiled} onChange={v => update('bankruptcyFiled', v)} danger />
-                <Toggle label="🚓 Criminal case open" value={data.criminalCase} onChange={v => update('criminalCase', v)} danger />
+                <Toggle label="Cyber or fraud flag" value={data.cyberFlag} onChange={v => update('cyberFlag', v)} danger />
+                <Toggle label="Deceased" value={data.deceasedFlag} onChange={v => update('deceasedFlag', v)} danger />
+                <Toggle label="Out of Pakistan" value={data.outOfCountry} onChange={v => update('outOfCountry', v)} danger />
+                <Toggle label="Active dispute" value={data.disputeFiled} onChange={v => update('disputeFiled', v)} danger />
+                <Toggle label="Bankruptcy filed" value={data.bankruptcyFiled} onChange={v => update('bankruptcyFiled', v)} danger />
+                <Toggle label="Criminal case open" value={data.criminalCase} onChange={v => update('criminalCase', v)} danger />
               </div>
-              <p className="text-[11px] text-text-tertiary mt-2">⚠️ Cyber, Deceased, Bankruptcy = automatic write-off recommendation regardless of other factors.</p>
+              <p className="mt-2 text-[12px] text-text-tertiary">A cyber, deceased or bankruptcy flag returns a write-off recommendation whatever the other answers are.</p>
             </>
           )}
 
@@ -214,81 +203,81 @@ const AICaseIntake: React.FC<AICaseIntakeProps> = ({ currentUser }) => {
             <ResultPanel data={data} result={result} />
           )}
 
-          {/* Nav */}
-          <div className="flex justify-between pt-4 border-t border-[var(--color-border)]">
-            <button onClick={prev} disabled={stepIndex === 0} className="btn-secondary px-4 py-2 text-sm disabled:opacity-40">← Back</button>
+          <div className="flex justify-between border-t border-[var(--color-border)] pt-4">
+            <HeaderButton onClick={prev} disabled={stepIndex === 0}>Back</HeaderButton>
             {step !== 'Result' ? (
-              <button onClick={next} className="btn-primary px-4 py-2 text-sm">Next →</button>
+              <HeaderButton primary onClick={next}>Next</HeaderButton>
             ) : (
-              <button onClick={reset} className="btn-secondary px-4 py-2 text-sm">New Case</button>
+              <HeaderButton onClick={reset}>New case</HeaderButton>
             )}
           </div>
         </div>
 
-        {/* ── Live probability gauge (sticky) ─────────────────────────── */}
-        <div className="space-y-4">
-          <div className="panel p-5 space-y-3 sticky top-4">
+        <div className="space-y-4 lg:sticky lg:top-4">
+          <section className={`${PANEL_CLASS} space-y-3 p-5`} aria-label="Rule-based recovery score">
             <div className="text-center">
-              <p className="text-xs text-text-tertiary uppercase tracking-wide">Recovery Probability (Live)</p>
-              <div className="relative w-32 h-32 mx-auto mt-3">
-                <svg viewBox="0 0 100 100" className="w-full h-full transform -rotate-90">
-                  <circle cx="50" cy="50" r="40" fill="none" stroke="var(--color-bg-tertiary)" strokeWidth="10" />
+              <p className="text-[12px] text-text-tertiary">Rule-based recovery score</p>
+              <div className="relative mx-auto mt-3 h-32 w-32">
+                <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden="true">
+                  <circle cx="50" cy="50" r="40" fill="none" strokeWidth="8" style={{ stroke: 'var(--color-bg-tertiary)' }} />
                   <circle
                     cx="50" cy="50" r="40" fill="none"
-                    stroke={result.band === 'high' ? '#10b981' : result.band === 'medium' ? '#f59e0b' : result.band === 'low' ? '#f97316' : '#ef4444'}
-                    strokeWidth="10"
+                    strokeWidth="8"
                     strokeDasharray={`${result.probability * 2.51} 251`}
-                    strokeLinecap="round"
-                    className="transition-all duration-500"
+                    style={{ stroke: 'var(--color-primary)' }}
                   />
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <p className="text-3xl font-bold">{result.probability}</p>
-                  <p className="text-[9px] text-text-tertiary">/ 100</p>
+                  <p className="font-mono text-3xl font-medium text-text-primary">{result.probability}</p>
+                  <p className="text-[11px] text-text-tertiary">out of 100</p>
                 </div>
               </div>
-              <p className={`text-sm font-bold mt-2 ${bandColor[result.band]}`}>{bandLabel[result.band]}</p>
-              <p className={`text-[10px] ${confColor[result.confidence]}`}>Confidence: {result.confidence}</p>
+              <p className={`mt-2 text-[13px] font-medium ${result.band === 'kill' ? 'text-[var(--color-danger)]' : 'text-text-primary'}`}>{BAND_LABEL[result.band]}</p>
+              <p className="text-[12px] text-text-tertiary">Form completeness: {result.confidence}</p>
             </div>
 
-            <div className="border-t border-[var(--color-border)] pt-3 space-y-2">
-              <div className="flex justify-between text-xs">
-                <span className="text-text-secondary">Expected recovery</span>
-                <span className="font-bold">{fmtCurrency(result.expectedRecoveryAmount, data.currency)}</span>
+            <dl className="space-y-2 border-t border-[var(--color-border)] pt-3 text-[12px]">
+              <div className="flex justify-between gap-3">
+                <dt className="text-text-secondary">Rule estimate of recovery</dt>
+                <dd className="font-mono text-text-primary">{fmtCurrency(result.expectedRecoveryAmount, data.currency)}</dd>
               </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-text-secondary">Settlement floor</span>
-                <span className="font-bold">{result.recommendedSettlementPercent}%</span>
+              <div className="flex justify-between gap-3">
+                <dt className="text-text-secondary">Suggested settlement share</dt>
+                <dd className="font-mono text-text-primary">{result.recommendedSettlementPercent}%</dd>
               </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-text-secondary">Effort timeframe</span>
-                <span className="font-bold">{result.recommendedTimeframeDays}d</span>
+              <div className="flex justify-between gap-3">
+                <dt className="text-text-secondary">Suggested effort</dt>
+                <dd className="font-mono text-text-primary">{result.recommendedTimeframeDays} days</dd>
               </div>
-            </div>
+            </dl>
+            <p className="text-[11px] text-text-tertiary">
+              The estimate is balance times score times settlement share. The share and the days are fixed per score band.
+            </p>
 
             {result.warnings.length > 0 && (
-              <div className="border-t border-[var(--color-border)] pt-3">
+              <ul className="space-y-0.5 border-t border-[var(--color-border)] pt-3">
                 {result.warnings.map((w, i) => (
-                  <p key={i} className="text-[10px] text-red-600 dark:text-red-400">⚠️ {w}</p>
+                  <li key={i} className="text-[12px] text-[var(--color-danger)]">{w}</li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className={`${PANEL_CLASS} p-3`} aria-label="Largest factors">
+            <p className="mb-2 text-[12px] font-medium text-text-tertiary">Largest factors (points added or removed)</p>
+            {result.factors.length === 0 ? (
+              <p className="text-[12px] text-text-secondary">No factors yet.</p>
+            ) : (
+              <div className="space-y-1.5">
+                {result.factors.slice(0, 6).map((f, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2 text-[12px]">
+                    <span className="truncate text-text-secondary">{f.label}</span>
+                    <span className="font-mono text-text-primary">{f.positive ? '+' : ''}{f.impact}</span>
+                  </div>
                 ))}
               </div>
             )}
-          </div>
-
-          {/* Top factors (live) */}
-          <div className="panel p-3">
-            <p className="text-[10px] font-bold text-text-tertiary uppercase mb-2">Top factors</p>
-            <div className="space-y-1.5">
-              {result.factors.slice(0, 6).map((f, i) => (
-                <div key={i} className="flex items-center justify-between text-[11px]">
-                  <span className="text-text-secondary truncate">{f.label}</span>
-                  <span className={`font-mono font-bold ${f.positive ? 'text-emerald-600' : 'text-red-600'}`}>
-                    {f.positive ? '+' : ''}{f.impact}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+          </section>
         </div>
       </div>
     </div>
@@ -296,51 +285,44 @@ const AICaseIntake: React.FC<AICaseIntakeProps> = ({ currentUser }) => {
 };
 
 // ── Result panel (final step) ────────────────────────────────────────────────
-const ResultPanel: React.FC<{ data: IntakeData; result: ProbabilityResult }> = ({ data, result }) => (
+const ResultPanel: React.FC<{ data: IntakeData; result: ProbabilityResult }> = ({ result }) => (
   <div className="space-y-4">
-    <div className="text-center py-4">
-      <p className="text-xs text-text-tertiary uppercase">Final Assessment</p>
-      <p className={`text-5xl font-bold mt-2 ${result.band === 'high' ? 'text-emerald-600' : result.band === 'medium' ? 'text-amber-600' : result.band === 'low' ? 'text-orange-600' : 'text-red-600'}`}>
-        {result.probability}%
+    <div className="py-2">
+      <p className="text-[12px] text-text-tertiary">Rule-based recovery score</p>
+      <p className={`mt-1 font-mono text-4xl font-medium ${result.band === 'kill' ? 'text-[var(--color-danger)]' : 'text-text-primary'}`}>
+        {result.probability}<span className="text-[15px] text-text-tertiary"> / 100</span>
       </p>
-      <p className="text-sm font-bold mt-1">{result.band === 'high' ? 'HIGH PROBABILITY' : result.band === 'medium' ? 'MEDIUM PROBABILITY' : result.band === 'low' ? 'LOW PROBABILITY' : 'WRITE-OFF CANDIDATE'}</p>
+      <p className="mt-1 text-[13px] font-medium text-text-primary">{BAND_LABEL[result.band]}</p>
     </div>
 
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <div className="panel p-3 bg-[var(--color-bg-tertiary)]">
-        <p className="text-[10px] text-text-tertiary uppercase">Strategy</p>
-        <p className="text-xs mt-1 leading-relaxed">{result.recommendedStrategy}</p>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className={BOX_CLASS}>
+        <p className="text-[12px] text-text-tertiary">Suggested strategy</p>
+        <p className="mt-1 text-[13px] leading-relaxed text-text-primary">{result.recommendedStrategy}</p>
       </div>
-      <div className="panel p-3 bg-[var(--color-bg-tertiary)]">
-        <p className="text-[10px] text-text-tertiary uppercase">Officer Profile</p>
-        <p className="text-xs mt-1">{result.officerProfileMatch}</p>
+      <div className={BOX_CLASS}>
+        <p className="text-[12px] text-text-tertiary">Officer profile</p>
+        <p className="mt-1 text-[13px] text-text-primary">{result.officerProfileMatch}</p>
       </div>
     </div>
 
-    <div className="panel p-3 bg-[var(--color-bg-tertiary)]">
-      <p className="text-[10px] text-text-tertiary uppercase mb-2">First 3 actions</p>
-      <ol className="space-y-1.5">
-        {result.topActions.map((a, i) => (
-          <li key={i} className="text-xs flex items-start gap-2">
-            <span className="w-5 h-5 rounded-full bg-[var(--color-primary)] text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">{i + 1}</span>
-            <span>{a}</span>
-          </li>
-        ))}
+    <div className={BOX_CLASS}>
+      <p className="mb-2 text-[12px] text-text-tertiary">First actions</p>
+      <ol className="list-decimal space-y-1 pl-5 text-[13px] text-text-primary">
+        {result.topActions.map((a, i) => <li key={i}>{a}</li>)}
       </ol>
     </div>
 
-    <div className="panel p-3 bg-[var(--color-bg-tertiary)]">
-      <p className="text-[10px] text-text-tertiary uppercase mb-2">All factors ({result.factors.length})</p>
-      <div className="space-y-1 max-h-[300px] overflow-y-auto">
+    <div className={BOX_CLASS}>
+      <p className="mb-2 text-[12px] text-text-tertiary">All factors ({result.factors.length}), points added or removed</p>
+      <div className="max-h-[300px] divide-y divide-[var(--color-border)] overflow-y-auto">
         {result.factors.map((f, i) => (
-          <div key={i} className="text-[11px] flex items-start justify-between gap-3 py-1 border-b border-[var(--color-border)]/30">
+          <div key={i} className="flex items-start justify-between gap-3 py-1.5 text-[12px]">
             <div className="flex-1">
-              <p className="font-semibold">{f.label}</p>
+              <p className="font-medium text-text-primary">{f.label}</p>
               <p className="text-text-tertiary">{f.reason}</p>
             </div>
-            <span className={`font-mono font-bold flex-shrink-0 ${f.positive ? 'text-emerald-600' : 'text-red-600'}`}>
-              {f.positive ? '+' : ''}{f.impact}
-            </span>
+            <span className="flex-shrink-0 font-mono text-text-primary">{f.positive ? '+' : ''}{f.impact}</span>
           </div>
         ))}
       </div>
@@ -350,38 +332,30 @@ const ResultPanel: React.FC<{ data: IntakeData; result: ProbabilityResult }> = (
 
 // ── Form helpers ─────────────────────────────────────────────────────────────
 const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <div>
-    <label className="block text-[10px] font-bold text-text-secondary uppercase tracking-wide mb-1">{label}</label>
+  <label className="block">
+    <span className="mb-1 block text-[12px] font-medium text-text-secondary">{label}</span>
     {children}
-  </div>
+  </label>
 );
 
-const Toggle: React.FC<{ label: string; value: boolean; onChange: (v: boolean) => void; danger?: boolean }> = ({ label, value, onChange, danger }) => (
-  <button
-    onClick={() => onChange(!value)}
-    className={`w-full text-left p-2.5 rounded-lg border text-xs flex items-center justify-between transition-colors ${
-      value
-        ? danger
-          ? 'border-red-400 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400'
-          : 'border-[var(--color-primary)] bg-[var(--color-primary-glow)] text-[var(--color-primary)]'
-        : 'border-[var(--color-border)] hover:bg-[var(--color-bg-muted)]'
-    }`}
-  >
-    <span className="font-semibold">{label}</span>
-    <span className="font-bold">{value ? '✓' : '○'}</span>
-  </button>
-);
-
-// Inline style for inputs (use existing CSS class if present, else fallback)
-declare global {
-  interface CSSStyleDeclaration { input?: string; }
-}
-const styleTag = `<style>.input{display:block;width:100%;padding:0.5rem 0.75rem;font-size:0.875rem;border:1px solid var(--color-border);border-radius:0.5rem;background:var(--color-bg-secondary);}</style>`;
-if (typeof document !== 'undefined' && !document.getElementById('intake-input-style')) {
-  const s = document.createElement('div');
-  s.id = 'intake-input-style';
-  s.innerHTML = styleTag;
-  document.head.appendChild(s.firstChild as Node);
-}
+const Toggle: React.FC<{ label: string; value: boolean; onChange: (v: boolean) => void; danger?: boolean }> = ({ label, value, onChange, danger }) => {
+  const onClass = danger
+    ? 'border-[var(--color-danger)] bg-[var(--color-danger-light)] text-[var(--color-danger)]'
+    : 'border-[var(--color-primary)] bg-[var(--color-bg-tertiary)] text-text-primary';
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={value}
+      onClick={() => onChange(!value)}
+      className={`flex w-full items-center justify-between gap-2 rounded-md border p-2.5 text-left text-[13px] ${
+        value ? onClass : 'border-[var(--color-border)] text-text-secondary hover:bg-[var(--color-bg-tertiary)]'
+      }`}
+    >
+      <span>{label}</span>
+      <span className="text-[12px]">{value ? 'Yes' : 'No'}</span>
+    </button>
+  );
+};
 
 export default AICaseIntake;

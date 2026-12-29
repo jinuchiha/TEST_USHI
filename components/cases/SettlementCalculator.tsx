@@ -1,6 +1,9 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { EnrichedCase, User, Role, SettlementRequest } from '../../types';
 import { formatCurrency } from '../../utils';
+import { HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+import { TabBar, TabItem } from '../shared/TabBar';
 
 interface SettlementCalculatorProps {
   caseData: EnrichedCase;
@@ -10,15 +13,25 @@ interface SettlementCalculatorProps {
 type PaymentPlanType = 'lump_sum' | '2_installments' | '3_installments' | '6_installments';
 type ValidityPeriod = 7 | 14 | 30;
 type ApprovalTier = 'full' | 'tier1' | 'tier2' | 'tier3' | 'rejected';
+type SettlementTab = 'calculator' | 'history' | 'approvals';
+
+const FIELD = 'rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-2.5 py-1.5 text-[13px] text-text-primary';
+const PANEL = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-3';
+const LABEL = 'mb-1 block text-[12px] text-text-tertiary';
+const EMPTY_TEXT = 'py-8 text-center text-[13px] text-text-tertiary';
+const choiceClass = (isActive: boolean) =>
+  `rounded-md border px-3 py-1.5 text-[12px] ${isActive
+    ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-tertiary)] font-medium text-text-primary'
+    : 'border-[var(--color-border)] text-text-secondary hover:bg-[var(--color-bg-tertiary)]'}`;
 
 const STORAGE_KEY = 'rv_settlement_requests';
 
 const getTierInfo = (pct: number): { tier: ApprovalTier; label: string; color: string; approvalNote: string } => {
-  if (pct === 100) return { tier: 'full', label: 'Full Settlement', color: 'var(--color-success)', approvalNote: 'Officer can approve' };
+  if (pct === 100) return { tier: 'full', label: 'Full settlement', color: 'var(--color-success)', approvalNote: 'Officer can approve' };
   if (pct >= 80) return { tier: 'tier1', label: 'Tier 1 (80-99%)', color: 'var(--color-success)', approvalNote: 'Officer can approve' };
-  if (pct >= 60) return { tier: 'tier2', label: 'Tier 2 (60-79%)', color: 'var(--color-warning)', approvalNote: 'Requires Manager approval' };
-  if (pct >= 40) return { tier: 'tier3', label: 'Tier 3 (40-59%)', color: 'var(--color-danger)', approvalNote: 'Requires Manager + CEO approval' };
-  return { tier: 'rejected', label: 'Below Minimum', color: 'var(--color-danger)', approvalNote: 'Auto-rejected — below 40% threshold' };
+  if (pct >= 60) return { tier: 'tier2', label: 'Tier 2 (60-79%)', color: 'var(--color-warning)', approvalNote: 'Requires manager approval' };
+  if (pct >= 40) return { tier: 'tier3', label: 'Tier 3 (40-59%)', color: 'var(--color-danger)', approvalNote: 'Requires manager and CEO approval' };
+  return { tier: 'rejected', label: 'Below minimum', color: 'var(--color-danger)', approvalNote: 'Not allowed: below the 40% minimum' };
 };
 
 const canAutoApprove = (tier: ApprovalTier, role: Role): boolean => {
@@ -50,29 +63,24 @@ const installmentCount = (plan: PaymentPlanType): number => {
 
 const planLabel = (plan: PaymentPlanType): string => {
   switch (plan) {
-    case 'lump_sum': return 'Lump Sum';
-    case '2_installments': return '2 Installments';
-    case '3_installments': return '3 Installments';
-    case '6_installments': return '6 Installments';
+    case 'lump_sum': return 'Lump sum';
+    case '2_installments': return '2 installments';
+    case '3_installments': return '3 installments';
+    case '6_installments': return '6 installments';
   }
 };
 
-const StatusBadge: React.FC<{ status: SettlementRequest['status'] }> = ({ status }) => {
-  const styles: Record<string, { bg: string; text: string }> = {
-    pending: { bg: 'var(--color-warning-bg, var(--color-warning))', text: 'var(--color-warning-text, #fff)' },
-    approved: { bg: 'var(--color-success-bg, var(--color-success))', text: 'var(--color-success-text, #fff)' },
-    rejected: { bg: 'var(--color-danger-bg, var(--color-danger))', text: 'var(--color-danger-text, #fff)' },
-  };
-  const s = styles[status] || styles.pending;
-  return (
-    <span style={{
-      display: 'inline-block', padding: '2px 8px', borderRadius: '9999px', fontSize: '0.7rem',
-      fontWeight: 600, textTransform: 'uppercase', background: s.bg, color: s.text,
-    }}>
-      {status}
-    </span>
-  );
+const STATUS_TONE: Record<string, string> = {
+  pending: 'bg-[var(--color-warning-light)] text-[var(--color-warning)]',
+  approved: 'bg-[var(--color-success-light)] text-[var(--color-success)]',
+  rejected: 'bg-[var(--color-danger-light)] text-[var(--color-danger)]',
 };
+
+const StatusBadge: React.FC<{ status: SettlementRequest['status'] }> = ({ status }) => (
+  <span className={`inline-block rounded-sm px-1.5 py-0.5 text-[11px] font-medium capitalize ${STATUS_TONE[status] || STATUS_TONE.pending}`}>
+    {status}
+  </span>
+);
 
 const SettlementCalculator: React.FC<SettlementCalculatorProps> = ({ caseData, currentUser }) => {
   const loan = caseData.loan;
@@ -86,7 +94,7 @@ const SettlementCalculator: React.FC<SettlementCalculatorProps> = ({ caseData, c
   const [validity, setValidity] = useState<ValidityPeriod>(14);
   const [notes, setNotes] = useState('');
   const [requests, setRequests] = useState<SettlementRequest[]>(loadRequests);
-  const [activeTab, setActiveTab] = useState<'calculator' | 'history' | 'approvals'>('calculator');
+  const [activeTab, setActiveTab] = useState<SettlementTab>('calculator');
   const [submitMsg, setSubmitMsg] = useState('');
 
   useEffect(() => { setRequests(loadRequests()); }, [activeTab]);
@@ -148,13 +156,13 @@ const SettlementCalculator: React.FC<SettlementCalculatorProps> = ({ caseData, c
       status: autoApproved ? 'approved' : 'pending',
       approvedBy: autoApproved ? currentUser.name : undefined,
       approvedAt: autoApproved ? new Date().toISOString() : undefined,
-      notes: `${notes}${numInstallments > 1 ? ` | Payment: ${planLabel(paymentPlan)} (${formatCurrency(monthlyAmount, currency)}/mo)` : ' | Lump Sum'} | Valid ${validity} days`,
+      notes: `${notes}${numInstallments > 1 ? ` | Payment: ${planLabel(paymentPlan)} (${formatCurrency(monthlyAmount, currency)}/mo)` : ' | Lump sum'} | Valid ${validity} days`,
     };
 
     const updated = [newReq, ...requests];
     saveRequests(updated);
     setRequests(updated);
-    setSubmitMsg(autoApproved ? 'Approved — offer generated successfully.' : 'Submitted for approval.');
+    setSubmitMsg(autoApproved ? 'Offer recorded as approved.' : 'Request recorded as pending approval.');
     setTimeout(() => setSubmitMsg(''), 4000);
   }, [tierInfo, currentUser, caseData, loan, currentOutstanding, settlementAmount, savingsPct, currency, notes, numInstallments, paymentPlan, monthlyAmount, validity, requests]);
 
@@ -168,271 +176,192 @@ const SettlementCalculator: React.FC<SettlementCalculatorProps> = ({ caseData, c
     setRequests(updated);
   }, [requests, currentUser.name]);
 
-  const sectionStyle: React.CSSProperties = {
-    background: 'var(--color-bg-primary)', borderRadius: '8px', border: '1px solid var(--color-border)', padding: '12px', marginBottom: '12px',
-  };
-  const labelStyle: React.CSSProperties = { fontSize: '0.7rem', color: 'var(--color-text-secondary)', fontWeight: 500, marginBottom: '2px' };
-  const valueStyle: React.CSSProperties = { fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-text-primary)' };
-  const inputStyle: React.CSSProperties = {
-    width: '100%', padding: '6px 10px', fontSize: '0.8rem', borderRadius: '6px',
-    border: '1px solid var(--color-border)', background: 'var(--color-bg-primary)', color: 'var(--color-text-primary)',
-  };
+  const canApproveNow = canAutoApprove(tierInfo.tier, currentUser.role);
+  const tabs: TabItem<SettlementTab>[] = [
+    { id: 'calculator', label: 'Calculator' },
+    { id: 'history', label: 'History', count: caseHistory.length },
+    ...(isManager ? [{ id: 'approvals' as const, label: 'Approvals', count: pendingApprovals.length }] : []),
+  ];
+  const formatRequestDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
   return (
-    <div style={{ background: 'var(--color-bg-secondary)', borderRadius: '10px', border: '1px solid var(--color-border)', overflow: 'hidden' }}>
-      {/* Header */}
-      <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div>
-          <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--color-text-primary)' }}>Settlement Calculator</h3>
-          <span style={{ fontSize: '0.72rem', color: 'var(--color-text-secondary)' }}>{caseData.debtor?.name} — {loan?.accountNumber}</span>
-        </div>
-        <div style={{ display: 'flex', gap: '4px' }}>
-          {(['calculator', 'history', ...(isManager ? ['approvals' as const] : [])] as const).map(tab => (
-            <button key={tab} onClick={() => setActiveTab(tab)}
-              style={{
-                padding: '4px 12px', fontSize: '0.72rem', fontWeight: 600, borderRadius: '6px', border: 'none', cursor: 'pointer',
-                background: activeTab === tab ? 'var(--color-primary)' : 'var(--color-bg-primary)',
-                color: activeTab === tab ? 'var(--color-primary-text, #fff)' : 'var(--color-text-secondary)',
-              }}>
-              {tab === 'calculator' ? 'Calculator' : tab === 'history' ? `History (${caseHistory.length})` : `Approvals (${pendingApprovals.length})`}
-            </button>
-          ))}
-        </div>
+    <div className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+      <div className="border-b border-[var(--color-border)] px-4 pt-3">
+        <h3 className="text-[15px] font-semibold text-text-primary">Settlement calculator</h3>
+        <p className="text-[12px] text-text-secondary">
+          {caseData.debtor?.name} · <span className="font-mono">{loan?.accountNumber}</span>
+        </p>
+        <p className="mb-2 mt-1 text-[12px] text-[var(--color-warning)]">
+          Saved in this browser only. Not shared with your team and lost if browser data is cleared.
+        </p>
+        <TabBar<SettlementTab> tabs={tabs} active={activeTab} onChange={setActiveTab} label="Settlement sections" />
       </div>
 
-      <div style={{ padding: '16px', maxHeight: '60vh', overflowY: 'auto' }}>
-        {/* ——— CALCULATOR TAB ——— */}
+      <div className="max-h-[60vh] space-y-3 overflow-y-auto p-4">
         {activeTab === 'calculator' && (
           <>
-            {/* Summary Row */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '12px' }}>
-              <div style={sectionStyle}>
-                <div style={labelStyle}>Original Amount</div>
-                <div style={valueStyle}>{formatCurrency(originalAmount, currency)}</div>
-              </div>
-              <div style={sectionStyle}>
-                <div style={labelStyle}>Current Outstanding</div>
-                <div style={valueStyle}>{formatCurrency(currentOutstanding, currency)}</div>
-              </div>
-              <div style={sectionStyle}>
-                <div style={labelStyle}>Total Payments Made</div>
-                <div style={{ ...valueStyle, color: 'var(--color-success)' }}>{formatCurrency(totalPaymentsMade, currency)}</div>
-              </div>
+            <div className={`${KPI_GRID_CLASS} grid-cols-1 sm:grid-cols-3`}>
+              <KpiCell label="Original amount" value={formatCurrency(originalAmount, currency)} />
+              <KpiCell label="Current outstanding" value={formatCurrency(currentOutstanding, currency)} />
+              <KpiCell label="Original minus outstanding" value={formatCurrency(totalPaymentsMade, currency)} />
             </div>
 
-            {/* Slider + Tier */}
-            <div style={sectionStyle}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-text-primary)' }}>Settlement Percentage</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <input type="number" min={40} max={100} value={settlementPct}
+            <div className={PANEL}>
+              <div className="mb-2 flex items-center justify-between">
+                <label htmlFor="settlement-pct" className="text-[13px] font-medium text-text-primary">Settlement percentage</label>
+                <div className="flex items-center gap-1.5">
+                  <input id="settlement-pct" type="number" min={40} max={100} value={settlementPct}
                     onChange={e => setSettlementPct(Math.min(100, Math.max(40, Number(e.target.value) || 40)))}
-                    style={{ ...inputStyle, width: '60px', textAlign: 'center', fontWeight: 700 }} />
-                  <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-text-primary)' }}>%</span>
+                    className={`${FIELD} w-16 text-center font-mono`} />
+                  <span className="font-mono text-[13px] text-text-primary">%</span>
                 </div>
               </div>
-              <input type="range" min={40} max={100} value={settlementPct}
+              <input type="range" aria-label="Settlement percentage" min={40} max={100} value={settlementPct}
                 onChange={e => setSettlementPct(Number(e.target.value))}
-                style={{ width: '100%', accentColor: tierInfo.color, cursor: 'pointer' }} />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.65rem', color: 'var(--color-text-secondary)', marginTop: '4px' }}>
+                className="w-full cursor-pointer" style={{ accentColor: 'var(--color-accent)' }} />
+              <div className="mt-1 flex justify-between font-mono text-[11px] text-text-tertiary">
                 <span>40%</span><span>60%</span><span>80%</span><span>100%</span>
               </div>
-              {/* Tier badge */}
-              <div style={{ marginTop: '10px', padding: '8px 12px', borderRadius: '6px', background: tierInfo.color, opacity: 0.9, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontWeight: 700, fontSize: '0.78rem', color: 'var(--color-primary-text, #fff)' }}>{tierInfo.label}</span>
-                <span style={{ fontSize: '0.7rem', color: 'var(--color-primary-text, #fff)' }}>{tierInfo.approvalNote}</span>
+              <div className="mt-2.5 flex items-center justify-between gap-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-3 py-2 text-[12px]">
+                <span className="font-medium" style={{ color: tierInfo.color }}>{tierInfo.label}</span>
+                <span className="text-text-secondary">{tierInfo.approvalNote}</span>
               </div>
             </div>
 
-            {/* Calculated Values */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '10px', marginBottom: '12px' }}>
-              <div style={sectionStyle}>
-                <div style={labelStyle}>Settlement Amount</div>
-                <div style={{ ...valueStyle, color: 'var(--color-primary)' }}>{formatCurrency(settlementAmount, currency)}</div>
-              </div>
-              <div style={sectionStyle}>
-                <div style={labelStyle}>Discount Amount</div>
-                <div style={valueStyle}>{formatCurrency(discountAmount, currency)}</div>
-              </div>
-              <div style={sectionStyle}>
-                <div style={labelStyle}>Savings</div>
-                <div style={valueStyle}>{savingsPct}%</div>
-              </div>
-              <div style={sectionStyle}>
-                <div style={labelStyle}>Bank Recovery Rate</div>
-                <div style={{ ...valueStyle, color: bankRecoveryRate >= 70 ? 'var(--color-success)' : bankRecoveryRate >= 50 ? 'var(--color-warning)' : 'var(--color-danger)' }}>
-                  {bankRecoveryRate}%
-                </div>
-              </div>
+            <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-4`}>
+              <KpiCell label="Settlement amount" value={formatCurrency(settlementAmount, currency)} />
+              <KpiCell label="Discount amount" value={formatCurrency(discountAmount, currency)} />
+              <KpiCell label="Discount" value={`${savingsPct}%`} />
+              <KpiCell label="Settlement vs original amount" value={originalAmount > 0 ? `${bankRecoveryRate}%` : '—'} />
             </div>
 
-            {/* Offer Form */}
-            <div style={sectionStyle}>
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-text-primary)', marginBottom: '10px' }}>Settlement Offer</div>
+            <div className={PANEL}>
+              <p className="mb-2.5 text-[13px] font-medium text-text-primary">Settlement offer</p>
 
-              {/* Payment Plan */}
-              <div style={{ marginBottom: '10px' }}>
-                <div style={labelStyle}>Payment Plan</div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '6px' }}>
+              <div className="mb-2.5">
+                <p className={LABEL}>Payment plan</p>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                   {(['lump_sum', '2_installments', '3_installments', '6_installments'] as PaymentPlanType[]).map(p => (
-                    <button key={p} onClick={() => setPaymentPlan(p)}
-                      style={{
-                        padding: '6px 4px', fontSize: '0.7rem', fontWeight: 600, borderRadius: '6px', cursor: 'pointer',
-                        border: paymentPlan === p ? '2px solid var(--color-primary)' : '1px solid var(--color-border)',
-                        background: paymentPlan === p ? 'var(--color-primary)' : 'var(--color-bg-primary)',
-                        color: paymentPlan === p ? 'var(--color-primary-text, #fff)' : 'var(--color-text-secondary)',
-                      }}>
+                    <button key={p} type="button" aria-pressed={paymentPlan === p} onClick={() => setPaymentPlan(p)} className={choiceClass(paymentPlan === p)}>
                       {planLabel(p)}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Installment breakdown */}
               {numInstallments > 1 && (
-                <div style={{ marginBottom: '10px', padding: '8px', borderRadius: '6px', background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)' }}>
-                  <div style={{ ...labelStyle, marginBottom: '6px' }}>Installment Schedule ({formatCurrency(monthlyAmount, currency)}/month)</div>
-                  {installmentSchedule.map((inst, i) => (
-                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', padding: '3px 0', borderBottom: i < installmentSchedule.length - 1 ? '1px solid var(--color-border)' : 'none' }}>
-                      <span style={{ color: 'var(--color-text-secondary)' }}>#{i + 1} — {inst.date}</span>
-                      <span style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>{formatCurrency(inst.amount, currency)}</span>
-                    </div>
-                  ))}
+                <div className="mb-2.5 rounded-md border border-[var(--color-border)] px-3 py-2">
+                  <p className={LABEL}>Installment schedule (<span className="font-mono text-text-primary">{formatCurrency(monthlyAmount, currency)}</span> per month)</p>
+                  <div className="divide-y divide-[var(--color-border)]">
+                    {installmentSchedule.map((inst, i) => (
+                      <div key={i} className="flex justify-between py-1 text-[12px]">
+                        <span className="font-mono text-text-secondary">{i + 1}. {inst.date}</span>
+                        <span className="font-mono text-text-primary">{formatCurrency(inst.amount, currency)}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
-              {/* Validity */}
-              <div style={{ marginBottom: '10px' }}>
-                <div style={labelStyle}>Validity Period</div>
-                <div style={{ display: 'flex', gap: '6px' }}>
+              <div className="mb-2.5">
+                <p className={LABEL}>Validity period</p>
+                <div className="flex gap-1.5">
                   {([7, 14, 30] as ValidityPeriod[]).map(v => (
-                    <button key={v} onClick={() => setValidity(v)}
-                      style={{
-                        padding: '5px 14px', fontSize: '0.72rem', fontWeight: 600, borderRadius: '6px', cursor: 'pointer',
-                        border: validity === v ? '2px solid var(--color-primary)' : '1px solid var(--color-border)',
-                        background: validity === v ? 'var(--color-primary)' : 'var(--color-bg-primary)',
-                        color: validity === v ? 'var(--color-primary-text, #fff)' : 'var(--color-text-secondary)',
-                      }}>
-                      {v} Days
+                    <button key={v} type="button" aria-pressed={validity === v} onClick={() => setValidity(v)} className={choiceClass(validity === v)}>
+                      {v} days
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Notes */}
-              <div style={{ marginBottom: '12px' }}>
-                <div style={labelStyle}>Notes</div>
-                <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} placeholder="Additional notes for this settlement offer..."
-                  style={{ ...inputStyle, resize: 'vertical' }} />
+              <div className="mb-3">
+                <label htmlFor="settlement-notes" className={LABEL}>Notes</label>
+                <textarea id="settlement-notes" value={notes} onChange={e => setNotes(e.target.value)} rows={2} placeholder="Notes for this offer"
+                  className={`${FIELD} block w-full resize-y`} />
               </div>
 
-              {/* Submit */}
               {submitMsg && (
-                <div style={{ padding: '8px 12px', borderRadius: '6px', marginBottom: '10px', fontSize: '0.75rem', fontWeight: 600,
-                  background: submitMsg.includes('Approved') ? 'var(--color-success)' : 'var(--color-warning)',
-                  color: 'var(--color-primary-text, #fff)',
-                }}>
+                <p role="status" className={`mb-2.5 text-[12px] font-medium ${submitMsg.includes('approved') ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'}`}>
                   {submitMsg}
-                </div>
+                </p>
               )}
-              <button onClick={handleGenerate} disabled={tierInfo.tier === 'rejected'}
-                style={{
-                  width: '100%', padding: '10px', fontWeight: 700, fontSize: '0.82rem', borderRadius: '8px', border: 'none', cursor: tierInfo.tier === 'rejected' ? 'not-allowed' : 'pointer',
-                  background: tierInfo.tier === 'rejected' ? 'var(--color-border)' : canAutoApprove(tierInfo.tier, currentUser.role) ? 'var(--color-success)' : 'var(--color-warning)',
-                  color: 'var(--color-primary-text, #fff)', opacity: tierInfo.tier === 'rejected' ? 0.5 : 1,
-                }}>
+              <HeaderButton primary onClick={handleGenerate} disabled={tierInfo.tier === 'rejected'} className="w-full justify-center">
                 {tierInfo.tier === 'rejected'
-                  ? 'Below Minimum — Cannot Generate'
-                  : canAutoApprove(tierInfo.tier, currentUser.role)
-                    ? 'Approved — Generate Letter'
+                  ? 'Below minimum, cannot record'
+                  : canApproveNow
+                    ? 'Record approved offer'
                     : tierInfo.tier === 'tier2'
-                      ? 'Submit for Manager Approval'
-                      : 'Submit for Manager + CEO Approval'}
-              </button>
+                      ? 'Record request for manager approval'
+                      : 'Record request for manager and CEO approval'}
+              </HeaderButton>
             </div>
           </>
         )}
 
-        {/* ——— HISTORY TAB ——— */}
         {activeTab === 'history' && (
-          <div>
-            {caseHistory.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--color-text-secondary)', fontSize: '0.82rem' }}>
-                No previous settlement offers for this case.
-              </div>
-            ) : (
-              caseHistory.map(req => (
-                <div key={req.id} style={{ ...sectionStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          caseHistory.length === 0 ? (
+            <p className={EMPTY_TEXT}>No previous settlement offers for this case.</p>
+          ) : (
+            <div className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
+              {caseHistory.map(req => (
+                <div key={req.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                      <span style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--color-text-primary)' }}>{formatCurrency(req.proposedAmount, req.currency)}</span>
+                    <div className="mb-0.5 flex items-center gap-2">
+                      <span className="font-mono text-[13.5px] text-text-primary">{formatCurrency(req.proposedAmount, req.currency)}</span>
                       <StatusBadge status={req.status} />
                     </div>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--color-text-secondary)' }}>
-                      {req.discountPercent}% discount — by {req.requestedBy} — {new Date(req.requestedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    </div>
-                    {req.notes && <div style={{ fontSize: '0.68rem', color: 'var(--color-text-secondary)', marginTop: '2px', fontStyle: 'italic' }}>{req.notes}</div>}
+                    <p className="text-[12px] text-text-secondary">
+                      <span className="font-mono">{req.discountPercent}%</span> discount · by {req.requestedBy} · {formatRequestDate(req.requestedAt)}
+                    </p>
+                    {req.notes && <p className="mt-0.5 text-[12px] text-text-tertiary">{req.notes}</p>}
                   </div>
                   {req.approvedBy && (
-                    <div style={{ textAlign: 'right', fontSize: '0.68rem', color: 'var(--color-text-secondary)' }}>
+                    <p className="text-right text-[12px] text-text-secondary">
                       {req.status === 'approved' ? 'Approved' : 'Rejected'} by {req.approvedBy}
-                    </div>
+                    </p>
                   )}
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )
         )}
 
-        {/* ——— APPROVALS TAB (managers only) ——— */}
         {activeTab === 'approvals' && isManager && (
-          <div>
-            {pendingApprovals.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--color-text-secondary)', fontSize: '0.82rem' }}>
-                No pending settlement requests.
-              </div>
-            ) : (
-              pendingApprovals.map(req => (
-                <div key={req.id} style={sectionStyle}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--color-text-primary)' }}>{req.debtorName}</div>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--color-text-secondary)' }}>{req.accountNumber} — {req.bank}</div>
-                    </div>
-                    <StatusBadge status={req.status} />
+          pendingApprovals.length === 0 ? (
+            <p className={EMPTY_TEXT}>No pending settlement requests in this browser.</p>
+          ) : (
+            pendingApprovals.map(req => (
+              <div key={req.id} className={PANEL}>
+                <div className="mb-2 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[13.5px] font-medium text-text-primary">{req.debtorName}</p>
+                    <p className="text-[12px] text-text-secondary"><span className="font-mono">{req.accountNumber}</span> · {req.bank}</p>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '8px' }}>
-                    <div>
-                      <div style={labelStyle}>Outstanding</div>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-text-primary)' }}>{formatCurrency(req.originalBalance, req.currency)}</div>
-                    </div>
-                    <div>
-                      <div style={labelStyle}>Proposed</div>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-primary)' }}>{formatCurrency(req.proposedAmount, req.currency)}</div>
-                    </div>
-                    <div>
-                      <div style={labelStyle}>Discount</div>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-danger)' }}>{req.discountPercent}%</div>
-                    </div>
+                  <StatusBadge status={req.status} />
+                </div>
+                <div className="mb-2 grid grid-cols-3 gap-2">
+                  <div>
+                    <p className={LABEL}>Outstanding</p>
+                    <p className="font-mono text-[13px] text-text-primary">{formatCurrency(req.originalBalance, req.currency)}</p>
                   </div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--color-text-secondary)', marginBottom: '8px' }}>
-                    Requested by {req.requestedBy} — {new Date(req.requestedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  <div>
+                    <p className={LABEL}>Proposed</p>
+                    <p className="font-mono text-[13px] text-text-primary">{formatCurrency(req.proposedAmount, req.currency)}</p>
                   </div>
-                  {req.notes && <div style={{ fontSize: '0.68rem', color: 'var(--color-text-secondary)', fontStyle: 'italic', marginBottom: '8px' }}>{req.notes}</div>}
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <button onClick={() => handleApproval(req.id, true)}
-                      style={{ flex: 1, padding: '7px', fontWeight: 700, fontSize: '0.75rem', borderRadius: '6px', border: 'none', cursor: 'pointer', background: 'var(--color-success)', color: 'var(--color-primary-text, #fff)' }}>
-                      Approve
-                    </button>
-                    <button onClick={() => handleApproval(req.id, false)}
-                      style={{ flex: 1, padding: '7px', fontWeight: 700, fontSize: '0.75rem', borderRadius: '6px', border: 'none', cursor: 'pointer', background: 'var(--color-danger)', color: 'var(--color-primary-text, #fff)' }}>
-                      Reject
-                    </button>
+                  <div>
+                    <p className={LABEL}>Discount</p>
+                    <p className="font-mono text-[13px] text-text-primary">{req.discountPercent}%</p>
                   </div>
                 </div>
-              ))
-            )}
-          </div>
+                <p className="mb-2 text-[12px] text-text-secondary">Requested by {req.requestedBy} · {formatRequestDate(req.requestedAt)}</p>
+                {req.notes && <p className="mb-2 text-[12px] text-text-tertiary">{req.notes}</p>}
+                <div className="flex gap-2">
+                  <HeaderButton primary onClick={() => handleApproval(req.id, true)} className="flex-1 justify-center">Approve</HeaderButton>
+                  <HeaderButton onClick={() => handleApproval(req.id, false)} className="flex-1 justify-center !text-[var(--color-danger)]">Reject</HeaderButton>
+                </div>
+              </div>
+            ))
+          )
         )}
       </div>
     </div>

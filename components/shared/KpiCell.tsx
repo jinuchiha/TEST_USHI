@@ -25,6 +25,10 @@ const KPI_TONE_CLASS: Record<KpiTone, string> = {
 export const KPI_GRID_CLASS =
   'grid gap-px overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-border)]';
 
+/** Table header cell: sentence case, 12px, tertiary ink on the tertiary surface. Use on every `<th>`. */
+export const TABLE_HEAD_CLASS =
+  'bg-[var(--color-bg-tertiary)] px-3 py-2 text-left text-[12px] font-medium text-text-tertiary whitespace-nowrap';
+
 /** One figure in a KPI grid. Label in sentence case, figure in tabular mono. */
 export function KpiCell({ label, value, sub, tone, pending }: KpiCellProps) {
   return (

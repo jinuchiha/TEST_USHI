@@ -3,6 +3,18 @@ import { useAuth } from '../../../src/contexts/AuthContext';
 import { apiClient } from '../../../src/api/client';
 import { EnrichedCase } from '../../../types';
 import { formatCurrency, convertToAED } from '../../../utils';
+import { PageHeader } from '../../shared/PageHeader';
+import { KPI_GRID_CLASS } from '../../shared/KpiCell';
+
+const PANEL_CLASS = 'overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+/** The server adds this tip to every response regardless of the data, with an acceptance rate it does not measure. */
+const CANNED_RECOMMENDATION_CATEGORY = 'Settlement Strategy';
+/** Write-off urgency is a real state: days left before the write-off date on the loan. */
+const URGENCY_TEXT_CLASS: Record<string, string> = {
+  critical: 'text-[var(--color-danger)]',
+  high: 'text-[var(--color-warning)]',
+};
+const URGENCY_LABEL: Record<string, string> = { critical: '14 days or less', high: '30 days or less', medium: '90 days or less' };
 
 interface Props { allCases: EnrichedCase[]; }
 
@@ -50,99 +62,114 @@ const PortfolioAgingDashboard: React.FC<Props> = ({ allCases }) => {
     }
   }, [useApi, allCases.length]);
 
-  const urgencyColor = (u: string) => u === 'critical' ? 'bg-red-100 text-red-700 dark:bg-red-900/20 dark:text-red-400 border-red-300' : u === 'high' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/20 dark:text-amber-400 border-amber-300' : 'bg-blue-100 text-blue-700 dark:bg-blue-900/20 dark:text-blue-400 border-blue-300';
-  const probColor = (p: number) => p >= 50 ? 'bg-emerald-500' : p >= 30 ? 'bg-amber-500' : p >= 15 ? 'bg-orange-500' : 'bg-red-500';
+  const buckets: any[] = agingData?.buckets || [];
+  const hasBucketedCases = buckets.some(b => b.caseCount > 0);
+  // Only suggestions that come from a count in the data are shown.
+  const dataRecommendations = recommendations.filter((r: any) => r.category !== CANNED_RECOMMENDATION_CATEGORY);
+  const agingBasis = useApi
+    ? 'Days since the last payment date, or since the case was created when there is none. Balances are added as recorded on each loan.'
+    : 'Days since the last payment date, counted in this browser. Cases with no payment date are left out.';
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 animate-fade-in-up">
-      <h2 className="text-xl font-bold text-text-primary">Portfolio Aging & AI Intelligence</h2>
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Dashboard"
+        title="Portfolio aging"
+        meta="Active cases grouped by days since last payment. The suggestions are fixed rules, not a model."
+      />
 
-      {/* Aging Buckets */}
-      {agingData && (
-        <div className="panel p-5">
-          <h3 className="text-sm font-bold text-text-primary mb-4">Aging Buckets — Recovery Probability</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 stagger-children">
-            {agingData.buckets?.map((b: any) => (
-              <div key={b.label} className="p-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] text-center">
-                <p className="text-xs text-text-tertiary font-medium">{b.label}</p>
-                <p className="text-2xl font-bold text-text-primary mt-1">{b.caseCount}</p>
-                <p className="text-xs text-text-tertiary">{formatCurrency(b.totalBalance, 'AED')}</p>
-                {typeof b.recoveryProbability === 'number' && (
-                  <div className="mt-2 flex items-center justify-center gap-1">
-                    <div className="w-16 h-2 bg-[var(--color-border)] rounded-full overflow-hidden">
-                      <div className={`h-full rounded-full ${probColor(b.recoveryProbability)}`} style={{ width: `${b.recoveryProbability}%` }} />
-                    </div>
-                    <span className="text-[10px] text-text-tertiary">{b.recoveryProbability}%</span>
-                  </div>
-                )}
-                <p className="text-[10px] text-text-tertiary mt-1">{b.recommendation.split(':')[0]}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Write-Off Alerts */}
-      {writeOffAlerts.length > 0 && (
-        <div className="panel p-5 border-l-4 border-red-500">
-          <h3 className="text-sm font-bold text-text-primary mb-3">Write-Off Countdown Alerts</h3>
-          <div className="space-y-2">
-            {writeOffAlerts.map((a: any) => (
-              <div key={a.caseId} className={`flex items-center justify-between p-3 rounded-lg border ${urgencyColor(a.urgency)}`}>
-                <div>
-                  <span className="font-semibold">{a.debtorName}</span>
-                  <span className="ml-2 text-xs">{formatCurrency(a.balance, 'AED')}</span>
-                  <p className="text-xs mt-0.5 opacity-80">{a.recommendation}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-lg font-bold">{a.daysUntilWriteOff}d</p>
-                  <p className="text-[10px] uppercase font-semibold">{a.urgency}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* DOB Insights */}
-        {dobInsights.length > 0 && (
-          <div className="panel p-5">
-            <h3 className="text-sm font-bold text-text-primary mb-3">Age Group Behavioral Insights</h3>
-            <div className="space-y-3">
-              {dobInsights.map((d: any) => (
-                <div key={d.ageGroup} className="p-3 bg-[var(--color-bg-tertiary)] rounded-lg">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-sm text-text-primary">Age {d.ageGroup}</span>
-                    <span className="text-xs text-text-tertiary">{d.caseCount} cases</span>
-                  </div>
-                  <p className="text-xs text-primary mt-1">Best channel: {d.preferredChannel}</p>
-                  <p className="text-xs text-text-secondary mt-0.5">{d.paymentBehavior}</p>
-                  <p className="text-[10px] text-text-tertiary mt-1">Recommendation: {d.recommendation}</p>
+      <div className="flex-1 space-y-5 pt-5">
+        {/* Aging buckets */}
+        <section aria-labelledby="aging-buckets-title">
+          <h2 id="aging-buckets-title" className="text-[13px] font-medium text-text-primary">Aging buckets</h2>
+          <p className="mb-2 mt-0.5 text-[12px] text-text-tertiary">{agingBasis}</p>
+          {!agingData ? (
+            <p className={`${PANEL_CLASS} px-4 py-6 text-[13px] text-text-secondary`}>Aging figures are not available.</p>
+          ) : !hasBucketedCases ? (
+            <p className={`${PANEL_CLASS} px-4 py-6 text-[13px] text-text-secondary`}>No active cases to place in an aging bucket.</p>
+          ) : (
+            <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-5`}>
+              {buckets.map((b: any) => (
+                <div key={b.label} className="bg-[var(--color-bg-secondary)] px-3.5 py-3">
+                  <p className="text-[12px] text-text-tertiary">{String(b.label).replace(' Days', ' days')}</p>
+                  <p className="mt-1 font-mono text-[19px] font-medium leading-tight text-text-primary">{Number(b.caseCount).toLocaleString()}</p>
+                  <p className="mt-0.5 font-mono text-[12px] text-text-primary">{formatCurrency(b.totalBalance, 'AED')}</p>
+                  {b.recommendation && (
+                    <p className="mt-1.5 text-[11px] text-text-tertiary">Rule for this bucket: {String(b.recommendation).split(':')[0].toLowerCase()}</p>
+                  )}
                 </div>
               ))}
             </div>
-          </div>
+          )}
+        </section>
+
+        {/* Write-off alerts */}
+        {writeOffAlerts.length > 0 && (
+          <section className={PANEL_CLASS} aria-labelledby="aging-writeoff-title">
+            <div className="border-b border-[var(--color-border)] px-3 py-2.5">
+              <h2 id="aging-writeoff-title" className="text-[13px] font-medium text-text-primary">Write-off dates within 90 days</h2>
+              <p className="mt-0.5 text-[12px] text-text-tertiary">From the write-off date on each loan. The action shown is a fixed rule by days left.</p>
+            </div>
+            <ul className="divide-y divide-[var(--color-border)]">
+              {writeOffAlerts.map((a: any) => (
+                <li key={a.caseId} className="flex items-start justify-between gap-4 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-[13px] text-text-primary">
+                      {a.debtorName}
+                      <span className="ml-2 font-mono">{formatCurrency(a.balance, 'AED')}</span>
+                    </p>
+                    <p className="mt-0.5 text-[12px] text-text-secondary">{String(a.recommendation || '').replace(/^URGENT:\s*/, '')}</p>
+                  </div>
+                  <div className="whitespace-nowrap text-right">
+                    <p className={`font-mono text-[15px] font-medium ${URGENCY_TEXT_CLASS[a.urgency] || 'text-text-primary'}`}>{a.daysUntilWriteOff} days</p>
+                    <p className="text-[11px] text-text-tertiary">{URGENCY_LABEL[a.urgency] || a.urgency}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
-        {/* AI Recommendations */}
-        {recommendations.length > 0 && (
-          <div className="panel p-5">
-            <h3 className="text-sm font-bold text-text-primary mb-3">AI Strategic Recommendations</h3>
-            <div className="space-y-3">
-              {recommendations.map((r: any, i: number) => (
-                <div key={i} className={`p-3 rounded-lg border-l-4 ${r.priority === 'high' ? 'border-red-500 bg-red-50 dark:bg-red-900/10' : 'border-blue-500 bg-blue-50 dark:bg-blue-900/10'}`}>
-                  <div className="flex items-center gap-2">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${r.priority === 'high' ? 'bg-red-200 text-red-800' : 'bg-blue-200 text-blue-800'}`}>{r.priority}</span>
-                    <span className="text-xs font-semibold text-text-primary">{r.category}</span>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Debtor age groups: counts only */}
+          {dobInsights.length > 0 && (
+            <section className={PANEL_CLASS} aria-labelledby="aging-dob-title">
+              <div className="border-b border-[var(--color-border)] px-3 py-2.5">
+                <h2 id="aging-dob-title" className="text-[13px] font-medium text-text-primary">Active cases by debtor age</h2>
+                <p className="mt-0.5 text-[12px] text-text-tertiary">Counted from dates of birth on file. Debtors with no date of birth are left out.</p>
+              </div>
+              <dl className="divide-y divide-[var(--color-border)]">
+                {dobInsights.map((d: any) => (
+                  <div key={d.ageGroup} className="flex items-baseline justify-between px-3 py-2 text-[13px]">
+                    <dt className="text-text-secondary">Age {d.ageGroup}</dt>
+                    <dd className="font-mono text-text-primary">{Number(d.caseCount).toLocaleString()}</dd>
                   </div>
-                  <p className="text-xs text-text-secondary mt-1">{r.message}</p>
-                  <p className="text-[10px] text-text-tertiary mt-1">Impact: {r.impact}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+                ))}
+              </dl>
+            </section>
+          )}
+
+          {/* Rule-based suggestions */}
+          {dataRecommendations.length > 0 && (
+            <section className={PANEL_CLASS} aria-labelledby="aging-reco-title">
+              <div className="border-b border-[var(--color-border)] px-3 py-2.5">
+                <h2 id="aging-reco-title" className="text-[13px] font-medium text-text-primary">Rule-based suggestions</h2>
+                <p className="mt-0.5 text-[12px] text-text-tertiary">Each line appears when a case count passes a fixed threshold.</p>
+              </div>
+              <ul className="divide-y divide-[var(--color-border)]">
+                {dataRecommendations.map((r: any, i: number) => (
+                  <li key={i} className="px-3 py-2.5">
+                    <p className="text-[12px] text-text-tertiary">
+                      {r.category}
+                      {r.priority === 'high' && <span className="ml-2 text-text-secondary">High priority</span>}
+                    </p>
+                    <p className="mt-0.5 text-[13px] text-text-secondary">{r.message}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );

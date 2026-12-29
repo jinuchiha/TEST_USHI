@@ -1,6 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import type { ImportPreview, ImportResult } from '../../src/api';
-import { Icon, Eyebrow, formatAmount } from './importUi';
+import { Icon, formatAmount } from './importUi';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const SECTION_LABEL_CLASS = 'text-[12px] font-medium text-text-tertiary';
+const TH_CLASS = 'whitespace-nowrap px-4 py-2.5 text-[12px] font-medium text-text-tertiary';
 
 const FIELD_LABELS: Record<string, string> = {
   name: 'Debtor name', accountNumber: 'Account no.', currentBalance: 'O/S balance', originalAmount: 'Original amount',
@@ -14,7 +19,7 @@ const FIELD_LABELS: Record<string, string> = {
 
 export const fieldLabel = (field: string) => FIELD_LABELS[field] ?? field;
 
-/** Connect → Map → Import progress; styled for the dark Import Center hero. */
+/** Connect, map, import progress. Sits in the page header. */
 export function Stepper({ current }: { current: 0 | 1 | 2 }) {
   const steps = ['Connect', 'Map columns', 'Import'];
   return (
@@ -25,14 +30,14 @@ export function Stepper({ current }: { current: 0 | 1 | 2 }) {
           <li key={label} className="flex items-center gap-2 flex-1 last:flex-none">
             <span
               aria-current={state === 'active' ? 'step' : undefined}
-              className={`inline-flex items-center gap-2 text-xs font-semibold whitespace-nowrap ${state === 'todo' ? 'text-white/40' : 'text-white'}`}
+              className={`inline-flex items-center gap-2 whitespace-nowrap text-[13px] ${state === 'active' ? 'font-medium text-text-primary' : state === 'done' ? 'text-text-secondary' : 'text-text-tertiary'}`}
             >
-              <span className={`h-6 w-6 rounded-full inline-flex items-center justify-center text-[11px] ${state === 'done' ? 'bg-[var(--color-success)] text-white' : state === 'active' ? 'bg-[var(--color-accent)] text-white shadow-[0_0_0_4px_var(--color-accent-glow)]' : 'bg-white/10 text-white/50'}`}>
+              <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full border font-mono text-[11px] ${state === 'active' ? 'border-[var(--color-accent)] text-text-primary' : state === 'done' ? 'border-[var(--color-border-strong)] text-text-secondary' : 'border-[var(--color-border)] text-text-tertiary'}`}>
                 {state === 'done' ? <Icon.check className="w-3.5 h-3.5" /> : i + 1}
               </span>
               <span className="hidden sm:inline">{label}</span>
             </span>
-            {i < steps.length - 1 && <span className={`h-px flex-1 ${i < current ? 'bg-[var(--color-success)]' : 'bg-white/15'}`} />}
+            {i < steps.length - 1 && <span className={`h-px flex-1 ${i < current ? 'bg-[var(--color-border-strong)]' : 'bg-[var(--color-border)]'}`} />}
           </li>
         );
       })}
@@ -75,13 +80,13 @@ export function MappingEditor({ preview, mapping, onChange }: MappingEditorProps
     return (
       <div
         key={field}
-        className={`grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] sm:grid-cols-[11rem_minmax(0,1fr)_minmax(0,13rem)] items-center gap-x-3 gap-y-1 px-3 py-2 rounded-lg border transition-colors ${isMissing ? 'border-[var(--color-danger)]/50 bg-[var(--color-danger-light)]' : 'border-transparent hover:bg-[var(--color-bg-muted)]'}`}
+        className={`grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 sm:grid-cols-[11rem_minmax(0,1fr)_minmax(0,13rem)] ${isMissing ? 'border-[var(--color-danger)]' : 'border-transparent'}`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-xs font-semibold text-text-primary truncate">{fieldLabel(field)}</span>
+          <span className="truncate text-[13px] text-text-primary">{fieldLabel(field)}</span>
           {isRequired && <span className="text-[var(--color-danger)] text-xs" aria-label="required">*</span>}
           {header && (
-            <span className={`font-mono text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded ${isEdited ? 'bg-[var(--color-info-light)] text-[var(--color-info)]' : 'bg-[var(--color-success-light)] text-[var(--color-success)]'}`}>
+            <span className={`rounded-sm bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 text-[11px] ${isEdited ? 'text-text-primary' : 'text-text-tertiary'}`}>
               {isEdited ? 'Edited' : 'Auto'}
             </span>
           )}
@@ -90,14 +95,14 @@ export function MappingEditor({ preview, mapping, onChange }: MappingEditorProps
           value={header ?? ''}
           onChange={e => setField(field, e.target.value)}
           aria-label={`Sheet column for ${fieldLabel(field)}`}
-          className="h-8 px-2 text-xs rounded-lg min-w-0 w-full text-text-primary"
+          className="h-8 w-full min-w-0 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-2 text-[13px] text-text-primary focus:border-[var(--color-accent)] focus:outline-none"
         >
-          <option value="">— not in sheet —</option>
+          <option value="">Not in sheet</option>
           {headers.map(h => (
             <option key={h} value={h}>{h}{usedBy.has(h) && usedBy.get(h) !== field ? `  (used by ${fieldLabel(usedBy.get(h)!)})` : ''}</option>
           ))}
         </select>
-        <p className={`col-span-2 sm:col-span-1 font-mono text-[11px] truncate ${isMissing ? 'text-[var(--color-danger)]' : 'text-text-tertiary'}`} title={sample}>
+        <p className={`col-span-2 truncate font-mono text-[12px] sm:col-span-1 ${isMissing ? 'text-[var(--color-danger)]' : 'text-text-tertiary'}`} title={sample}>
           {header ? (sample ? `e.g. ${sample}` : 'first row empty') : isMissing ? 'required — pick a column' : ''}
         </p>
       </div>
@@ -105,44 +110,43 @@ export function MappingEditor({ preview, mapping, onChange }: MappingEditorProps
   };
 
   return (
-    <section className="panel p-5 space-y-5">
-      <div className="flex items-end justify-between gap-4 flex-wrap">
+    <section className={`${PANEL_CLASS} space-y-5 p-5`}>
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <Eyebrow>Step 2</Eyebrow>
-          <h3 className="text-base font-bold text-text-primary">Column mapping</h3>
-          <p className="text-xs text-text-secondary mt-0.5">Check the sample values on the right. Fixes are remembered for this sheet.</p>
+          <h3 className="text-[15px] font-semibold text-text-primary">Column mapping</h3>
+          <p className="mt-0.5 text-[13px] text-text-secondary">Check the sample values on the right. Fixes are remembered for this sheet.</p>
         </div>
         <div className="w-48">
-          <div className="flex justify-between text-[11px] mb-1">
+          <div className="mb-1 flex justify-between text-[12px]">
             <span className="text-text-secondary">{usedBy.size} of {headers.length} columns used</span>
-            <span className="font-mono text-text-tertiary">{coverage}%</span>
+            <span className="font-mono text-text-primary">{coverage}%</span>
           </div>
-          <div className="h-1.5 rounded-full bg-[var(--color-bg-tertiary)] overflow-hidden">
-            <div className="h-full rounded-full bg-[var(--color-accent)] transition-all duration-500" style={{ width: `${coverage}%` }} />
+          <div className="h-1 overflow-hidden rounded-full bg-[var(--color-bg-tertiary)]">
+            <div className="h-full rounded-full bg-[var(--color-text-secondary)]" style={{ width: `${coverage}%` }} />
           </div>
         </div>
       </div>
 
       <div className="space-y-1">
-        <div className="px-3"><Eyebrow>Required</Eyebrow></div>
+        <p className={`px-3 ${SECTION_LABEL_CLASS}`}>Required</p>
         {preview.requiredFields.map(row)}
       </div>
 
       <div className="space-y-1">
         <div className="flex items-center justify-between px-3">
-          <Eyebrow>Optional{showAll ? '' : ` · ${visibleOptional.length} detected`}</Eyebrow>
-          <button type="button" onClick={() => setShowAll(v => !v)} className="text-[11px] font-semibold text-[var(--color-accent)] hover:underline">
+          <p className={SECTION_LABEL_CLASS}>Optional{showAll ? '' : ` · ${visibleOptional.length} detected`}</p>
+          <button type="button" onClick={() => setShowAll(v => !v)} className="text-[12px] text-text-primary underline underline-offset-2 hover:text-[var(--color-accent)]">
             {showAll ? 'Show detected only' : `Show all ${optional.length} fields`}
           </button>
         </div>
         {visibleOptional.map(row)}
-        {!showAll && visibleOptional.length === 0 && <p className="px-3 text-xs text-text-tertiary">No optional fields detected.</p>}
+        {!showAll && visibleOptional.length === 0 && <p className="px-3 text-[13px] text-text-tertiary">No optional fields detected.</p>}
       </div>
 
       {unmapped.length > 0 && (
-        <div className="rounded-lg bg-[var(--color-bg-muted)] px-3 py-2">
-          <p className="text-[11px] text-text-secondary">
-            <span className="font-semibold">Not imported ({unmapped.length}):</span> {unmapped.join(' · ')}
+        <div className="rounded-md bg-[var(--color-bg-tertiary)] px-3 py-2">
+          <p className="text-[12px] text-text-secondary">
+            <span className="font-medium">Not imported ({unmapped.length}):</span> {unmapped.join(' · ')}
           </p>
         </div>
       )}
@@ -156,22 +160,22 @@ export function PreviewTable({ preview, mapping }: { preview: ImportPreview; map
   const headers = preview.headers.filter(Boolean).sort((a, b) => Number(mappedHeaders.has(b)) - Number(mappedHeaders.has(a)));
   const shown = headers.slice(0, 8);
   return (
-    <section className="panel overflow-hidden">
-      <div className="px-5 py-3 border-b border-[var(--color-border)] flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-bold">Data preview</h3>
-        <span className="font-mono text-[11px] text-text-tertiary">{preview.sampleRows.length} of {preview.rowCount.toLocaleString()} rows</span>
+    <section className={`${PANEL_CLASS} overflow-hidden`}>
+      <div className="flex items-baseline justify-between gap-2 border-b border-[var(--color-border)] px-5 py-3">
+        <h3 className="text-[14px] font-semibold text-text-primary">Data preview</h3>
+        <span className="font-mono text-[12px] text-text-tertiary">{preview.sampleRows.length} of {preview.rowCount.toLocaleString()} rows</span>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead className="bg-[var(--color-bg-muted)]">
+        <table className="w-full text-[13px]">
+          <thead className="bg-[var(--color-bg-tertiary)]">
             <tr>
               {shown.map(h => (
-                <th key={h} scope="col" className="text-left py-2 px-3 font-semibold whitespace-nowrap">
+                <th key={h} scope="col" className="whitespace-nowrap px-3 py-2.5 text-left text-[12px] font-medium">
                   <span className={mappedHeaders.has(h) ? 'text-text-primary' : 'text-text-tertiary'}>{h}</span>
-                  {mappedHeaders.has(h) && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[var(--color-success)] align-middle" title="mapped" />}
+                  {mappedHeaders.has(h) && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[var(--color-success)] align-middle" title="Mapped" />}
                 </th>
               ))}
-              {headers.length > 8 && <th scope="col" className="text-left py-2 px-3 text-text-tertiary font-normal">+{headers.length - 8} more</th>}
+              {headers.length > 8 && <th scope="col" className="px-3 py-2.5 text-left text-[12px] font-normal text-text-tertiary">+{headers.length - 8} more</th>}
             </tr>
           </thead>
           <tbody>
@@ -184,18 +188,6 @@ export function PreviewTable({ preview, mapping }: { preview: ImportPreview; map
         </table>
       </div>
     </section>
-  );
-}
-
-function StatCard({ value, label, tone, icon }: { value: number; label: string; tone: string; icon: React.ReactNode }) {
-  return (
-    <div className="panel p-4 flex items-center gap-3">
-      <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${tone}`}>{icon}</div>
-      <div>
-        <p className="text-2xl font-bold tabular-nums text-text-primary leading-none">{value.toLocaleString()}</p>
-        <p className="text-[11px] text-text-tertiary mt-1">{label}</p>
-      </div>
-    </div>
   );
 }
 
@@ -212,59 +204,53 @@ export function ImportResultView({ result }: { result: ImportResult }) {
 
   return (
     <div className="space-y-4">
-      <div className="panel p-6 relative overflow-hidden">
-        <div className="absolute -right-12 -top-12 h-44 w-44 rounded-full bg-[var(--color-success)] opacity-10 blur-2xl" aria-hidden="true" />
-        <div className="flex items-center gap-4">
-          <div className="h-11 w-11 rounded-full bg-[var(--color-success)] text-white flex items-center justify-center shadow-[0_0_0_6px_var(--color-success-light)]">
-            <Icon.check className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-xl font-bold text-text-primary">Import complete</h2>
-            <p className="text-xs text-text-secondary">
-              {result.imported ? `${result.imported.toLocaleString()} new cases are live in the CRM.` : 'No new accounts — everything here is already in the CRM.'}
-            </p>
-          </div>
-        </div>
+      <div className={`${PANEL_CLASS} px-5 py-4`}>
+        <h2 className="text-[17px] font-semibold text-text-primary">Import complete</h2>
+        <p className="mt-0.5 text-[13px] text-text-secondary">
+          {result.imported ? `${result.imported.toLocaleString()} new cases are live in the CRM.` : 'No new accounts. Everything here is already in the CRM.'}
+        </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <StatCard value={result.imported} label="New cases created" tone="bg-[var(--color-success-light)] text-[var(--color-success)]" icon={<Icon.spark className="w-5 h-5" />} />
-        <StatCard value={result.balanceChangeCount} label="O/S differs from CRM" tone="bg-[var(--color-info-light)] text-[var(--color-info)]" icon={<Icon.trend className="w-5 h-5" />} />
-        <StatCard value={result.skipped} label="Skipped (already in CRM / invalid)" tone="bg-[var(--color-warning-light)] text-[var(--color-warning)]" icon={<Icon.alert className="w-5 h-5" />} />
+      <div className={`${KPI_GRID_CLASS} grid-cols-1 sm:grid-cols-3`}>
+        <KpiCell label="New cases created" value={result.imported.toLocaleString()} />
+        <KpiCell label="O/S differs from CRM" value={result.balanceChangeCount.toLocaleString()} tone={result.balanceChangeCount > 0 ? 'warn' : undefined} />
+        <KpiCell label="Skipped (already in CRM or invalid)" value={result.skipped.toLocaleString()} />
       </div>
 
       {result.byOfficer && result.byOfficer.length > 0 && (
-        <section className="panel p-5 space-y-3">
-          <h3 className="text-sm font-bold">Distribution by officer</h3>
-          {result.byOfficer.map(o => (
-            <div key={o.officerId} className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="font-semibold text-text-primary">{o.officerName}</span>
-                <span className="font-mono text-text-secondary">{o.count.toLocaleString()}</span>
-              </div>
-              <div className="h-1.5 rounded-full bg-[var(--color-bg-tertiary)] overflow-hidden">
-                <div className="h-full rounded-full bg-[var(--color-accent)]" style={{ width: `${totalOfficerCases ? (o.count / totalOfficerCases) * 100 : 0}%` }} />
-              </div>
-            </div>
-          ))}
+        <section className={`${PANEL_CLASS} overflow-hidden`}>
+          <h3 className="border-b border-[var(--color-border)] px-5 py-3 text-[14px] font-semibold text-text-primary">New cases by officer</h3>
+          <ul className="divide-y divide-[var(--color-border)]">
+            {result.byOfficer.map(o => (
+              <li key={o.officerId} className="flex items-center justify-between gap-3 px-5 py-2 text-[13px]">
+                <span className="text-text-primary">{o.officerName}</span>
+                <span className="font-mono text-text-primary">
+                  {o.count.toLocaleString()}
+                  <span className="ml-2 text-[12px] text-text-tertiary">{totalOfficerCases ? `${Math.round((o.count / totalOfficerCases) * 100)}%` : ''}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
       {result.balanceChangeCount > 0 && (
-        <section className="panel overflow-hidden">
-          <div className="px-5 py-3 border-b border-[var(--color-border)] flex items-center justify-between gap-3 flex-wrap">
+        <section className={`${PANEL_CLASS} overflow-hidden`}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] px-5 py-3">
             <div>
-              <h3 className="text-sm font-bold">Balance changes ({result.balanceChangeCount.toLocaleString()})</h3>
-              <p className="text-[11px] text-text-tertiary">Existing cases were not changed. A lower O/S in the sheet usually means a payment the CRM has not logged.</p>
+              <h3 className="text-[14px] font-semibold text-text-primary">
+                Balance changes <span className="font-mono font-normal text-text-tertiary">{result.balanceChangeCount.toLocaleString()}</span>
+              </h3>
+              <p className="text-[12px] text-text-tertiary">Existing cases were not changed. A lower O/S in the sheet can mean a payment the CRM has not logged.</p>
             </div>
-            <div className="inline-flex rounded-lg border border-[var(--color-border)] p-0.5 text-[11px] font-semibold" role="group" aria-label="Filter balance changes">
+            <div className="inline-flex overflow-hidden rounded-md border border-[var(--color-border-strong)] text-[12px]" role="group" aria-label="Filter balance changes">
               {(Object.keys(FILTER_LABEL) as ChangeFilter[]).map(f => (
                 <button
                   key={f}
                   type="button"
                   aria-pressed={filter === f}
                   onClick={() => setFilter(f)}
-                  className={`px-2.5 py-1 rounded-md transition ${filter === f ? 'bg-[var(--color-primary)] text-white dark:text-[#0C1220]' : 'text-text-secondary hover:text-text-primary'}`}
+                  className={`border-r border-[var(--color-border-strong)] px-2.5 py-1 last:border-r-0 ${filter === f ? 'bg-[var(--color-bg-tertiary)] font-medium text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
                 >
                   {FILTER_LABEL[f]}
                 </button>
@@ -272,49 +258,49 @@ export function ImportResultView({ result }: { result: ImportResult }) {
             </div>
           </div>
           <div className="max-h-[320px] overflow-y-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-[var(--color-bg-muted)] sticky top-0">
+            <table className="w-full text-[13px]">
+              <thead className="sticky top-0 bg-[var(--color-bg-tertiary)]">
                 <tr>
-                  <th scope="col" className="text-left py-2 px-4 font-semibold">Account</th>
-                  <th scope="col" className="text-left py-2 px-4 font-semibold">Debtor</th>
-                  <th scope="col" className="text-right py-2 px-4 font-semibold">CRM</th>
-                  <th scope="col" className="text-right py-2 px-4 font-semibold">Sheet</th>
-                  <th scope="col" className="text-right py-2 px-4 font-semibold">Change</th>
+                  <th scope="col" className={`${TH_CLASS} text-left`}>Account</th>
+                  <th scope="col" className={`${TH_CLASS} text-left`}>Debtor</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>CRM</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Sheet</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Change</th>
                 </tr>
               </thead>
               <tbody>
                 {changes.map(c => {
                   const diff = c.sheetBalance - c.crmBalance;
                   return (
-                    <tr key={`${c.accountNumber}|${c.bank ?? ''}`} className="border-t border-[var(--color-border)] hover:bg-[var(--color-bg-muted)]">
-                      <td className="py-2 px-4 font-mono">{c.accountNumber}{c.bank && <span className="text-text-tertiary"> · {c.bank}</span>}</td>
-                      <td className="py-2 px-4 text-text-primary">{c.name}</td>
-                      <td className="py-2 px-4 text-right tabular-nums text-text-secondary">{formatAmount(c.crmBalance)}</td>
-                      <td className="py-2 px-4 text-right tabular-nums text-text-primary font-semibold">{formatAmount(c.sheetBalance)}</td>
-                      <td className="py-2 px-4 text-right">
-                        <span className={`inline-block px-2 py-0.5 rounded-full font-mono text-[11px] font-semibold ${diff < 0 ? 'pill-success' : 'pill-danger'}`}>
-                          {diff > 0 ? '+' : ''}{formatAmount(diff)}
-                        </span>
+                    <tr key={`${c.accountNumber}|${c.bank ?? ''}`} className="border-t border-[var(--color-border)]">
+                      <td className="px-4 py-2 font-mono text-[12px] text-text-primary">{c.accountNumber}{c.bank && <span className="text-text-tertiary"> · {c.bank}</span>}</td>
+                      <td className="px-4 py-2 text-text-primary">{c.name}</td>
+                      <td className="px-4 py-2 text-right font-mono text-text-secondary">{formatAmount(c.crmBalance)}</td>
+                      <td className="px-4 py-2 text-right font-mono text-text-primary">{formatAmount(c.sheetBalance)}</td>
+                      <td className={`px-4 py-2 text-right font-mono ${diff < 0 ? 'text-[var(--color-success)]' : 'text-[var(--color-danger)]'}`}>
+                        {`${diff > 0 ? '+' : ''}${formatAmount(diff)}`}
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-            {changes.length === 0 && <p className="p-4 text-xs text-text-tertiary">Nothing in this filter.</p>}
+            {changes.length === 0 && <p className="p-4 text-[13px] text-text-tertiary">Nothing in this filter.</p>}
             {result.balanceChangeCount > result.balanceChanges.length && (
-              <p className="px-4 py-3 text-[11px] text-text-tertiary border-t border-[var(--color-border)]">Showing first {result.balanceChanges.length} of {result.balanceChangeCount}.</p>
+              <p className="border-t border-[var(--color-border)] px-4 py-3 text-[12px] text-text-tertiary">Showing first {result.balanceChanges.length} of {result.balanceChangeCount}.</p>
             )}
           </div>
         </section>
       )}
 
       {result.errors.length > 0 && (
-        <details className="panel">
-          <summary className="px-5 py-3 text-sm font-bold cursor-pointer">Skipped rows ({result.errors.length.toLocaleString()})</summary>
-          <div className="max-h-[300px] overflow-y-auto px-5 pb-4 space-y-1 font-mono text-[11px]">
+        <details className={PANEL_CLASS}>
+          <summary className="cursor-pointer px-5 py-3 text-[14px] font-semibold text-text-primary">
+            Skipped rows <span className="font-mono font-normal text-text-tertiary">{result.errors.length.toLocaleString()}</span>
+          </summary>
+          <div className="max-h-[300px] space-y-1 overflow-y-auto px-5 pb-4 font-mono text-[12px]">
             {result.errors.slice(0, 200).map((e, i) => <p key={i} className="text-text-secondary">{e}</p>)}
-            {result.errors.length > 200 && <p className="text-text-tertiary">… and {result.errors.length - 200} more</p>}
+            {result.errors.length > 200 && <p className="text-text-tertiary">and {result.errors.length - 200} more</p>}
           </div>
         </details>
       )}

@@ -6,28 +6,23 @@ interface RecoveryScoreBadgeProps {
   showLabel?: boolean;
 }
 
+/**
+ * Ring for a 0-100 recovery score. The score is a rule-based weighting, not a measured
+ * probability, so it is drawn in ink: the band is read from the label, not from a colour.
+ */
 const RecoveryScoreBadge: React.FC<RecoveryScoreBadgeProps> = ({
   score,
   size = 'md',
   showLabel = true,
 }) => {
-  const getColor = (s: number) => {
-    if (s >= 80) return { bg: 'bg-emerald-100 dark:bg-emerald-900/30', text: 'text-emerald-700 dark:text-emerald-400', ring: 'ring-emerald-500', stroke: '#10b981' };
-    if (s >= 60) return { bg: 'bg-blue-100 dark:bg-blue-900/30', text: 'text-blue-700 dark:text-blue-400', ring: 'ring-blue-500', stroke: '#3b82f6' };
-    if (s >= 40) return { bg: 'bg-amber-100 dark:bg-amber-900/30', text: 'text-amber-700 dark:text-amber-400', ring: 'ring-amber-500', stroke: '#f59e0b' };
-    if (s >= 20) return { bg: 'bg-orange-100 dark:bg-orange-900/30', text: 'text-orange-700 dark:text-orange-400', ring: 'ring-orange-500', stroke: '#f97316' };
-    return { bg: 'bg-red-100 dark:bg-red-900/30', text: 'text-red-700 dark:text-red-400', ring: 'ring-red-500', stroke: '#ef4444' };
-  };
-
   const getLabel = (s: number) => {
-    if (s >= 80) return 'Very High';
+    if (s >= 80) return 'Very high';
     if (s >= 60) return 'High';
     if (s >= 40) return 'Medium';
     if (s >= 20) return 'Low';
-    return 'Very Low';
+    return 'Very low';
   };
 
-  const color = getColor(score);
   const label = getLabel(score);
 
   const dims = {
@@ -57,22 +52,21 @@ const RecoveryScoreBadge: React.FC<RecoveryScoreBadgeProps> = ({
             cy={dims.h / 2}
             r={dims.r}
             fill="none"
-            stroke={color.stroke}
+            style={{ stroke: 'var(--color-primary)' }}
             strokeWidth={dims.strokeWidth}
             strokeDasharray={circumference}
             strokeDashoffset={progress}
             strokeLinecap="round"
-            className="transition-all duration-700 ease-out"
           />
         </svg>
-        <span className={`absolute inset-0 flex items-center justify-center font-bold ${dims.fontSize} ${color.text}`}>
+        <span className={`absolute inset-0 flex items-center justify-center font-mono font-medium text-text-primary ${dims.fontSize}`}>
           {score}
         </span>
       </div>
       {showLabel && (
         <div className="flex flex-col">
-          <span className={`text-xs font-semibold ${color.text}`}>{label}</span>
-          <span className="text-[10px] text-text-tertiary">Recovery</span>
+          <span className="text-xs font-medium text-text-primary">{label}</span>
+          <span className="text-[11px] text-text-tertiary">Rule-based score</span>
         </div>
       )}
     </div>

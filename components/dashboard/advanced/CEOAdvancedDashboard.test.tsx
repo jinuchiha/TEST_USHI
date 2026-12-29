@@ -48,10 +48,10 @@ describe('CEOAdvancedDashboard headline tiles', () => {
     reportsApi.portfolioSummary.mockResolvedValue({ data: serverSummary });
     render(<CEOAdvancedDashboard allCases={CASES} coordinators={[]} />);
 
-    await waitFor(() => expect(tileValue('Active Cases')).toBe('21345'));
-    expect(tileValue('Total Exposure')).toBe('AED 9,011,950');
-    expect(tileValue('PTP Cases')).toBe('1234');
-    expect(tileValue('Closed This Month')).toBe('77');
+    await waitFor(() => expect(tileValue('Active cases')).toBe('21345'));
+    expect(tileValue('Total exposure')).toBe('AED 9,011,950');
+    expect(tileValue('PTP cases')).toBe('1234');
+    expect(tileValue('Closed this month')).toBe('77');
     expect(screen.queryByText('offline estimate')).not.toBeInTheDocument();
     // Current month in the reporting time zone is the server default: no explicit dates sent.
     expect(reportsApi.portfolioSummary).toHaveBeenCalledWith(expect.objectContaining({ from: undefined, to: undefined }), expect.any(AbortSignal));
@@ -60,8 +60,8 @@ describe('CEOAdvancedDashboard headline tiles', () => {
   it('greys the client values while the server numbers load', () => {
     reportsApi.portfolioSummary.mockReturnValue(new Promise(() => {}));
     render(<CEOAdvancedDashboard allCases={CASES} coordinators={[]} />);
-    expect(tileValue('Active Cases')).toBe('3');
-    expect(screen.getByText('Active Cases').parentElement).toHaveAttribute('aria-busy', 'true');
+    expect(tileValue('Active cases')).toBe('3');
+    expect(screen.getByText('Active cases').parentElement).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByText('updating…')).toBeInTheDocument();
   });
 
@@ -70,12 +70,12 @@ describe('CEOAdvancedDashboard headline tiles', () => {
     render(<CEOAdvancedDashboard allCases={CASES} coordinators={[]} />);
 
     expect(await screen.findByText('offline estimate')).toBeInTheDocument();
-    expect(tileValue('Active Cases')).toBe('3');
-    expect(tileValue('PTP Cases')).toBe('1');
+    expect(tileValue('Active cases')).toBe('3');
+    expect(tileValue('PTP cases')).toBe('1');
     // Exposure converts KWD to AED (1000 + 100*11.95 + 500).
-    expect(tileValue('Total Exposure')).toBe('AED 2,695');
+    expect(tileValue('Total exposure')).toBe('AED 2,695');
     // Bug fix: only the case closed this month counts, not every closed case.
-    expect(tileValue('Closed This Month')).toBe('1');
+    expect(tileValue('Closed this month')).toBe('1');
   });
 });
 

@@ -1,23 +1,27 @@
 import React from 'react';
 
-interface EmptyStateProps {
-  icon: React.ReactNode;
+type EmptyStateProps = {
+  /** One plain sentence, sentence case: "No cases match these filters". */
   title: string;
-  description: React.ReactNode;
+  description?: React.ReactNode;
+  /** One optional button or link. */
   action?: React.ReactNode;
-}
+  /** @deprecated Ignored. The ledger empty state has no icon tile. Kept so older call sites still compile. */
+  icon?: React.ReactNode;
+  /** Less padding, for use inside a small panel or a table body. */
+  isCompact?: boolean;
+  className?: string;
+};
 
-const EmptyState: React.FC<EmptyStateProps> = ({ icon, title, description, action }) => {
+/** The one empty state: a quiet sentence, an optional line of help, an optional action. No icon, no emoji. */
+export function EmptyState({ title, description, action, isCompact = false, className = '' }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center text-center p-12">
-      <div className="text-text-secondary/30">
-        {icon}
-      </div>
-      <h3 className="mt-4 text-lg font-semibold text-text-primary">{title}</h3>
-      <p className="mt-1 text-sm text-text-secondary max-w-sm mx-auto">{description}</p>
-      {action && <div className="mt-6">{action}</div>}
+    <div className={`flex flex-col items-center justify-center px-4 text-center ${isCompact ? 'py-8' : 'py-12'} ${className}`}>
+      <p className="text-[14px] font-medium text-text-primary">{title}</p>
+      {description && <p className="mx-auto mt-1 max-w-md text-[13px] leading-relaxed text-text-secondary">{description}</p>}
+      {action && <div className="mt-4">{action}</div>}
     </div>
   );
-};
+}
 
 export default EmptyState;

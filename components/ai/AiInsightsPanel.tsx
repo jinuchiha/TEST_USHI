@@ -1,23 +1,44 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { aiApi, RecoveryScore, FraudAssessment, AllocationSuggestion } from '../../src/api';
 import RecoveryScoreBadge from './RecoveryScoreBadge';
-import { EnrichedCase, Role, ActionType } from '../../types';
-import { ICONS } from '../../constants';
+import { TabBar } from '../shared/TabBar';
+import { KPI_GRID_CLASS } from '../shared/KpiCell';
+import { EnrichedCase, Role } from '../../types';
 import { generateCaseBriefing, getNegotiationCoach } from '../../src/ai/brain';
 import { profileDebtor, predictWriteOffRisk, suggestBestCallTime, suggestBestChannel } from '../../src/ai/engines';
-import { runAllMLModels } from '../../src/ai/ml-models';
+
+type InsightTab = 'briefing' | 'recovery' | 'coach' | 'fraud' | 'allocation';
 
 interface AiInsightsPanelProps {
   caseData: EnrichedCase;
   currentUser: { id: string; role: Role };
 }
 
+const SECTION_LABEL_CLASS = 'mb-1 text-[12px] font-medium text-text-tertiary';
+const BOX_CLASS = 'rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-2.5';
+const CHIP_CLASS = 'rounded-sm border border-[var(--color-border)] px-1.5 py-0.5 text-[11px] text-text-secondary';
+
+/**
+ * brain.ts labels two rule scores as chances and prints them with a percent sign. They are weighted
+ * rule scores out of 100, not measured probabilities, so the panel says so.
+ */
+const RULE_SCORE_LABELS: Record<string, string> = {
+  'Recovery Chance': 'Payment score',
+  'Write-Off Risk': 'Write-off risk score',
+};
+const METRIC_LABELS: Record<string, string> = {
+  Priority: 'Priority score',
+  DPD: 'Days past due',
+  Attempts: 'Call attempts',
+};
+const asRuleScore = (value: string) => value.replace('%', ' / 100');
+
 const AiInsightsPanel: React.FC<AiInsightsPanelProps> = ({ caseData, currentUser }) => {
   const [recoveryScore, setRecoveryScore] = useState<RecoveryScore | null>(null);
   const [fraudAssessment, setFraudAssessment] = useState<FraudAssessment | null>(null);
   const [allocationSuggestions, setAllocationSuggestions] = useState<AllocationSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<'briefing' | 'recovery' | 'coach' | 'fraud' | 'allocation'>('briefing');
+  const [activeTab, setActiveTab] = useState<InsightTab>('briefing');
 
   // Scores come from the server only. A failed call leaves the value empty and the tab says so:
   // the panel never invents a score.
@@ -37,7 +58,8 @@ const AiInsightsPanel: React.FC<AiInsightsPanelProps> = ({ caseData, currentUser
     return () => { isCurrent = false; };
   }, [caseData.id, caseData.debtorId, currentUser.role]);
 
-  // Compute AI intelligence from brain.ts — must be before any early return (hooks rules)
+  // Browser-side rule engines (src/ai/brain.ts, engines.ts): fixed weights applied to the case history.
+  // No model and no server call. Must be before any early return (hooks rules).
   const briefing = useMemo(() => { try { return generateCaseBriefing(caseData, [caseData]); } catch { return null; } }, [caseData]);
   const coach = useMemo(() => { try { return getNegotiationCoach(caseData, [caseData]); } catch { return null; } }, [caseData]);
   const profile = useMemo(() => { try { return profileDebtor(caseData); } catch { return null; } }, [caseData]);
@@ -47,15 +69,15 @@ const AiInsightsPanel: React.FC<AiInsightsPanelProps> = ({ caseData, currentUser
 
   if (loading) {
     return (
-      <div className="p-4 text-center text-text-secondary text-sm">
-        Analyzing case data...
+      <div className="p-4 text-center text-sm text-text-secondary">
+        Loading case insights
       </div>
     );
   }
 
   const tabs = [
-    { id: 'briefing' as const, label: 'AI Brief' },
-    { id: 'coach' as const, label: 'Coach' },
+    { id: 'briefing' as const, label: 'Brief' },
+    { id: 'coach' as const, label: 'Call guide' },
     { id: 'recovery' as const, label: 'Score' },
     ...(currentUser.role !== Role.OFFICER && currentUser.role !== Role.FINANCE
       ? [
@@ -64,118 +86,105 @@ const AiInsightsPanel: React.FC<AiInsightsPanelProps> = ({ caseData, currentUser
         ]
       : []),
   ];
+  const hasBriefing = Boolean(briefing && profile && callTime && channel && writeOffRisk);
 
   return (
-    <div className="border border-[var(--color-border)] rounded-lg overflow-hidden">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-indigo-500/10 to-purple-500/10 px-4 py-3 border-b border-[var(--color-border)]">
-        <div className="flex items-center gap-2">
-          <span className="text-indigo-500">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-            </svg>
-          </span>
-          <h3 className="text-sm font-semibold text-text-primary">AI Insights</h3>
-        </div>
+    <div className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+      <div className="border-b border-[var(--color-border)] px-4 pt-3">
+        <h3 className="text-[13px] font-medium text-text-primary">Case insights</h3>
+        <p className="mb-2.5 mt-0.5 text-[12px] text-text-tertiary">
+          Rule-based estimates from this case's history. Fixed weights, not a trained model.
+        </p>
+        {tabs.length > 1 && (
+          <TabBar<InsightTab> tabs={tabs} active={activeTab} onChange={setActiveTab} label="Case insight sections" />
+        )}
       </div>
 
-      {/* Tabs */}
-      {tabs.length > 1 && (
-        <div className="flex border-b border-[var(--color-border)]">
-          {tabs.map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex-1 px-3 py-2 text-xs font-medium transition ${
-                activeTab === tab.id
-                  ? 'text-primary border-b-2 border-primary bg-primary/5'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Content */}
       <div className="p-4">
-        {/* AI BRIEFING TAB */}
         {activeTab === 'briefing' && briefing && profile && callTime && channel && writeOffRisk && (
-          <div className="space-y-3 text-xs">
-            {/* Key Metrics */}
-            <div className="grid grid-cols-3 gap-2">
-              {briefing.keyMetrics.map(m => (
-                <div key={m.label} className="text-center p-2 rounded-lg bg-[var(--color-bg-tertiary)]">
-                  <p className="text-[10px] text-[var(--color-text-tertiary)]">{m.label}</p>
-                  <p className="font-bold mt-0.5" style={{ color: m.color }}>{m.value}</p>
-                </div>
-              ))}
+          <div className="space-y-3 text-[12px]">
+            <div className={`${KPI_GRID_CLASS} grid-cols-3`}>
+              {briefing.keyMetrics.map(m => {
+                const isRuleScore = m.label in RULE_SCORE_LABELS;
+                return (
+                  <div key={m.label} className="min-w-0 bg-[var(--color-bg-secondary)] px-2.5 py-2">
+                    <p className="truncate text-[11px] text-text-tertiary">{RULE_SCORE_LABELS[m.label] ?? METRIC_LABELS[m.label] ?? m.label}</p>
+                    <p className="mt-0.5 truncate font-mono text-[13px] font-medium text-text-primary">{isRuleScore ? asRuleScore(m.value) : m.value}</p>
+                  </div>
+                );
+              })}
             </div>
-            {/* Summary */}
-            <div className="p-2.5 rounded-lg bg-[var(--color-bg-tertiary)]">
-              <p className="text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase mb-1">Summary</p>
-              <p className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">{briefing.summary}</p>
+            <div className={BOX_CLASS}>
+              <p className={SECTION_LABEL_CLASS}>Summary</p>
+              <p className="leading-relaxed text-text-secondary">{briefing.summary}</p>
             </div>
-            {/* Debtor Profile */}
-            <div className="p-2.5 rounded-lg" style={{ background: 'rgba(242,140,40,0.05)', border: '1px solid rgba(242,140,40,0.15)' }}>
-              <p className="text-[10px] font-bold uppercase" style={{ color: '#F28C28' }}>Debtor Type: {profile.type}</p>
-              <p className="text-[11px] text-[var(--color-text-secondary)] mt-1">{profile.suggestedStrategy}</p>
-              <div className="flex gap-1 mt-1.5">{profile.traits.map(t => <span key={t} className="text-[9px] px-1.5 py-0.5 rounded bg-white/50 text-[var(--color-text-tertiary)]">{t}</span>)}</div>
+            <div className={BOX_CLASS}>
+              <p className={SECTION_LABEL_CLASS}>Debtor type (rule-based): <span className="text-text-primary">{profile.type}</span></p>
+              <p className="text-text-secondary">{profile.suggestedStrategy}</p>
+              <div className="mt-1.5 flex flex-wrap gap-1">{profile.traits.map(t => <span key={t} className={CHIP_CLASS}>{t}</span>)}</div>
             </div>
-            {/* Recommended Actions */}
             <div>
-              <p className="text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase mb-1">Recommended Actions</p>
-              {briefing.recommendedActions.map((a, i) => (
-                <p key={i} className="text-[11px] text-[var(--color-text-secondary)] py-0.5">→ {a}</p>
-              ))}
+              <p className={SECTION_LABEL_CLASS}>Suggested actions</p>
+              <ul className="list-disc space-y-0.5 pl-4 text-text-secondary">
+                {briefing.recommendedActions.map((a, i) => <li key={i}>{a}</li>)}
+              </ul>
             </div>
-            {/* Quick Intel */}
-            <div className="flex gap-2">
-              <span className="text-[10px] px-2 py-1 rounded-md bg-blue-50 text-blue-700">📞 {channel.primaryChannel}</span>
-              <span className="text-[10px] px-2 py-1 rounded-md bg-purple-50 text-purple-700">🕐 {callTime.bestTimeSlot}</span>
-              <span className="text-[10px] px-2 py-1 rounded-md bg-red-50 text-red-700">⚠ WO Risk: {writeOffRisk.probability}%</span>
+            <div className="flex flex-wrap gap-1.5">
+              <span className={CHIP_CLASS}>Channel: {channel.primaryChannel}</span>
+              <span className={CHIP_CLASS}>Call time: {callTime.bestTimeSlot}</span>
+              <span className={CHIP_CLASS}>Write-off risk score: <span className="font-mono text-text-primary">{writeOffRisk.probability} / 100</span></span>
             </div>
           </div>
         )}
+        {activeTab === 'briefing' && !hasBriefing && (
+          <p className="text-[13px] text-text-secondary">The brief could not be built for this case.</p>
+        )}
 
-        {/* NEGOTIATION COACH TAB */}
         {activeTab === 'coach' && coach && (
-          <div className="space-y-3 text-xs">
-            <div className="p-2.5 rounded-lg" style={{ background: '#1B2A4A' }}>
-              <p className="text-[10px] font-bold text-orange-300 uppercase mb-1">Opening Script ({coach.debtorType})</p>
-              <p className="text-[11px] text-blue-100/80 leading-relaxed italic">{coach.openingScript}</p>
+          <div className="space-y-3 text-[12px]">
+            <div className={BOX_CLASS}>
+              <p className={SECTION_LABEL_CLASS}>Opening script template ({coach.debtorType})</p>
+              <p className="leading-relaxed text-text-secondary">{coach.openingScript}</p>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <div className="p-2 rounded-lg bg-emerald-50">
-                <p className="text-[10px] font-bold text-emerald-700 mb-1">✓ DO</p>
-                {coach.doList.map((d, i) => <p key={i} className="text-[10px] text-emerald-600">• {d}</p>)}
+              <div className={BOX_CLASS}>
+                <p className={SECTION_LABEL_CLASS}>Do</p>
+                <ul className="list-disc space-y-0.5 pl-4 text-text-secondary">
+                  {coach.doList.map((d, i) => <li key={i}>{d}</li>)}
+                </ul>
               </div>
-              <div className="p-2 rounded-lg bg-red-50">
-                <p className="text-[10px] font-bold text-red-700 mb-1">✗ DON'T</p>
-                {coach.dontList.map((d, i) => <p key={i} className="text-[10px] text-red-600">• {d}</p>)}
+              <div className={BOX_CLASS}>
+                <p className={SECTION_LABEL_CLASS}>Avoid</p>
+                <ul className="list-disc space-y-0.5 pl-4 text-text-secondary">
+                  {coach.dontList.map((d, i) => <li key={i}>{d}</li>)}
+                </ul>
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[var(--color-bg-tertiary)]">
-              <p className="text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase mb-1">Settlement Guide</p>
-              <div className="space-y-1">
-                <p className="text-[11px]"><span className="text-emerald-600 font-bold">Open:</span> {coach.settlementGuide.opening}</p>
-                <p className="text-[11px]"><span className="text-amber-600 font-bold">Mid:</span> {coach.settlementGuide.midpoint}</p>
-                <p className="text-[11px]"><span className="text-red-600 font-bold">Floor:</span> {coach.settlementGuide.floor}</p>
-              </div>
+            <div className={BOX_CLASS}>
+              <p className={SECTION_LABEL_CLASS}>Settlement guide (rule-based)</p>
+              <dl className="space-y-1 text-text-secondary">
+                <div className="flex gap-2"><dt className="w-12 flex-shrink-0 text-text-tertiary">Open</dt><dd>{coach.settlementGuide.opening}</dd></div>
+                <div className="flex gap-2"><dt className="w-12 flex-shrink-0 text-text-tertiary">Mid</dt><dd>{coach.settlementGuide.midpoint}</dd></div>
+                <div className="flex gap-2"><dt className="w-12 flex-shrink-0 text-text-tertiary">Floor</dt><dd>{coach.settlementGuide.floor}</dd></div>
+              </dl>
             </div>
             <div>
-              <p className="text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase mb-1">Closing Techniques</p>
-              {coach.closingTechniques.map((t, i) => <p key={i} className="text-[10px] text-[var(--color-text-secondary)] py-0.5 italic">{t}</p>)}
+              <p className={SECTION_LABEL_CLASS}>Closing lines</p>
+              <ul className="list-disc space-y-0.5 pl-4 text-text-secondary">
+                {coach.closingTechniques.map((t, i) => <li key={i}>{t}</li>)}
+              </ul>
             </div>
           </div>
+        )}
+        {activeTab === 'coach' && !coach && (
+          <p className="text-[13px] text-text-secondary">The call guide could not be built for this case.</p>
         )}
 
         {activeTab === 'recovery' && recoveryScore && (
           <RecoveryTab score={recoveryScore} />
         )}
         {activeTab === 'recovery' && !recoveryScore && (
-          <p className="text-sm text-text-secondary">The recovery score could not be loaded.</p>
+          <p className="text-[13px] text-text-secondary">The recovery score could not be loaded.</p>
         )}
         {activeTab === 'fraud' && fraudAssessment && (
           <FraudTab assessment={fraudAssessment} />
@@ -184,131 +193,108 @@ const AiInsightsPanel: React.FC<AiInsightsPanelProps> = ({ caseData, currentUser
           <AllocationTab suggestions={allocationSuggestions} />
         )}
         {activeTab === 'fraud' && !fraudAssessment && (
-          <p className="text-xs text-text-tertiary text-center py-4">
-            Risk analysis could not be loaded.
-          </p>
+          <p className="text-[13px] text-text-secondary">The risk check could not be loaded.</p>
         )}
         {activeTab === 'allocation' && allocationSuggestions.length === 0 && (
-          <p className="text-xs text-text-tertiary text-center py-4">
-            Assignment suggestions could not be loaded.
-          </p>
+          <p className="text-[13px] text-text-secondary">No assignment suggestions are available for this case.</p>
         )}
       </div>
     </div>
   );
 };
 
+const formatRecoveryEstimate = (days: number) => (days < 60 ? `${days} days` : `${Math.round(days / 30)} months`);
+
 const RecoveryTab: React.FC<{ score: RecoveryScore }> = ({ score }) => (
   <div className="space-y-4">
-    <div className="flex items-center justify-between">
+    <div className="flex items-center justify-between gap-3">
       <RecoveryScoreBadge score={score.score} size="lg" />
-      <div className="text-right">
-        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-          score.confidence === 'High' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' :
-          score.confidence === 'Medium' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400' :
-          'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
-        }`}>
-          {score.confidence} confidence
-        </span>
+      <div className="text-right text-[12px] text-text-tertiary">
+        <p>Data behind the score: <span className="text-text-primary">{score.confidence.toLowerCase()}</span></p>
         {score.predictedRecoveryDays && (
-          <p className="text-xs text-text-tertiary mt-1">
-            Est. {score.predictedRecoveryDays < 60 ? `${score.predictedRecoveryDays} days` : `${Math.round(score.predictedRecoveryDays / 30)} months`}
-          </p>
+          <p className="mt-0.5">Rule estimate: <span className="font-mono text-text-primary">{formatRecoveryEstimate(score.predictedRecoveryDays)}</span></p>
         )}
       </div>
     </div>
 
-    <p className="text-xs text-text-secondary bg-[var(--color-bg-tertiary)] p-2.5 rounded-md">
+    <p className={`${BOX_CLASS} text-[12px] text-text-secondary`}>
       {score.recommendation}
     </p>
 
     <div className="space-y-2">
-      <h4 className="text-xs font-semibold text-text-secondary uppercase">Score Breakdown</h4>
+      <h4 className="text-[12px] font-medium text-text-tertiary">Score breakdown, each factor out of 100</h4>
       {score.factors.map((f, i) => (
-        <div key={i} className="flex items-center gap-2 text-xs">
-          <span className={`w-2 h-2 rounded-full flex-shrink-0 ${
-            f.impact === 'positive' ? 'bg-emerald-500' :
-            f.impact === 'negative' ? 'bg-red-500' : 'bg-gray-400'
-          }`} />
-          <span className="text-text-secondary flex-1">{f.name}</span>
-          <div className="w-20 h-1.5 rounded-full bg-[var(--color-border)] overflow-hidden">
-            <div
-              className={`h-full rounded-full ${
-                f.rawScore >= 60 ? 'bg-emerald-500' :
-                f.rawScore >= 30 ? 'bg-amber-500' : 'bg-red-500'
-              }`}
-              style={{ width: `${f.rawScore}%` }}
-            />
+        <div key={i} className="flex items-center gap-2 text-[12px]">
+          <span className="flex-1 text-text-secondary">{f.name}</span>
+          <div className="h-1.5 w-20 overflow-hidden rounded-sm bg-[var(--color-bg-tertiary)]">
+            <div className="h-full bg-[var(--color-primary)]" style={{ width: `${f.rawScore}%` }} />
           </div>
-          <span className="text-text-tertiary w-6 text-right">{f.rawScore}</span>
+          <span className="w-7 text-right font-mono text-text-primary">{f.rawScore}</span>
         </div>
       ))}
     </div>
   </div>
 );
 
+/** Risk level and flag severity are real states returned by the server's rule check. */
+const RISK_TEXT_CLASS: Record<FraudAssessment['overallRisk'], string> = {
+  Critical: 'text-[var(--color-danger)]',
+  High: 'text-[var(--color-danger)]',
+  Medium: 'text-[var(--color-warning)]',
+  Low: 'text-text-primary',
+};
+const flagTextClass = (severity: string) =>
+  severity === 'Critical' ? 'text-[var(--color-danger)]' : severity === 'Warning' ? 'text-[var(--color-warning)]' : 'text-text-primary';
+
 const FraudTab: React.FC<{ assessment: FraudAssessment }> = ({ assessment }) => (
   <div className="space-y-3">
-    <div className="flex items-center justify-between">
-      <span className={`text-sm font-bold ${
-        assessment.overallRisk === 'Critical' ? 'text-red-600' :
-        assessment.overallRisk === 'High' ? 'text-orange-600' :
-        assessment.overallRisk === 'Medium' ? 'text-amber-600' : 'text-emerald-600'
-      }`}>
-        {assessment.overallRisk} Risk
+    <div className="flex items-center justify-between gap-2">
+      <span className={`text-[13px] font-medium ${RISK_TEXT_CLASS[assessment.overallRisk] ?? 'text-text-primary'}`}>
+        {assessment.overallRisk} risk
       </span>
       {assessment.requiresManualReview && (
-        <span className="text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 font-medium">
-          Manual Review Required
+        <span className="rounded-sm bg-[var(--color-danger-light)] px-1.5 py-0.5 text-[12px] text-[var(--color-danger)]">
+          Manual review required
         </span>
       )}
     </div>
+    <p className="text-[12px] text-text-tertiary">Rule checks on this debtor's records.</p>
 
     {assessment.flags.length === 0 ? (
-      <p className="text-xs text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20 p-3 rounded-md">
-        No fraud indicators detected
-      </p>
+      <p className="text-[13px] text-text-secondary">No rule was triggered for this debtor.</p>
     ) : (
-      <div className="space-y-2">
+      <ul className="divide-y divide-[var(--color-border)] rounded-md border border-[var(--color-border)]">
         {assessment.flags.map((flag, i) => (
-          <div key={i} className={`text-xs p-2.5 rounded-md border-l-3 ${
-            flag.severity === 'Critical' ? 'bg-red-50 dark:bg-red-900/10 border-red-500 text-red-700 dark:text-red-400' :
-            flag.severity === 'Warning' ? 'bg-amber-50 dark:bg-amber-900/10 border-amber-500 text-amber-700 dark:text-amber-400' :
-            'bg-blue-50 dark:bg-blue-900/10 border-blue-500 text-blue-700 dark:text-blue-400'
-          }`}>
-            <span className="font-semibold">{flag.severity}:</span> {flag.message}
-          </div>
+          <li key={i} className="px-2.5 py-2 text-[12px] text-text-secondary">
+            <span className={`font-medium ${flagTextClass(flag.severity)}`}>{flag.severity}:</span> {flag.message}
+          </li>
         ))}
-      </div>
+      </ul>
     )}
   </div>
 );
 
 const AllocationTab: React.FC<{ suggestions: AllocationSuggestion[] }> = ({ suggestions }) => (
   <div className="space-y-2">
-    <p className="text-xs text-text-tertiary mb-2">AI-recommended officers for this case:</p>
-    {suggestions.slice(0, 5).map((s, i) => (
-      <div key={s.officerId} className={`flex items-center justify-between text-xs p-2 rounded-md ${
-        i === 0 ? 'bg-primary/5 border border-primary/20' : 'bg-[var(--color-bg-tertiary)]'
-      }`}>
-        <div className="flex items-center gap-2">
-          {i === 0 && <span className="text-primary font-bold text-[10px]">BEST</span>}
-          <span className="font-medium text-text-primary">{s.officerName}</span>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="text-text-tertiary">{s.currentLoad} cases</span>
-          <span className={`font-semibold ${s.score >= 70 ? 'text-emerald-600' : s.score >= 50 ? 'text-amber-600' : 'text-red-600'}`}>
-            {s.score}%
-          </span>
-        </div>
-      </div>
-    ))}
-    {suggestions.length > 0 && suggestions[0].reasons.length > 0 && (
-      <div className="mt-2 text-[10px] text-text-tertiary">
-        {suggestions[0].reasons.map((r, i) => (
-          <span key={i} className="inline-block mr-2">- {r}</span>
-        ))}
-      </div>
+    <p className="text-[12px] text-text-tertiary">Officers ranked by a rule-based fit score out of 100 (workload, past recovery, target gap).</p>
+    <ul className="divide-y divide-[var(--color-border)] rounded-md border border-[var(--color-border)]">
+      {suggestions.slice(0, 5).map((s, i) => (
+        <li key={s.officerId} className="flex items-center justify-between gap-2 px-2.5 py-2 text-[12px]">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-medium text-text-primary">{s.officerName}</span>
+            {i === 0 && <span className="rounded-sm border border-[var(--color-accent)] px-1 text-[11px] text-[var(--color-accent)]">Top fit</span>}
+          </div>
+          <div className="flex flex-shrink-0 items-center gap-3">
+            <span className="text-text-tertiary"><span className="font-mono text-text-primary">{s.currentLoad}</span> cases</span>
+            <span className="w-7 text-right font-mono font-medium text-text-primary">{s.score}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+    {suggestions[0].reasons.length > 0 && (
+      <ul className="list-disc space-y-0.5 pl-4 text-[12px] text-text-tertiary">
+        {suggestions[0].reasons.map((r, i) => <li key={i}>{r}</li>)}
+      </ul>
     )}
   </div>
 );

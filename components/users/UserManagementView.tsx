@@ -5,8 +5,9 @@ import { ICONS } from '../../constants';
 import { formatCurrency, convertToAED } from '../../utils';
 import Avatar from '../shared/Avatar';
 import { PageHeader, HeaderButton } from '../shared/PageHeader';
-import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
-import { useFeedback } from '../../src/contexts/FeedbackContext';
+import { KpiCell, KPI_GRID_CLASS, TABLE_HEAD_CLASS } from '../shared/KpiCell';
+import EmptyState from '../shared/EmptyState';
+import { useDialogFocus, useFeedback } from '../../src/contexts/FeedbackContext';
 
 interface UserManagementViewProps {
   users: User[];
@@ -47,9 +48,9 @@ const AddUserCard: React.FC<{
     return (
   <Card className="mb-6">
     <div className="p-4 flex justify-between items-center cursor-pointer" onClick={() => setIsAddingUser(!isAddingUser)}>
-      <h2 className="text-xl font-semibold text-text-primary">Manage Users</h2>
-      <button className="text-accent font-bold text-sm flex items-center gap-1">
-        {isAddingUser ? 'Cancel' : 'Add New User'}
+      <h2 className="text-lg font-semibold text-text-primary">Add a user</h2>
+      <button type="button" aria-expanded={isAddingUser} className="flex items-center gap-1 text-sm font-medium text-text-primary">
+        {isAddingUser ? 'Cancel' : 'Add user'}
         {ICONS.chevronDown(`w-5 h-5 transition-transform ${isAddingUser ? 'rotate-180' : ''}`)}
       </button>
     </div>
@@ -63,7 +64,7 @@ const AddUserCard: React.FC<{
                   id="new-user-name"
                   value={newUserName}
                   onChange={e => setNewUserName(e.target.value)}
-                  className="mt-1 block w-full shadow-sm sm:text-sm border-border rounded-md p-2 bg-surface text-text-primary"
+                  className="mt-1 block w-full sm:text-sm rounded-md p-2"
                   required
               />
           </div>
@@ -75,7 +76,7 @@ const AddUserCard: React.FC<{
                     id="new-user-password"
                     value={newUserPassword}
                     onChange={e => setNewUserPassword(e.target.value)}
-                    className="block w-full shadow-sm sm:text-sm border-border rounded-md p-2 bg-surface text-text-primary pr-10"
+                    className="block w-full sm:text-sm rounded-md p-2 pr-10"
                     required
                 />
                  <button
@@ -94,7 +95,7 @@ const AddUserCard: React.FC<{
                   id="new-user-role"
                   value={newUserRole}
                   onChange={e => setNewUserRole(e.target.value as Role)}
-                  className="mt-1 block w-full pl-3 pr-10 py-2 text-base border-border focus:outline-none focus:ring-accent focus:border-accent sm:text-sm rounded-md bg-surface text-text-primary"
+                  className="mt-1 block w-full rounded-md py-2 pl-3 pr-10 sm:text-sm"
               >
                   {Object.values(Role).map(role => (
                       <option key={role} value={role}>{role}</option>
@@ -103,24 +104,19 @@ const AddUserCard: React.FC<{
           </div>
           {newUserRole === Role.OFFICER && (
                <div className="md:col-span-1">
-                  <label htmlFor="new-user-target" className="block text-sm font-medium text-text-secondary">Monthly Target</label>
+                  <label htmlFor="new-user-target" className="block text-sm font-medium text-text-secondary">Monthly target (AED)</label>
                   <input
                       type="number"
                       id="new-user-target"
                       value={newUserTarget}
                       onChange={e => setNewUserTarget(e.target.value)}
-                      className="mt-1 block w-full shadow-sm sm:text-sm border-border rounded-md p-2 bg-surface text-text-primary"
-                      placeholder="e.g., 150000"
+                      className="mt-1 block w-full sm:text-sm rounded-md p-2"
+                      
                   />
               </div>
           )}
            <div className={newUserRole === Role.OFFICER ? "md:col-span-full" : "md:col-span-1"}>
-              <button
-                  type="submit"
-                  className="w-full inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-primary hover:bg-primary-dark"
-              >
-                  Add User
-              </button>
+              <HeaderButton primary type="submit" className="w-full justify-center">Add user</HeaderButton>
           </div>
         </div>
       </form>
@@ -211,7 +207,9 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
     });
   }, [users, cases]);
 
-  const TH_CLASS = "px-4 py-2.5 text-left text-[12px] font-medium text-text-secondary bg-[var(--color-bg-tertiary)] sticky top-0 z-10";
+  const TH_CLASS = `${TABLE_HEAD_CLASS} !px-4 sticky top-0 z-10`;
+  const visibleUsers = userStats.filter(u => u.id !== 'unassigned-user-id');
+  const resetDialogRef = useDialogFocus<HTMLFormElement>({ isOpen: resetTarget !== null, onClose: closeResetDialog });
   const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
 
   return (
@@ -230,7 +228,7 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
       <div className="flex-1 pt-5">
 
       {canManageUsers && (
-        <div className="animate-fade-in-up" style={{ animationDelay: '100ms' }}>
+        <div className="animate-fade-in-up">
             <AddUserCard
                 isAddingUser={isAddingUser}
                 setIsAddingUser={setIsAddingUser}
@@ -247,10 +245,10 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
         </div>
       )}
       
-      <div className="animate-fade-in-up" style={{ animationDelay: '200ms' }}>
+      <div className="animate-fade-in-up">
         <Card className="!p-0 flex flex-col flex-grow">
             <div className="overflow-auto flex-grow">
-            <table className="min-w-full divide-y divide-border">
+            <table className="min-w-full">
                 <thead>
                 <tr>
                     <th scope="col" className={TH_CLASS}>User</th>
@@ -261,8 +259,8 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
                     {canManageUsers && <th scope="col" className={TH_CLASS}>Actions</th>}
                 </tr>
                 </thead>
-                <tbody className="bg-surface divide-y divide-border">
-                {userStats.filter(u => u.id !== 'unassigned-user-id').map(user => {
+                <tbody className="divide-y divide-[var(--color-border)]">
+                {visibleUsers.map(user => {
                     const canRemove = canManageUsers && currentUser.id !== user.id && !(user.role === Role.ADMIN && users.filter(u => u.role === Role.ADMIN).length <= 1);
                     return (
                     <tr key={user.id}>
@@ -275,27 +273,29 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
                         </div>
                         </td>
                         <td className={TD_CLASS}>{user.role}</td>
-                        <td className={TD_CLASS}>{user.role === Role.OFFICER ? user.activeCases : '\u2014'}</td>
-                        <td className={`${TD_CLASS} font-semibold text-green-600 dark:text-green-400`}>
+                        <td className={`${TD_CLASS} font-mono`}>{user.role === Role.OFFICER ? user.activeCases : '\u2014'}</td>
+                        <td className={`${TD_CLASS} font-mono`}>
                         {user.role === Role.OFFICER ? formatCurrency(user.monthlyCollectionsAED, 'AED') : '\u2014'}
                         </td>
-                        <td className={TD_CLASS}>
-                        {user.role === Role.OFFICER ? formatCurrency(user.target, 'AED') : '\u2014'}
+                        <td className={`${TD_CLASS} font-mono`}>
+                        {user.role !== Role.OFFICER ? '\u2014' : user.target ? formatCurrency(user.target, 'AED') : <span className="font-sans text-text-tertiary">Not set</span>}
                         </td>
                         {canManageUsers && (
                         <td className={`${TD_CLASS} space-x-2`}>
                             <button 
                             onClick={() => setResetTarget(user)}
-                            className="text-accent hover:text-blue-500 p-1"
-                            title="Reset Password"
+                            className="rounded p-1 text-text-secondary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary"
+                            title="Reset password"
+                            aria-label={`Reset password for ${user.name}`}
                             >
                             {ICONS.settings('w-5 h-5')}
                             </button>
                             <button 
                             onClick={() => handleRemoveUser(user)}
                             disabled={!canRemove}
-                            className="text-text-secondary hover:text-danger dark:hover:text-danger p-1 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-text-secondary"
-                            title={canRemove ? "Remove User" : "This user cannot be removed (last admin or yourself)."}
+                            className="rounded p-1 text-text-secondary hover:text-[var(--color-danger)] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:text-text-secondary"
+                            title={canRemove ? 'Remove user' : 'This user cannot be removed (last admin or yourself).'}
+                            aria-label={`Remove ${user.name}`}
                             >
                             {ICONS.trash('w-5 h-5')}
                             </button>
@@ -306,22 +306,23 @@ const UserManagementView: React.FC<UserManagementViewProps> = ({ users, cases, o
                 })}
                 </tbody>
             </table>
+            {visibleUsers.length === 0 && <EmptyState title="No users yet" description={canManageUsers ? 'Add the first user above.' : undefined} />}
             </div>
         </Card>
       </div>
       </div>
       {resetTarget && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={closeResetDialog}>
+        <div className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-[var(--color-scrim)] p-4" onClick={closeResetDialog}>
           <form
+            ref={resetDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="reset-password-title"
             onSubmit={handleResetPassword}
             onClick={event => event.stopPropagation()}
-            onKeyDown={event => { if (event.key === 'Escape') closeResetDialog(); }}
-            className="w-full max-w-sm rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-5"
+            className="w-full max-w-sm rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-5 shadow-floating"
           >
-            <h2 id="reset-password-title" className="text-[15px] font-semibold text-text-primary">Reset password for {resetTarget.name}</h2>
+            <h2 id="reset-password-title" className="text-[17px] font-semibold text-text-primary">Reset password for {resetTarget.name}</h2>
             <label htmlFor="reset-password-input" className="mt-4 block text-[12px] text-text-tertiary">New password</label>
             <input
               id="reset-password-input"

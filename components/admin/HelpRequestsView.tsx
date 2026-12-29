@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { HelpRequest, User } from '../../types';
-import Card from '../shared/Card';
-import Avatar from '../shared/Avatar';
-import { ICONS } from '../../constants';
+import PageHeader from '../shared/PageHeader';
+import { TABLE_HEAD_CLASS } from '../shared/KpiCell';
+
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const BUTTON_CLASS = 'h-9 rounded-md px-3 text-[13px] font-medium';
 
 interface HelpRequestsViewProps {
   helpRequests: HelpRequest[];
@@ -26,57 +28,47 @@ const RequestCard: React.FC<{
     };
     
     return (
-        <Card key={req.userId} className="flex flex-col">
-            <div className="p-4 border-b border-border">
-                <div className="flex items-center gap-3">
-                    <Avatar name={req.userName} size="sm" />
-                    <div>
-                        <p className="font-semibold text-text-primary">{req.userName}</p>
-                        <p className="text-xs text-text-secondary">{req.userRole}</p>
-                    </div>
-                </div>
-                <p className="text-xs text-text-secondary mt-2">
-                    Requested on: {new Date(req.timestamp).toLocaleString()}
-                </p>
+        <div className={`${PANEL_CLASS} flex flex-col`}>
+            <div className="p-4 border-b border-[var(--color-border)]">
+                <p className="text-[13px] font-medium text-text-primary">{req.userName}</p>
+                <p className="text-[12px] text-text-tertiary">{req.userRole} · requested {new Date(req.timestamp).toLocaleString()}</p>
             </div>
             <div className="p-4 flex-grow overflow-y-auto space-y-3">
-                <p className="text-sm font-semibold">User's Query:</p>
-                <p className="text-sm text-text-primary bg-background p-3 rounded-md border border-border">
-                    {req.query}
-                </p>
+                <div>
+                    <p className="text-[12px] text-text-tertiary">Query</p>
+                    <p className="mt-1 text-[13px] text-text-primary whitespace-pre-wrap">{req.query}</p>
+                </div>
                 {req.adminReplies && req.adminReplies.length > 0 && (
-                    <div className="space-y-2 pt-2">
-                        <p className="text-sm font-semibold">Admin Replies:</p>
-                        {req.adminReplies.map((reply, index) => (
-                             <div key={index} className="text-sm text-text-primary bg-primary-light p-3 rounded-md border border-blue-200">
-                                <p className="font-bold">{reply.adminName}: <span className="font-normal">{reply.message}</span></p>
-                                <p className="text-xs text-text-secondary text-right">{new Date(reply.timestamp).toLocaleTimeString()}</p>
+                    <div className="space-y-2 border-t border-[var(--color-border)] pt-3">
+                        <p className="text-[12px] text-text-tertiary">Replies</p>
+                        {req.adminReplies.map((adminReply, index) => (
+                            <div key={index} className="rounded-md bg-[var(--color-bg-tertiary)] p-3 text-[13px] text-text-primary">
+                                <p><span className="font-medium">{adminReply.adminName}:</span> {adminReply.message}</p>
+                                <p className="mt-1 text-[12px] text-text-tertiary">{new Date(adminReply.timestamp).toLocaleTimeString()}</p>
                             </div>
                         ))}
                     </div>
                 )}
             </div>
-             <div className="p-4 border-t border-border space-y-3">
-                 <div>
-                    <textarea 
-                        value={reply}
-                        onChange={e => setReply(e.target.value)}
-                        placeholder="Type a reply to the user..."
-                        rows={2}
-                        className="w-full text-sm bg-surface border border-border rounded-md p-2 focus:ring-1"
-                    />
-                    <button onClick={handleReply} className="w-full mt-2 px-4 py-2 text-sm font-medium text-white bg-accent border border-transparent rounded-md shadow-sm hover:bg-blue-700">
-                        Send Reply
+            <div className="p-4 border-t border-[var(--color-border)] space-y-2">
+                <textarea
+                    value={reply}
+                    onChange={e => setReply(e.target.value)}
+                    aria-label={`Reply to ${req.userName}`}
+                    placeholder="Reply to the user"
+                    rows={2}
+                    className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] p-2 text-[13px] text-text-primary focus:border-[var(--color-accent)] focus:outline-none"
+                />
+                <div className="flex gap-2">
+                    <button type="button" onClick={handleReply} className={`${BUTTON_CLASS} flex-1 border border-[var(--color-border-strong)] text-text-primary hover:bg-[var(--color-bg-tertiary)]`}>
+                        Send reply
                     </button>
-                 </div>
-                 <button
-                    onClick={() => onResolveHelpRequest(req.userId)}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-success border border-transparent rounded-md shadow-sm hover:bg-emerald-700"
-                >
-                    {ICONS.success('w-5 h-5')} Mark as Resolved
-                </button>
-             </div>
-        </Card>
+                    <button type="button" onClick={() => onResolveHelpRequest(req.userId)} className={`${BUTTON_CLASS} flex-1 bg-[var(--color-action)] text-[var(--color-on-action)] hover:bg-[var(--color-action-hover)]`}>
+                        Mark as resolved
+                    </button>
+                </div>
+            </div>
+        </div>
     )
 }
 
@@ -86,24 +78,18 @@ const HelpRequestsView: React.FC<HelpRequestsViewProps> = ({ helpRequests, onRes
     .filter(req => req.status === 'resolved')
     .sort((a, b) => new Date(b.resolvedAt!).getTime() - new Date(a.resolvedAt!).getTime());
 
-  const TH_CLASS = "px-4 py-3 text-left text-xs font-semibold text-text-secondary uppercase tracking-wider bg-surface-muted";
-  const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
+  const TD_CLASS = 'px-3 py-2.5 whitespace-nowrap text-[13px] text-text-primary';
 
   return (
-    <div className="p-6 bg-background min-h-full">
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold text-text-primary">Help Requests</h1>
-        <p className="text-text-secondary mt-1">
-          Review and resolve assistance requests from users.
-        </p>
-      </div>
+    <div className="space-y-5 animate-page-enter">
+      <PageHeader title="Help requests" meta="Requests for assistance from users." />
 
-      <div>
-        <h2 className="text-xl font-bold text-text-primary mb-4">Pending Requests ({pendingRequests.length})</h2>
+      <section className="space-y-3">
+        <h2 className="text-[13px] font-semibold text-text-primary">Pending <span className="font-mono font-normal text-text-tertiary">· {pendingRequests.length}</span></h2>
         {pendingRequests.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {pendingRequests.map(req => (
-              <RequestCard 
+              <RequestCard
                 key={req.userId}
                 req={req}
                 onResolveHelpRequest={onResolveHelpRequest}
@@ -112,50 +98,44 @@ const HelpRequestsView: React.FC<HelpRequestsViewProps> = ({ helpRequests, onRes
             ))}
           </div>
         ) : (
-          <Card className="text-center p-12">
-            {ICONS.bell('w-16 h-16 mx-auto text-border')}
-            <h2 className="mt-4 text-xl font-semibold text-text-primary">All Clear!</h2>
-            <p className="mt-1 text-text-secondary">There are no pending help requests.</p>
-          </Card>
+          <p className={`${PANEL_CLASS} p-6 text-[13px] text-text-tertiary`}>No pending help requests.</p>
         )}
-      </div>
+      </section>
 
-      <div className="mt-10">
-        <h2 className="text-xl font-bold text-text-primary mb-4">Resolved Log</h2>
-         <Card className="!p-0">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-border">
-              <thead>
-                <tr>
-                  <th scope="col" className={TH_CLASS}>Requester</th>
-                  <th scope="col" className={TH_CLASS}>Query</th>
-                  <th scope="col" className={TH_CLASS}>Requested At</th>
-                  <th scope="col" className={TH_CLASS}>Resolved By</th>
-                  <th scope="col" className={TH_CLASS}>Resolved At</th>
-                </tr>
-              </thead>
-              <tbody className="bg-surface divide-y divide-border">
-                {resolvedRequests.map(req => {
-                    const resolver = users.find(u => u.id === req.resolvedBy);
-                    return (
-                        <tr key={req.userId + req.timestamp}>
-                            <td className={TD_CLASS}>
-                                <div className="font-medium">{req.userName}</div>
-                                <div className="text-xs text-text-secondary">{req.userRole}</div>
-                            </td>
-                            <td className={`${TD_CLASS} whitespace-normal max-w-sm`}>{req.query}</td>
-                            <td className={TD_CLASS}>{new Date(req.timestamp).toLocaleString()}</td>
-                            <td className={TD_CLASS}>{resolver?.name || 'N/A'}</td>
-                            <td className={TD_CLASS}>{req.resolvedAt ? new Date(req.resolvedAt).toLocaleString() : 'N/A'}</td>
-                        </tr>
-                    )
-                })}
-              </tbody>
-            </table>
-             {resolvedRequests.length === 0 && <p className="text-center p-8 text-text-secondary">No resolved requests yet.</p>}
-          </div>
-        </Card>
-      </div>
+      <section className="space-y-3">
+        <h2 className="text-[13px] font-semibold text-text-primary">Resolved</h2>
+        <div className={`${PANEL_CLASS} overflow-x-auto`}>
+          <table className="min-w-full">
+            <thead>
+              <tr>
+                <th scope="col" className={TABLE_HEAD_CLASS}>Requester</th>
+                <th scope="col" className={TABLE_HEAD_CLASS}>Query</th>
+                <th scope="col" className={TABLE_HEAD_CLASS}>Requested at</th>
+                <th scope="col" className={TABLE_HEAD_CLASS}>Resolved by</th>
+                <th scope="col" className={TABLE_HEAD_CLASS}>Resolved at</th>
+              </tr>
+            </thead>
+            <tbody>
+              {resolvedRequests.map(req => {
+                const resolver = users.find(u => u.id === req.resolvedBy);
+                return (
+                  <tr key={req.userId + req.timestamp} className="border-t border-[var(--color-border)]">
+                    <td className={TD_CLASS}>
+                      <div className="font-medium">{req.userName}</div>
+                      <div className="text-[12px] text-text-tertiary">{req.userRole}</div>
+                    </td>
+                    <td className={`${TD_CLASS} whitespace-normal max-w-sm`}>{req.query}</td>
+                    <td className={TD_CLASS}>{new Date(req.timestamp).toLocaleString()}</td>
+                    <td className={TD_CLASS}>{resolver?.name || '—'}</td>
+                    <td className={TD_CLASS}>{req.resolvedAt ? new Date(req.resolvedAt).toLocaleString() : '—'}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {resolvedRequests.length === 0 && <p className="p-6 text-[13px] text-text-tertiary">No resolved requests yet.</p>}
+        </div>
+      </section>
     </div>
   );
 };

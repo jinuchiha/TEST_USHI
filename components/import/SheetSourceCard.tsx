@@ -27,8 +27,8 @@ type Props = {
 function Metric({ value, label, tone }: { value: number | string; label: string; tone?: string }) {
   return (
     <div className="min-w-0">
-      <p className={`text-lg font-bold tabular-nums leading-tight ${tone ?? 'text-text-primary'}`}>{value}</p>
-      <p className="text-[10px] text-text-tertiary truncate">{label}</p>
+      <p className={`font-mono text-[16px] font-medium leading-tight ${tone ?? 'text-text-primary'}`}>{value}</p>
+      <p className="truncate text-[12px] text-text-tertiary">{label}</p>
     </div>
   );
 }
@@ -41,7 +41,7 @@ function IconButton({ label, onClick, disabled, children, danger }: { label: str
       disabled={disabled}
       title={label}
       aria-label={label}
-      className={`h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--color-border)] text-text-secondary transition hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-40 ${danger ? 'hover:text-[var(--color-danger)]' : 'hover:text-text-primary'}`}
+      className={`inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-border)] text-text-secondary hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-tertiary)] disabled:opacity-40 ${danger ? 'hover:text-[var(--color-danger)]' : 'hover:text-text-primary'}`}
     >
       {children}
     </button>
@@ -55,7 +55,7 @@ export function SheetSourceCard({ source, officers, isSyncing, isDisabled, onSyn
 
   return (
     <article
-      className={`card-premium p-4 flex flex-col gap-4 transition-shadow hover:shadow-raised ${health === 'error' ? 'import-card-error' : ''}`}
+      className={`relative flex flex-col gap-4 overflow-hidden rounded-lg border bg-[var(--color-bg-secondary)] p-4 ${health === 'error' ? 'border-[var(--color-danger)]' : 'border-[var(--color-border)]'}`}
       aria-busy={isSyncing}
     >
       {isSyncing && (
@@ -65,15 +65,13 @@ export function SheetSourceCard({ source, officers, isSyncing, isDisabled, onSyn
       )}
 
       <header className="flex items-start gap-3">
-        <div className="h-10 w-10 shrink-0 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-          <Icon.sheet className="w-5 h-5" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <h3 className="text-sm font-bold text-text-primary truncate" title={source.name}>{source.name}</h3>
+        <Icon.sheet className="mt-0.5 h-5 w-5 shrink-0 text-text-tertiary" />
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-[14px] font-semibold text-text-primary" title={source.name}>{source.name}</h3>
           <div className="mt-0.5 flex items-center gap-3 flex-wrap">
             <StatusDot health={health} />
-            <span className="inline-flex items-center gap-1 text-[11px] text-text-tertiary">
-              <Icon.clock className="w-3 h-3" /> {timeAgo(source.lastSyncAt)}
+            <span className="inline-flex items-center gap-1 font-mono text-[12px] text-text-tertiary">
+              <Icon.clock className="h-3 w-3" /> {timeAgo(source.lastSyncAt)}
             </span>
           </div>
         </div>
@@ -91,24 +89,24 @@ export function SheetSourceCard({ source, officers, isSyncing, isDisabled, onSyn
       </header>
 
       {health === 'error' && source.lastError && (
-        <div className="flex gap-2 rounded-lg bg-[var(--color-danger-light)] px-3 py-2 text-[11px] font-medium text-[var(--color-danger)]">
+        <div className="flex gap-2 rounded-md border border-[var(--color-danger)] px-3 py-2 text-[12px] text-[var(--color-danger)]">
           <Icon.alert className="w-3.5 h-3.5 shrink-0 mt-px" />
           <span>{source.lastError}</span>
         </div>
       )}
 
-      <div className="grid grid-cols-4 gap-3 rounded-xl bg-[var(--color-bg-muted)] px-3 py-2.5">
+      <div className="grid grid-cols-4 gap-3 rounded-md bg-[var(--color-bg-tertiary)] px-3 py-2.5">
         {r?.unchanged ? (
-          <p className="col-span-4 text-xs text-text-secondary flex items-center gap-2 py-1.5">
-            <Icon.check className="w-4 h-4 text-[var(--color-success)]" />
-            Up to date — sheet unchanged ({r.rowCount.toLocaleString()} rows)
+          <p className="col-span-4 flex items-center gap-2 py-1.5 text-[13px] text-text-secondary">
+            <Icon.check className="h-4 w-4 text-[var(--color-success)]" />
+            Up to date. Sheet unchanged (<span className="font-mono">{r.rowCount.toLocaleString()}</span> rows)
           </p>
         ) : (
           <>
-            <Metric value={r ? r.imported.toLocaleString() : '—'} label="new cases" tone={r?.imported ? 'text-[var(--color-success)]' : undefined} />
-            <Metric value={r ? r.balanceChanges.toLocaleString() : '—'} label="O/S changed" tone={r?.balanceChanges ? 'text-[var(--color-info)]' : undefined} />
-            <Metric value={r ? r.skipped.toLocaleString() : '—'} label="skipped" />
-            <Metric value={r ? r.rowCount.toLocaleString() : '—'} label="rows" />
+            <Metric value={r ? r.imported.toLocaleString() : '—'} label="New cases" />
+            <Metric value={r ? r.balanceChanges.toLocaleString() : '—'} label="O/S changed" tone={r?.balanceChanges ? 'text-[var(--color-warning)]' : undefined} />
+            <Metric value={r ? r.skipped.toLocaleString() : '—'} label="Skipped" />
+            <Metric value={r ? r.rowCount.toLocaleString() : '—'} label="Rows" />
           </>
         )}
       </div>
@@ -121,7 +119,7 @@ export function SheetSourceCard({ source, officers, isSyncing, isDisabled, onSyn
             onChange={e => onChange({ intervalMinutes: Number(e.target.value) })}
             disabled={isDisabled || !source.autoSync}
             aria-label="Sync interval"
-            className="h-8 px-2 text-xs rounded-lg text-text-primary disabled:opacity-50"
+            className="h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-2 text-[13px] text-text-primary disabled:opacity-50"
           >
             {SYNC_INTERVALS.map(i => <option key={i.minutes} value={i.minutes}>{i.label}</option>)}
           </select>
@@ -133,21 +131,21 @@ export function SheetSourceCard({ source, officers, isSyncing, isDisabled, onSyn
             onChange={e => onChange({ assignedOfficerId: e.target.value || null })}
             disabled={isDisabled}
             aria-label="Default officer for new cases"
-            className="h-8 px-2 text-xs rounded-lg min-w-0 w-full text-text-primary"
+            className="h-8 w-full min-w-0 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-2 text-[13px] text-text-primary disabled:opacity-50"
             title={officer ? `New cases go to ${officer.name} unless the sheet names an officer` : 'Officer column decides, else the importer'}
           >
             <option value="">Officer column</option>
             {officers.map(o => <option key={o.id} value={o.id}>{o.agentCode ? `${o.agentCode} · ` : ''}{o.name}</option>)}
           </select>
         </label>
-        <button onClick={onSync} disabled={isDisabled} className="btn-accent h-8 px-3.5 text-xs inline-flex items-center gap-1.5 disabled:opacity-50">
+        <button type="button" onClick={onSync} disabled={isDisabled} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-[13px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-50">
           <Icon.sync className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
           {isSyncing ? 'Syncing' : 'Sync'}
         </button>
       </footer>
 
       {source.autoSync && !isSyncing && (
-        <p className="-mt-2 font-mono text-[10px] text-text-tertiary">next auto-sync {nextSyncLabel(source.lastSyncAt, source.intervalMinutes)}</p>
+        <p className="-mt-2 text-[12px] text-text-tertiary">Next auto-sync <span className="font-mono">{nextSyncLabel(source.lastSyncAt, source.intervalMinutes)}</span> (estimate)</p>
       )}
     </article>
   );

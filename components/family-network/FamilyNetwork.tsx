@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
-import { ICONS } from '../../constants';
 import { formatCurrency } from '../../utils';
+import { PageHeader } from '../shared/PageHeader';
 
 // ── Network graph: nodes (debtors) + edges (shared CNIC/phone/email/address) ─
 type LinkType = 'cnic' | 'phone' | 'email' | 'address';
@@ -23,12 +23,19 @@ interface Edge {
 const normalize = (s: string) => (s || '').toLowerCase().trim().replace(/\s+/g, ' ');
 const normalizePhone = (s: string) => (s || '').replace(/\D/g, '').replace(/^(0092|92|0)/, '');
 
-const LINK_COLOR: Record<LinkType, string> = {
-  cnic: '#ef4444',     // red — same person across banks
-  phone: '#3b82f6',    // blue
-  email: '#a855f7',    // purple
-  address: '#f59e0b',  // amber
+/**
+ * One highlighted series: a shared CNIC (the same person) is drawn in the accent.
+ * The other link types share the ink colour and are told apart by dash pattern and label.
+ */
+const LINK_STYLE: Record<LinkType, { stroke: string; dash?: string; label: string }> = {
+  cnic: { stroke: 'var(--color-accent)', label: 'Same CNIC' },
+  phone: { stroke: 'var(--color-primary)', label: 'Phone' },
+  email: { stroke: 'var(--color-primary)', dash: '7 4', label: 'Email' },
+  address: { stroke: 'var(--color-primary)', dash: '2 4', label: 'Address' },
 };
+const LINK_NOUN: Record<LinkType, string> = { cnic: 'CNIC', phone: 'phone', email: 'email', address: 'address' };
+const LINK_TYPES: LinkType[] = ['cnic', 'phone', 'email', 'address'];
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
 
 interface FamilyNetworkProps {
   cases: EnrichedCase[];
@@ -90,7 +97,7 @@ const FamilyNetwork: React.FC<FamilyNetworkProps> = ({ cases, currentUser, onSel
         const otherPhones = (other.debtor.phones || []).map(normalizePhone).filter(p => p.length >= 8);
         const sharedPhone = myPhones.find(p => otherPhones.includes(p));
         if (sharedPhone) {
-          edges.push({ source: currentId, target: other.id, type: 'phone', label: `Phone: +92${sharedPhone}` });
+          edges.push({ source: currentId, target: other.id, type: 'phone', label: `Phone: ${sharedPhone}` });
           if (!visited.has(other.id)) { visited.add(other.id); queue.push({ id: other.id, depth: depth + 1 }); }
           return;
         }
@@ -116,12 +123,10 @@ const FamilyNetwork: React.FC<FamilyNetworkProps> = ({ cases, currentUser, onSel
     // Layout: seed in center, others around in concentric circles
     const ids = Array.from(visited);
     const W = 800, H = 500, cx = W / 2, cy = H / 2;
-    const nodes: Node[] = ids.map((id, i) => {
+    const nodes: Node[] = ids.map(id => {
       if (id === seed.id) {
         return { id, case: cases.find(c => c.id === id)!, x: cx, y: cy };
       }
-      // Find depth (how far from seed)
-      const conn = edges.find(e => e.source === id || e.target === id);
       const ringIdx = ids.indexOf(id) - 1;
       const total = ids.length - 1;
       const angle = (ringIdx / total) * Math.PI * 2;
@@ -137,166 +142,158 @@ const FamilyNetwork: React.FC<FamilyNetworkProps> = ({ cases, currentUser, onSel
 
   const nodeMap = useMemo(() => new Map(graph.nodes.map(n => [n.id, n])), [graph.nodes]);
 
-  return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            <span className="text-3xl">🕸️</span>
-            Debtor Network Graph
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Visualize family / shared / cross-bank connections — pick a seed case</p>
-        </div>
-      </div>
+  const linkedCurrencies = new Set(graph.nodes.map(n => n.case.loan.currency));
 
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-        {/* Seed picker */}
-        <div className="panel overflow-hidden flex flex-col" style={{ maxHeight: 'calc(100vh - 200px)' }}>
-          <div className="p-3 border-b border-[var(--color-border)]">
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search seed case..." className="w-full px-3 py-2 text-xs rounded-lg" />
+  return (
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Tracing"
+        title="Linked cases"
+        meta="Cases that share a CNIC, phone, email or address with a case you pick, up to two links away. Exact matches on the case records, nothing inferred."
+      />
+
+      <div className="grid flex-1 grid-cols-1 gap-4 pt-5 lg:grid-cols-4">
+        <section className={`${PANEL_CLASS} flex max-h-[calc(100vh-220px)] flex-col overflow-hidden`} aria-label="Cases">
+          <div className="border-b border-[var(--color-border)] p-3">
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search by name, CNIC or account"
+              aria-label="Search cases"
+              className="h-9 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 text-[13px] text-text-primary placeholder:text-text-tertiary"
+            />
           </div>
-          <div className="flex-1 overflow-y-auto divide-y divide-[var(--color-border)]">
+          <div className="flex-1 divide-y divide-[var(--color-border)] overflow-y-auto">
             {filteredCaseList.length === 0 ? (
-              <p className="p-6 text-center text-xs text-text-secondary">No cases.</p>
+              <p className="p-4 text-[13px] text-text-secondary">No cases match.</p>
             ) : filteredCaseList.map(c => (
               <button
                 key={c.id}
+                type="button"
                 onClick={() => setSeedCaseId(c.id)}
-                className={`w-full text-left p-3 hover:bg-[var(--color-bg-muted)] ${seedCaseId === c.id ? 'bg-[var(--color-primary-glow)] border-l-2 border-[var(--color-primary)]' : ''}`}
+                aria-pressed={seedCaseId === c.id}
+                className={`w-full border-l-2 p-3 text-left hover:bg-[var(--color-bg-tertiary)] ${seedCaseId === c.id ? 'border-[var(--color-accent)] bg-[var(--color-bg-tertiary)]' : 'border-transparent'}`}
               >
-                <p className="text-sm font-semibold truncate">{c.debtor.name}</p>
-                <p className="text-[10px] text-text-tertiary truncate">{c.loan.bank} • {c.loan.accountNumber}</p>
-                {c.debtor.cnic && <p className="text-[10px] text-text-tertiary truncate">CNIC: {c.debtor.cnic}</p>}
+                <p className="truncate text-[13px] font-medium text-text-primary">{c.debtor.name}</p>
+                <p className="truncate text-[12px] text-text-tertiary">{c.loan.bank} · <span className="font-mono">{c.loan.accountNumber}</span></p>
+                {c.debtor.cnic && <p className="truncate text-[12px] text-text-tertiary">CNIC <span className="font-mono">{c.debtor.cnic}</span></p>}
               </button>
             ))}
           </div>
-        </div>
+        </section>
 
-        {/* Graph */}
-        <div className="lg:col-span-3 space-y-3">
-          {!seedCaseId ? (
-            <div className="panel p-12 text-center">
-              <p className="text-sm text-text-secondary">Pick a seed case to see its network.</p>
-              <p className="text-xs text-text-tertiary mt-2">Up to 2-hop connections shown via shared CNIC, phone, email, or address.</p>
+        <div className="space-y-3 lg:col-span-3">
+          {!seedCaseId || graph.nodes.length === 0 ? (
+            <div className={`${PANEL_CLASS} p-6`}>
+              <p className="text-[13px] text-text-secondary">Pick a case to see the cases linked to it.</p>
+            </div>
+          ) : graph.nodes.length === 1 ? (
+            <div className={`${PANEL_CLASS} p-6`}>
+              <p className="text-[13px] text-text-secondary">No other case shares a CNIC, phone, email or address with this one.</p>
             </div>
           ) : (
             <>
-              {/* Legend & summary */}
-              <div className="panel p-3 flex items-center justify-between flex-wrap gap-3">
-                <div className="flex items-center gap-3 flex-wrap text-[11px]">
-                  <span className="font-bold">{graph.nodes.length} cases</span>
-                  <span>•</span>
-                  <span>{graph.edges.length} links</span>
-                  <span>•</span>
-                  <span className="font-bold">{formatCurrency(graph.totalLinkedBalance, 'AED')} linked</span>
-                </div>
-                <div className="flex items-center gap-3 text-[10px]">
-                  <span className="flex items-center gap-1"><span className="w-3 h-0.5" style={{ background: LINK_COLOR.cnic }} />Same CNIC</span>
-                  <span className="flex items-center gap-1"><span className="w-3 h-0.5" style={{ background: LINK_COLOR.phone }} />Phone</span>
-                  <span className="flex items-center gap-1"><span className="w-3 h-0.5" style={{ background: LINK_COLOR.email }} />Email</span>
-                  <span className="flex items-center gap-1"><span className="w-3 h-0.5" style={{ background: LINK_COLOR.address }} />Address</span>
-                </div>
+              <div className={`${PANEL_CLASS} flex flex-wrap items-center justify-between gap-3 p-3`}>
+                <p className="text-[13px] text-text-secondary">
+                  <span className="font-mono text-text-primary">{graph.nodes.length}</span> cases
+                  {' · '}
+                  <span className="font-mono text-text-primary">{graph.edges.length}</span> links
+                  {' · '}
+                  {linkedCurrencies.size > 1 ? (
+                    <span>balances are in {linkedCurrencies.size} currencies, so no combined total is shown</span>
+                  ) : (
+                    <span><span className="font-mono text-text-primary">{formatCurrency(graph.totalLinkedBalance, graph.nodes[0].case.loan.currency)}</span> combined balance</span>
+                  )}
+                </p>
+                <ul className="flex flex-wrap items-center gap-3 text-[12px] text-text-tertiary">
+                  {LINK_TYPES.map(type => (
+                    <li key={type} className="flex items-center gap-1.5">
+                      <svg width="20" height="4" aria-hidden="true">
+                        <line x1="0" y1="2" x2="20" y2="2" strokeWidth={2} strokeDasharray={LINK_STYLE[type].dash} style={{ stroke: LINK_STYLE[type].stroke }} />
+                      </svg>
+                      {LINK_STYLE[type].label}
+                    </li>
+                  ))}
+                </ul>
               </div>
 
-              {/* SVG graph */}
-              <div className="panel p-4">
-                {graph.nodes.length === 1 ? (
-                  <div className="text-center py-8">
-                    <p className="text-sm text-text-secondary">No connections found for this case.</p>
-                    <p className="text-xs text-text-tertiary mt-2">Debtor stands alone — no shared CNIC, phone, email, or address with other cases.</p>
-                  </div>
-                ) : (
-                  <svg viewBox="0 0 800 500" className="w-full h-auto" style={{ maxHeight: '600px' }}>
-                    {/* Edges */}
-                    {graph.edges.map((e, i) => {
-                      const s = nodeMap.get(e.source);
-                      const t = nodeMap.get(e.target);
-                      if (!s || !t) return null;
-                      return (
-                        <g key={i}>
-                          <line x1={s.x} y1={s.y} x2={t.x} y2={t.y} stroke={LINK_COLOR[e.type]} strokeWidth={2} strokeOpacity={0.6} />
-                          <text
-                            x={(s.x + t.x) / 2}
-                            y={(s.y + t.y) / 2 - 4}
-                            fontSize="9"
-                            fill={LINK_COLOR[e.type]}
-                            textAnchor="middle"
-                            fontWeight="bold"
-                          >
-                            {e.label}
-                          </text>
-                        </g>
-                      );
-                    })}
-                    {/* Nodes */}
-                    {graph.nodes.map(n => {
-                      const isSeed = n.id === seedCaseId;
-                      const c = n.case;
-                      return (
-                        <g key={n.id} onClick={() => onSelectCase(n.id)} style={{ cursor: 'pointer' }}>
-                          <circle
-                            cx={n.x}
-                            cy={n.y}
-                            r={isSeed ? 36 : 28}
-                            fill={isSeed ? '#7c3aed' : '#3b82f6'}
-                            stroke="#fff"
-                            strokeWidth={3}
-                          />
-                          <text x={n.x} y={n.y - 2} fontSize="10" fill="#fff" fontWeight="bold" textAnchor="middle">
-                            {c.debtor.name.slice(0, 12)}
-                          </text>
-                          <text x={n.x} y={n.y + 10} fontSize="8" fill="#fff" textAnchor="middle" opacity={0.85}>
-                            {c.loan.bank.slice(0, 14)}
-                          </text>
-                          <text x={n.x} y={n.y + 20} fontSize="8" fill="#fff" textAnchor="middle" opacity={0.85}>
-                            {formatCurrency(c.loan.currentBalance, c.loan.currency)}
-                          </text>
-                        </g>
-                      );
-                    })}
-                  </svg>
-                )}
-              </div>
-
-              {/* Linked cases list */}
-              {graph.nodes.length > 1 && (
-                <div className="panel">
-                  <div className="p-3 border-b border-[var(--color-border)]">
-                    <h3 className="text-sm font-bold">Linked Cases ({graph.nodes.length})</h3>
-                  </div>
-                  <div className="divide-y divide-[var(--color-border)]">
-                    {graph.nodes.map(n => {
-                      const isSeed = n.id === seedCaseId;
-                      const incomingEdges = graph.edges.filter(e => e.target === n.id || e.source === n.id);
-                      return (
-                        <button
-                          key={n.id}
-                          onClick={() => onSelectCase(n.id)}
-                          className="w-full text-left p-3 hover:bg-[var(--color-bg-muted)] flex items-center justify-between gap-3"
+              <div className={`${PANEL_CLASS} p-4`}>
+                <svg viewBox="0 0 800 500" className="h-auto max-h-[600px] w-full" role="img" aria-label={`${graph.nodes.length} linked cases. The same cases are listed below.`}>
+                  {graph.edges.map((e, i) => {
+                    const s = nodeMap.get(e.source);
+                    const t = nodeMap.get(e.target);
+                    if (!s || !t) return null;
+                    return (
+                      <g key={i}>
+                        <line x1={s.x} y1={s.y} x2={t.x} y2={t.y} strokeWidth={e.type === 'cnic' ? 2 : 1.5} strokeDasharray={LINK_STYLE[e.type].dash} style={{ stroke: LINK_STYLE[e.type].stroke }} />
+                        <text
+                          x={(s.x + t.x) / 2}
+                          y={(s.y + t.y) / 2 - 4}
+                          fontSize="10"
+                          textAnchor="middle"
+                          style={{ fill: 'var(--color-text-secondary)' }}
                         >
-                          <div className="flex items-center gap-3">
-                            {isSeed && <span className="text-lg">🌟</span>}
-                            <div>
-                              <p className="text-sm font-semibold">{n.case.debtor.name}</p>
-                              <p className="text-[10px] text-text-tertiary">{n.case.loan.bank} • {n.case.loan.accountNumber}</p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold">{formatCurrency(n.case.loan.currentBalance, n.case.loan.currency)}</span>
-                            {!isSeed && (
-                              <div className="flex gap-1">
-                                {Array.from(new Set(incomingEdges.map(e => e.type))).map(t => (
-                                  <span key={t} className="w-2 h-2 rounded-full" style={{ background: LINK_COLOR[t] }} title={t} />
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                          {e.label}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {graph.nodes.map(n => {
+                    const isSeed = n.id === seedCaseId;
+                    const c = n.case;
+                    return (
+                      <g key={n.id} onClick={() => onSelectCase(n.id)} className="cursor-pointer">
+                        <circle
+                          cx={n.x}
+                          cy={n.y}
+                          r={isSeed ? 40 : 34}
+                          strokeWidth={isSeed ? 2.5 : 1.5}
+                          style={{ fill: 'var(--color-bg-secondary)', stroke: isSeed ? 'var(--color-accent)' : 'var(--color-primary)' }}
+                        />
+                        <text x={n.x} y={n.y - 4} fontSize="10" fontWeight="600" textAnchor="middle" style={{ fill: 'var(--color-text-primary)' }}>
+                          {c.debtor.name.slice(0, 12)}
+                        </text>
+                        <text x={n.x} y={n.y + 8} fontSize="8" textAnchor="middle" style={{ fill: 'var(--color-text-secondary)' }}>
+                          {c.loan.bank.slice(0, 14)}
+                        </text>
+                        <text x={n.x} y={n.y + 19} fontSize="8" textAnchor="middle" style={{ fill: 'var(--color-text-secondary)' }}>
+                          {formatCurrency(c.loan.currentBalance, c.loan.currency)}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+
+              <section className={`${PANEL_CLASS} overflow-hidden`} aria-labelledby="linked-cases-title">
+                <h2 id="linked-cases-title" className="border-b border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-3 py-2 text-[12px] font-medium text-text-tertiary">
+                  Linked cases ({graph.nodes.length})
+                </h2>
+                <div className="divide-y divide-[var(--color-border)]">
+                  {graph.nodes.map(n => {
+                    const isSeed = n.id === seedCaseId;
+                    const linkTypes = Array.from(new Set(graph.edges.filter(e => e.target === n.id || e.source === n.id).map(e => e.type)));
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => onSelectCase(n.id)}
+                        className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-[var(--color-bg-tertiary)]"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-medium text-text-primary">{n.case.debtor.name}</p>
+                          <p className="truncate text-[12px] text-text-tertiary">
+                            {n.case.loan.bank} · <span className="font-mono">{n.case.loan.accountNumber}</span>
+                            {' · '}
+                            {isSeed ? 'Selected case' : `Linked by ${linkTypes.map(t => LINK_NOUN[t]).join(', ')}`}
+                          </p>
+                        </div>
+                        <span className="flex-shrink-0 font-mono text-[13px] text-text-primary">{formatCurrency(n.case.loan.currentBalance, n.case.loan.currency)}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
+              </section>
             </>
           )}
         </div>

@@ -1,8 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User } from '../../types';
 import { formatCurrency, formatDate } from '../../utils';
-import { ICONS } from '../../constants';
 import { useFeedback } from '../../src/contexts/FeedbackContext';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type BankAction =
@@ -58,18 +59,27 @@ const ACTION_OPTIONS: BankAction[] = [
   'Other',
 ];
 
-const ACTION_COLORS: Record<BankAction, string> = {
-  'Demand Notice': 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-  'Final Notice': 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  'Civil Suit Filed': 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-  'Criminal Complaint': 'bg-red-200 text-red-800 dark:bg-red-900/40 dark:text-red-300',
-  'Hearing Scheduled': 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-  'Judgment Passed': 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
-  'Execution Filed': 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400',
-  'Settlement Issued': 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-  'Bank Closed Case': 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400',
-  'Other': 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400',
+const ACTION_LABEL: Record<BankAction, string> = {
+  'Demand Notice': 'Demand notice',
+  'Final Notice': 'Final notice',
+  'Civil Suit Filed': 'Civil suit filed',
+  'Criminal Complaint': 'Criminal complaint',
+  'Hearing Scheduled': 'Hearing scheduled',
+  'Judgment Passed': 'Judgment passed',
+  'Execution Filed': 'Execution filed',
+  'Settlement Issued': 'Settlement issued',
+  'Bank Closed Case': 'Bank closed case',
+  'Other': 'Other',
 };
+
+type StatusFilter = 'all' | EntryStatus;
+
+const BROWSER_ONLY_NOTE = 'Saved in this browser only. Not shared with your team and lost if browser data is cleared.';
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const FIELD_CLASS =
+  'w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-[13px] text-text-primary focus:border-[var(--color-accent)] focus:outline-none';
+const LABEL_CLASS = 'mb-1 block text-[12px] font-medium text-text-secondary';
+const TH_CLASS = 'px-4 py-2.5 text-left text-[12px] font-medium text-text-tertiary';
 
 const LegalModule: React.FC<LegalModuleProps> = ({ allCases, currentUser, onSelectCase }) => {
   const [entries, setEntries] = useState<BankLegalEntry[]>(load);
@@ -77,7 +87,7 @@ const LegalModule: React.FC<LegalModuleProps> = ({ allCases, currentUser, onSele
   const { confirm } = useFeedback();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [filterAction, setFilterAction] = useState<string>('all');
-  const [filterStatus, setFilterStatus] = useState<'all' | EntryStatus>('all');
+  const [filterStatus, setFilterStatus] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
 
   // Form state
@@ -196,70 +206,59 @@ const LegalModule: React.FC<LegalModuleProps> = ({ allCases, currentUser, onSele
 
   const getCase = (id: string) => allCases.find(c => c.id === id);
 
+  const closeForm = () => { setShowForm(false); resetForm(); };
+
   return (
-    <div className="space-y-6 animate-page-enter">
-      {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            {ICONS.documentReport('w-7 h-7')}
-            Bank Legal Tracker
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Track legal actions taken by the bank on each case</p>
-        </div>
-        <button onClick={openAdd} className="btn-primary px-4 py-2.5 text-sm flex items-center gap-2">
-          {ICONS.plus('w-4 h-4')} Log Bank Action
-        </button>
+    <div className="space-y-5 animate-page-enter">
+      <PageHeader
+        title="Bank legal tracker"
+        meta="Legal actions the bank has taken on a case, entered by hand from what the bank tells you."
+        actions={<HeaderButton primary onClick={openAdd}>Log bank action</HeaderButton>}
+      />
+
+      <p className="text-[12px] text-[var(--color-warning)]">{BROWSER_ONLY_NOTE}</p>
+
+      <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-5`}>
+        <KpiCell label="Entries" value={stats.total} />
+        <KpiCell label="Active" value={stats.active} />
+        <KpiCell label="Suits and complaints" value={stats.courtCases} />
+        <KpiCell label="Upcoming hearings" value={stats.upcomingHearings} tone={stats.upcomingHearings > 0 ? 'warn' : undefined} />
+        <KpiCell label="Closed" value={stats.closed} />
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        {[
-          { label: 'Total Entries', value: stats.total, color: 'text-text-primary' },
-          { label: 'Active', value: stats.active, color: 'text-blue-600' },
-          { label: 'Court Cases', value: stats.courtCases, color: 'text-red-600' },
-          { label: 'Upcoming Hearings', value: stats.upcomingHearings, color: 'text-orange-600' },
-          { label: 'Closed', value: stats.closed, color: 'text-gray-500' },
-        ].map(k => (
-          <div key={k.label} className="panel p-3">
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-lg font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Upcoming hearings banner */}
       {upcomingHearings.length > 0 && (
-        <div className="panel p-4 border-l-4 border-orange-400">
-          <h3 className="text-sm font-bold text-text-primary mb-2">Upcoming Hearings</h3>
-          <div className="space-y-1.5">
+        <section className={`${PANEL_CLASS} p-4`}>
+          <h2 className="mb-2 text-[14px] font-semibold text-text-primary">Upcoming hearings</h2>
+          <ul className="divide-y divide-[var(--color-border)]">
             {upcomingHearings.map(e => {
               const c = getCase(e.caseId);
               return (
-                <div key={e.id} className="flex items-center justify-between text-xs">
-                  <button onClick={() => onSelectCase(e.caseId)} className="font-semibold hover:text-[var(--color-primary)]">
-                    {c?.debtor.name || 'Unknown'} — {c?.loan.accountNumber}
+                <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 py-1.5 text-[13px]">
+                  <button type="button" onClick={() => onSelectCase(e.caseId)} className="text-left text-text-primary hover:underline">
+                    {c?.debtor.name || 'Case not found'}
+                    {c && <span className="ml-2 font-mono text-[12px] text-text-tertiary">{c.loan.accountNumber}</span>}
                   </button>
-                  <span className="text-text-secondary">{e.action} • {formatDate(e.nextHearingDate!)} • Ref: {e.bankReference}</span>
-                </div>
+                  <span className="text-[12px] text-text-secondary">
+                    {ACTION_LABEL[e.action] || e.action} · <span className="font-mono text-[var(--color-warning)]">{formatDate(e.nextHearingDate!)}</span> · Ref <span className="font-mono">{e.bankReference}</span>
+                  </span>
+                </li>
               );
             })}
-          </div>
-        </div>
+          </ul>
+        </section>
       )}
 
-      {/* Add/Edit Form */}
       {showForm && (
-        <div className="panel p-5 space-y-4 animate-fade-in-up">
+        <section className={`${PANEL_CLASS} space-y-4 p-5`}>
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-text-primary">{editingId ? 'Edit' : 'Log'} Bank Legal Action</h3>
-            <button onClick={() => { setShowForm(false); resetForm(); }} className="text-text-secondary hover:text-text-primary">{ICONS.close('w-5 h-5')}</button>
+            <h2 className="text-[15px] font-semibold text-text-primary">{editingId ? 'Edit bank legal action' : 'Log bank legal action'}</h2>
+            <HeaderButton onClick={closeForm}>Close</HeaderButton>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Case *</label>
-              <select value={formCaseId} onChange={e => setFormCaseId(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg">
+              <label htmlFor="bl-case" className={LABEL_CLASS}>Case (required)</label>
+              <select id="bl-case" value={formCaseId} onChange={e => setFormCaseId(e.target.value)} className={FIELD_CLASS}>
                 <option value="">Select case</option>
                 {allCases.slice(0, 200).map(c => (
                   <option key={c.id} value={c.id}>{c.debtor.name} — {c.loan.accountNumber} — {c.loan.bank}</option>
@@ -267,26 +266,26 @@ const LegalModule: React.FC<LegalModuleProps> = ({ allCases, currentUser, onSele
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Bank Action *</label>
-              <select value={formAction} onChange={e => setFormAction(e.target.value as BankAction)} className="w-full px-3 py-2 text-sm rounded-lg">
-                {ACTION_OPTIONS.map(a => <option key={a} value={a}>{a}</option>)}
+              <label htmlFor="bl-action" className={LABEL_CLASS}>Bank action (required)</label>
+              <select id="bl-action" value={formAction} onChange={e => setFormAction(e.target.value as BankAction)} className={FIELD_CLASS}>
+                {ACTION_OPTIONS.map(a => <option key={a} value={a}>{ACTION_LABEL[a]}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Bank Reference # *</label>
-              <input value={formRef} onChange={e => setFormRef(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" placeholder="e.g. ENBD-LEG-2024-0042" />
+              <label htmlFor="bl-ref" className={LABEL_CLASS}>Bank reference number (required)</label>
+              <input id="bl-ref" value={formRef} onChange={e => setFormRef(e.target.value)} className={`${FIELD_CLASS} font-mono`} placeholder="As given by the bank" />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Action Date *</label>
-              <input type="date" value={formDate} onChange={e => setFormDate(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" />
+              <label htmlFor="bl-date" className={LABEL_CLASS}>Action date (required)</label>
+              <input id="bl-date" type="date" value={formDate} onChange={e => setFormDate(e.target.value)} className={`${FIELD_CLASS} font-mono`} />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Next Hearing (if any)</label>
-              <input type="date" value={formNextHearing} onChange={e => setFormNextHearing(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" />
+              <label htmlFor="bl-hearing" className={LABEL_CLASS}>Next hearing, if any</label>
+              <input id="bl-hearing" type="date" value={formNextHearing} onChange={e => setFormNextHearing(e.target.value)} className={`${FIELD_CLASS} font-mono`} />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Status</label>
-              <select value={formStatus} onChange={e => setFormStatus(e.target.value as EntryStatus)} className="w-full px-3 py-2 text-sm rounded-lg">
+              <label htmlFor="bl-status" className={LABEL_CLASS}>Status</label>
+              <select id="bl-status" value={formStatus} onChange={e => setFormStatus(e.target.value as EntryStatus)} className={FIELD_CLASS}>
                 <option value="Active">Active</option>
                 <option value="Closed">Closed</option>
               </select>
@@ -294,103 +293,105 @@ const LegalModule: React.FC<LegalModuleProps> = ({ allCases, currentUser, onSele
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-text-secondary mb-1">Notes</label>
-            <textarea value={formNotes} onChange={e => setFormNotes(e.target.value)} rows={2} className="w-full px-3 py-2 text-sm rounded-lg resize-none" placeholder="Anything bank told you about this action..." />
+            <label htmlFor="bl-notes" className={LABEL_CLASS}>Notes</label>
+            <textarea id="bl-notes" value={formNotes} onChange={e => setFormNotes(e.target.value)} rows={2} className={`${FIELD_CLASS} resize-none`} placeholder="What the bank told you about this action" />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-text-secondary mb-1">Attach Document (optional)</label>
-            <input type="file" onChange={handleFile} className="text-xs" />
-            {formDoc && <p className="text-[11px] text-emerald-600 mt-1">✓ {formDoc.name}</p>}
+            <label htmlFor="bl-doc" className={LABEL_CLASS}>Attach document (optional)</label>
+            <input id="bl-doc" type="file" onChange={handleFile} className="text-[12px] text-text-secondary" />
+            {formDoc && <p className="mt-1 text-[12px] text-text-secondary">Attached: {formDoc.name}</p>}
           </div>
 
           <div className="flex gap-2">
-            <button onClick={handleSave} disabled={!formCaseId || !formRef || !formDate} className="btn-primary px-5 py-2 text-sm disabled:opacity-40">
-              {editingId ? 'Update' : 'Save'} Entry
-            </button>
-            <button onClick={() => { setShowForm(false); resetForm(); }} className="btn-secondary px-5 py-2 text-sm">Cancel</button>
+            <HeaderButton primary onClick={handleSave} disabled={!formCaseId || !formRef || !formDate}>
+              {editingId ? 'Update entry' : 'Save entry'}
+            </HeaderButton>
+            <HeaderButton onClick={closeForm}>Cancel</HeaderButton>
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Filters */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search debtor / account / reference..." className="px-3 py-2 text-sm rounded-lg flex-1 min-w-[200px]" />
-        <select value={filterAction} onChange={e => setFilterAction(e.target.value)} className="px-3 py-2 text-sm rounded-lg">
-          <option value="all">All Actions</option>
-          {ACTION_OPTIONS.map(a => <option key={a} value={a}>{a}</option>)}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder="Search debtor, account or reference"
+          aria-label="Search entries"
+          className={`${FIELD_CLASS} min-w-[200px] flex-1`}
+        />
+        <select value={filterAction} onChange={e => setFilterAction(e.target.value)} aria-label="Bank action" className={`${FIELD_CLASS} sm:w-auto`}>
+          <option value="all">All actions</option>
+          {ACTION_OPTIONS.map(a => <option key={a} value={a}>{ACTION_LABEL[a]}</option>)}
         </select>
-        <select value={filterStatus} onChange={e => setFilterStatus(e.target.value as any)} className="px-3 py-2 text-sm rounded-lg">
-          <option value="all">All Status</option>
+        <select value={filterStatus} onChange={e => setFilterStatus(e.target.value as StatusFilter)} aria-label="Status" className={`${FIELD_CLASS} sm:w-auto`}>
+          <option value="all">All statuses</option>
           <option value="Active">Active</option>
           <option value="Closed">Closed</option>
         </select>
       </div>
 
-      {/* Table */}
       {filtered.length === 0 ? (
-        <div className="panel p-12 text-center">
-          <p className="text-text-secondary text-sm">No bank legal entries found.</p>
-          <p className="text-text-tertiary text-xs mt-1">Click "Log Bank Action" to add the first entry.</p>
+        <div className={`${PANEL_CLASS} px-4 py-12 text-center`}>
+          <p className="text-[13px] text-text-secondary">
+            {entries.length === 0 ? 'No bank legal entries logged in this browser.' : 'No entries match these filters.'}
+          </p>
         </div>
       ) : (
-        <div className="panel overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className={`${PANEL_CLASS} overflow-x-auto`}>
+          <table className="w-full text-[13px]">
             <thead>
               <tr className="bg-[var(--color-bg-tertiary)]">
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Debtor / Account</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Bank</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Bank Action</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Reference #</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Action Date</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Next Hearing</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Outstanding</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Status</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Doc</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Actions</th>
+                <th className={TH_CLASS}>Debtor and account</th>
+                <th className={TH_CLASS}>Bank</th>
+                <th className={TH_CLASS}>Bank action</th>
+                <th className={TH_CLASS}>Reference</th>
+                <th className={TH_CLASS}>Action date</th>
+                <th className={TH_CLASS}>Next hearing</th>
+                <th className={`${TH_CLASS} text-right`}>Outstanding</th>
+                <th className={TH_CLASS}>Status</th>
+                <th className={TH_CLASS}>Document</th>
+                <th className={TH_CLASS}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map(e => {
                 const c = getCase(e.caseId);
+                const isHearingAhead = !!e.nextHearingDate && new Date(e.nextHearingDate) >= new Date();
                 return (
-                  <tr key={e.id} className="border-t border-[var(--color-border)] hover:bg-[var(--color-bg-muted)]">
-                    <td className="py-3 px-4">
+                  <tr key={e.id} className="border-t border-[var(--color-border)]">
+                    <td className="px-4 py-2.5">
                       {c ? (
-                        <button onClick={() => onSelectCase(e.caseId)} className="text-left">
-                          <p className="text-sm font-semibold hover:text-[var(--color-primary)]">{c.debtor.name}</p>
-                          <p className="text-[11px] text-text-tertiary">{c.loan.accountNumber}</p>
+                        <button type="button" onClick={() => onSelectCase(e.caseId)} className="text-left hover:underline">
+                          <span className="block font-medium text-text-primary">{c.debtor.name}</span>
+                          <span className="block font-mono text-[12px] text-text-tertiary">{c.loan.accountNumber}</span>
                         </button>
                       ) : '—'}
                     </td>
-                    <td className="py-3 px-4 text-xs text-text-secondary">{c?.loan.bank || '—'}</td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2.5 py-1 text-[11px] font-bold rounded-full ${ACTION_COLORS[e.action]}`}>{e.action}</span>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs">{e.bankReference}</td>
-                    <td className="py-3 px-4 text-xs text-text-secondary">{formatDate(e.actionDate)}</td>
-                    <td className="py-3 px-4 text-xs">
+                    <td className="px-4 py-2.5 text-text-secondary">{c?.loan.bank || '—'}</td>
+                    <td className="px-4 py-2.5 text-text-primary">{ACTION_LABEL[e.action] || e.action}</td>
+                    <td className="px-4 py-2.5 font-mono text-[12px] text-text-primary">{e.bankReference}</td>
+                    <td className="px-4 py-2.5 font-mono text-[12px] text-text-secondary">{formatDate(e.actionDate)}</td>
+                    <td className="px-4 py-2.5 font-mono text-[12px]">
                       {e.nextHearingDate ? (
-                        <span className={new Date(e.nextHearingDate) >= new Date() ? 'text-orange-600 font-semibold' : 'text-text-tertiary'}>
+                        <span className={isHearingAhead ? 'text-[var(--color-warning)]' : 'text-text-tertiary'}>
                           {formatDate(e.nextHearingDate)}
                         </span>
                       ) : '—'}
                     </td>
-                    <td className="py-3 px-4 text-xs font-semibold">{c ? formatCurrency(c.loan.currentBalance, c.loan.currency) : '—'}</td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${e.status === 'Active' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'}`}>
-                        {e.status}
-                      </span>
+                    <td className="px-4 py-2.5 text-right font-mono text-text-primary">{c ? formatCurrency(c.loan.currentBalance, c.loan.currency) : '—'}</td>
+                    <td className="px-4 py-2.5">
+                      <span className={e.status === 'Active' ? 'text-text-primary' : 'text-text-tertiary'}>{e.status}</span>
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="px-4 py-2.5">
                       {e.document ? (
-                        <a href={e.document.dataUrl} download={e.document.name} className="text-xs text-[var(--color-primary)] hover:underline">View</a>
+                        <a href={e.document.dataUrl} download={e.document.name} className="text-text-primary underline underline-offset-2 hover:text-[var(--color-accent)]">Download</a>
                       ) : '—'}
                     </td>
-                    <td className="py-3 px-4">
-                      <div className="flex gap-1">
-                        <button onClick={() => openEdit(e)} className="px-2 py-1 text-[10px] font-semibold rounded bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-400">Edit</button>
-                        <button onClick={() => handleDelete(e.id)} className="px-2 py-1 text-[10px] font-semibold rounded bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400">Delete</button>
+                    <td className="px-4 py-2.5">
+                      <div className="flex gap-3">
+                        <button type="button" onClick={() => openEdit(e)} className="text-[13px] text-text-primary hover:underline">Edit</button>
+                        <button type="button" onClick={() => handleDelete(e.id)} className="text-[13px] text-[var(--color-danger)] hover:underline">Delete</button>
                       </div>
                     </td>
                   </tr>

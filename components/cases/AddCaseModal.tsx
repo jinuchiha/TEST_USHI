@@ -2,6 +2,12 @@ import React, { useState, useMemo } from 'react';
 import { useEscKey } from '../../hooks/useEscKey';
 import { Debtor, Loan, User, EnrichedCase, CRMStatus, Role } from '../../types';
 import { ICONS } from '../../constants';
+import { HeaderButton } from '../shared/PageHeader';
+
+const FIELD = 'mt-1 block w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-2.5 py-1.5 text-[13px] text-text-primary';
+const LABEL = 'block text-[12px] text-text-tertiary';
+const SECTION = 'rounded-lg border border-[var(--color-border)] p-4';
+const SECTION_TITLE = 'mb-3 text-[13px] font-semibold text-text-primary';
 
 interface AddCaseModalProps {
   isOpen: boolean;
@@ -27,7 +33,7 @@ const InputField: React.FC<{
   className?: string;
 }> = ({ label, name, value, onChange, required = false, type = 'text', options, className = '' }) => (
   <div>
-    <label htmlFor={name} className="block text-sm font-medium text-text-secondary">
+    <label htmlFor={name} className={LABEL}>
       {label}
     </label>
     {type === 'select' ? (
@@ -37,9 +43,9 @@ const InputField: React.FC<{
         value={value}
         onChange={onChange}
         required={required}
-        className={`mt-1 block w-full pl-3 pr-10 py-2 text-base shadow-sm ${className}`}
+        className={`${FIELD} ${className}`}
       >
-        <option value="" disabled>Select...</option>
+        <option value="" disabled>Select</option>
         {options?.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
       </select>
     ) : (
@@ -50,7 +56,7 @@ const InputField: React.FC<{
         value={value}
         onChange={onChange}
         required={required}
-        className={`mt-1 block w-full px-3 py-2 text-base shadow-sm ${className}`}
+        className={`${FIELD} ${className}`}
       />
     )}
   </div>
@@ -69,9 +75,9 @@ const AddCaseModal: React.FC<AddCaseModalProps> = ({ isOpen, onClose, onSubmit, 
     accountNumber: '',
     originalAmount: '',
     currentBalance: '',
-    product: 'Credit Card',
-    bank: 'DIB',
-    subProduct: 'VISA CARD',
+    product: '',
+    bank: '',
+    subProduct: '',
     bucket: 'Recovery',
     assignedOfficerId: '',
   });
@@ -159,85 +165,68 @@ const AddCaseModal: React.FC<AddCaseModalProps> = ({ isOpen, onClose, onSubmit, 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/70 z-50 flex justify-center items-start p-4 pt-10">
-      <div className="panel w-full max-w-3xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-between items-center p-4 border-b border-border sticky top-0 z-10 bg-inherit rounded-t-lg">
-          <h2 className="text-xl font-bold text-text-primary">Add New Case</h2>
-          <button onClick={onClose} className="text-text-secondary hover:text-text-primary">
-            {ICONS.close('h-6 w-6')}
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-10">
+      <div role="dialog" aria-modal="true" aria-labelledby="add-case-title"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-floating" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-3">
+          <h2 id="add-case-title" className="text-[17px] font-semibold text-text-primary">Add case</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-text-tertiary hover:text-text-primary">
+            {ICONS.close('h-5 w-5')}
           </button>
         </div>
-        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-6">
-          <div className="bg-black/5 dark:bg-black/20 p-4 rounded-lg border border-border">
-            <h3 className="text-lg font-semibold text-text-primary mb-4">Debtor Information</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <InputField label="Full Name" name="name" value={formData.name} onChange={handleChange} />
+        <form onSubmit={handleSubmit} className="space-y-4 overflow-y-auto p-5">
+          <div className={SECTION}>
+            <h3 className={SECTION_TITLE}>Debtor information</h3>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <InputField label="Full name" name="name" value={formData.name} onChange={handleChange} />
                 <InputField label="Email" name="email" value={formData.email} onChange={handleChange} type="email" />
-                <InputField label="Phone Number" name="phone" value={formData.phone} onChange={handleChange} />
-                <div>
-                   <label htmlFor="dob" className="block text-sm font-medium text-text-secondary">Date of Birth</label>
-                   <div className="relative mt-1">
-                        <input
-                            type="date"
-                            id="dob"
-                            name="dob"
-                            value={formData.dob}
-                            onChange={handleChange}
-                            className="block w-full px-3 py-2 rounded-md text-base shadow-sm pr-10"
-                        />
-                        <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
-                            {ICONS.calendar('h-5 w-5 text-text-secondary')}
-                        </div>
-                   </div>
-                </div>
+                <InputField label="Phone number" name="phone" value={formData.phone} onChange={handleChange} className="font-mono" />
+                <InputField label="Date of birth" name="dob" value={formData.dob} onChange={handleChange} type="date" />
                 <InputField label="Passport" name="passport" value={formData.passport} onChange={handleChange} />
-                <InputField label="EID" name="eid" value={formData.eid} onChange={handleChange} />
+                <InputField label="Emirates ID" name="eid" value={formData.eid} onChange={handleChange} />
                 <InputField label="CNIC" name="cnic" value={formData.cnic} onChange={handleChange} />
-                 <div className="md:col-span-2">
+                <div className="md:col-span-2">
                     <InputField label="Address" name="address" value={formData.address} onChange={handleChange} />
                 </div>
             </div>
           </div>
-          
-          <div className="bg-black/5 dark:bg-black/20 p-4 rounded-lg border border-border">
-            <h3 className="text-lg font-semibold text-text-primary mb-4">Loan Information</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <InputField label="Account Number" name="accountNumber" value={formData.accountNumber} onChange={handleChange} required />
+
+          <div className={SECTION}>
+            <h3 className={SECTION_TITLE}>Loan information</h3>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <InputField label="Account number" name="accountNumber" value={formData.accountNumber} onChange={handleChange} required className="font-mono" />
                 <InputField label="Bank" name="bank" value={formData.bank} onChange={handleChange} required />
-                <InputField label="Current Balance (O/S)" name="currentBalance" value={formData.currentBalance} onChange={handleChange} type="number" required />
+                <InputField label="Original amount" name="originalAmount" value={formData.originalAmount} onChange={handleChange} type="number" required className="font-mono" />
+                <InputField label="Current balance (outstanding)" name="currentBalance" value={formData.currentBalance} onChange={handleChange} type="number" required className="font-mono" />
                 <InputField label="Product" name="product" value={formData.product} onChange={handleChange} />
-                <InputField label="Sub Product" name="subProduct" value={formData.subProduct} onChange={handleChange} />
+                <InputField label="Sub product" name="subProduct" value={formData.subProduct} onChange={handleChange} />
             </div>
           </div>
-          
+
           {!isOfficer && (
-              <div className="bg-black/5 dark:bg-black/20 p-4 rounded-lg border border-border">
-                 <h3 className="text-lg font-semibold text-text-primary mb-4">Case Assignment</h3>
-                 <InputField 
-                    label="Assign to Coordinator" 
-                    name="assignedOfficerId" 
-                    value={formData.assignedOfficerId} 
-                    onChange={handleChange} 
-                    required 
-                    type="select" 
-                    options={coordinatorsWithWorkload.map(o => ({ value: o.id, label: `${o.name} - (${o.caseCount} active cases)` }))}
+              <div className={SECTION}>
+                 <h3 className={SECTION_TITLE}>Case assignment</h3>
+                 <InputField
+                    label="Assign to coordinator"
+                    name="assignedOfficerId"
+                    value={formData.assignedOfficerId}
+                    onChange={handleChange}
+                    required
+                    type="select"
+                    options={coordinatorsWithWorkload.map(o => ({ value: o.id, label: `${o.name} (${o.caseCount} active cases)` }))}
                 />
               </div>
           )}
-          
+
           {formError && (
-            <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-sm rounded-lg px-4 py-2.5">
-              ⚠️ {formError}
+            <div role="alert" className="rounded-md bg-[var(--color-danger-light)] px-3 py-2 text-[13px] text-[var(--color-danger)]">
+              {formError}
             </div>
           )}
 
-          <div className="flex justify-end pt-4 sticky bottom-0 bg-inherit py-4 rounded-b-lg">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium border border-border rounded-md shadow-sm hover:bg-black/5 dark:hover:bg-white/10 mr-3">
-              Cancel
-            </button>
-            <button type="submit" className="btn-primary px-4 py-2 text-sm">
-              Create Case
-            </button>
+          <div className="flex justify-end gap-2 border-t border-[var(--color-border)] pt-3">
+            <HeaderButton onClick={onClose}>Cancel</HeaderButton>
+            <HeaderButton primary type="submit">Create case</HeaderButton>
           </div>
         </form>
       </div>

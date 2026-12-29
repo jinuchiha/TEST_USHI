@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThanOrEqual } from 'typeorm';
 import { OfficerTask } from './entities/task.entity';
@@ -98,11 +98,16 @@ export class ProductivityService {
     return this.taskRepo.find({ where, order: { priority: 'ASC', dueDate: 'ASC' } });
   }
 
-  async updateTaskStatus(id: string, status: OfficerTask['status']): Promise<OfficerTask> {
+  async updateTaskStatus(id: string, status: string, userId: string, role: Role): Promise<OfficerTask> {
+    const allowed: ReadonlyArray<OfficerTask['status']> = ['in_progress', 'completed', 'skipped'];
+    const next = allowed.find(s => s === status);
+    if (!next) throw new BadRequestException('Unknown task status');
     const task = await this.taskRepo.findOne({ where: { id } });
-    if (!task) throw new Error('Task not found');
-    task.status = status;
-    if (status === 'completed') task.completedAt = new Date();
+    if (!task) throw new NotFoundException('Task not found');
+    const isSupervisor = role === Role.MANAGER || role === Role.ADMIN;
+    if (task.officerId !== userId && !isSupervisor) throw new ForbiddenException('This task belongs to another officer');
+    task.status = next;
+    task.completedAt = next === 'completed' ? new Date() : null;
     return this.taskRepo.save(task);
   }
 

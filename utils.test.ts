@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   formatDate, getAge, formatCurrency, EXCHANGE_RATES, convertToAED, getExchangeRateDate, getAllCurrencies,
+  hasExchangeRate, sumInAED,
   getStatusPillClasses, getSubStatusPillClasses, getStatusPillStyle, exportToCsv, fileToBase64,
 } from './utils';
 import type { Loan } from './types';
@@ -77,6 +78,84 @@ describe('currency conversion', () => {
 
   it('reports the rate date', () => {
     expect(getExchangeRateDate()).toBe('1 April 2026');
+  });
+});
+
+describe('hasExchangeRate', () => {
+  it('is true for a listed currency', () => {
+    // Arrange
+    const currency = 'KWD';
+
+    // Act
+    const result = hasExchangeRate(currency);
+
+    // Assert
+    expect(result).toBe(true);
+  });
+
+  it.each([['PKR'], [''], [null], [undefined], ['toString']])('is false for %j, which has no rate', currency => {
+    expect(hasExchangeRate(currency)).toBe(false);
+  });
+});
+
+describe('sumInAED', () => {
+  type Row = { amount?: number | null; currency?: string | null };
+  const amountOf = (r: Row) => r.amount;
+  const currencyOf = (r: Row) => r.currency;
+
+  it('converts each amount with its own currency before adding (mixed currencies)', () => {
+    // Arrange
+    const rows: Row[] = [
+      { amount: 1000, currency: 'AED' },
+      { amount: 1000, currency: 'SAR' },
+      { amount: 100, currency: 'BHD' },
+      { amount: 10, currency: 'KWD' },
+    ];
+    const expected = 1000 + 1000 * EXCHANGE_RATES.SAR + 100 * EXCHANGE_RATES.BHD + 10 * EXCHANGE_RATES.KWD;
+
+    // Act
+    const total = sumInAED(rows, amountOf, currencyOf);
+
+    // Assert
+    expect(total).toBeCloseTo(expected, 6);
+    expect(total).not.toBe(2110); // the unconverted face-value sum
+  });
+
+  it('equals the plain sum when every amount is already in AED', () => {
+    // Arrange
+    const rows: Row[] = [{ amount: 250, currency: 'AED' }, { amount: 750, currency: 'AED' }];
+
+    // Act
+    const total = sumInAED(rows, amountOf, currencyOf);
+
+    // Assert
+    expect(total).toBe(1000);
+  });
+
+  it('returns 0 for an empty list', () => {
+    expect(sumInAED([] as Row[], amountOf, currencyOf)).toBe(0);
+  });
+
+  it('counts a missing amount as 0 and keeps the rest', () => {
+    // Arrange
+    const rows: Row[] = [{ amount: undefined, currency: 'KWD' }, { amount: null, currency: 'SAR' }, { amount: 10, currency: 'KWD' }];
+
+    // Act
+    const total = sumInAED(rows, amountOf, currencyOf);
+
+    // Assert
+    expect(total).toBeCloseTo(10 * EXCHANGE_RATES.KWD, 6);
+  });
+
+  it('keeps an amount whose currency is missing or has no rate, at face value', () => {
+    // Arrange
+    const rows: Row[] = [{ amount: 500, currency: 'PKR' }, { amount: 300, currency: undefined }, { amount: 100, currency: 'BHD' }];
+
+    // Act
+    const total = sumInAED(rows, amountOf, currencyOf);
+
+    // Assert
+    expect(total).toBeCloseTo(500 + 300 + 100 * EXCHANGE_RATES.BHD, 6);
   });
 });
 

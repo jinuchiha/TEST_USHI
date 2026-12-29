@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { EnrichedCase, User, CRMStatus } from '../../types';
-import { formatCurrency } from '../../utils';
+import { formatCurrency, sumInAED } from '../../utils';
 import { PageHeader } from '../shared/PageHeader';
 import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
@@ -50,15 +50,18 @@ const PromiseDashboard: React.FC<Props> = ({ allCases, coordinators, onSelectCas
         date: dateStr,
         day: d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 2),
         count: dayActions.length,
-        amount: dayActions.reduce((s, a) => s + (a.promisedAmount || 0), 0),
+        amount: sumInAED(dayActions, a => a.promisedAmount, a => a.currency),
       });
     }
 
     // Per-officer PTP summary
     const officerPtp = coordinators.map(o => {
       const cases = ptpCases.filter(c => c.assignedOfficerId === o.id);
-      const actions = cases.flatMap(c => c.history.filter(h => h.promisedDate && h.promisedAmount));
-      const totalPromised = actions.reduce((s, a) => s + (a.promisedAmount || 0), 0);
+      // A promise has no currency of its own, so it carries the currency of its case's loan.
+      const actions = cases.flatMap(c => c.history
+        .filter(h => h.promisedDate && h.promisedAmount)
+        .map(h => ({ ...h, currency: c.loan?.currency || 'AED' })));
+      const totalPromised = sumInAED(actions, a => a.promisedAmount, a => a.currency);
       const overdueCount = actions.filter(a => a.promisedDate! < today).length;
       return { name: o.name, caseCount: cases.length, totalPromised, overdueCount };
     }).filter(o => o.caseCount > 0).sort((a, b) => b.totalPromised - a.totalPromised);
@@ -95,7 +98,7 @@ const PromiseDashboard: React.FC<Props> = ({ allCases, coordinators, onSelectCas
             return (
               <div
                 key={d.date}
-                title={`${d.date}: ${d.count} PTPs — ${formatCurrency(d.amount, 'AED')}`}
+                title={`${d.date}: ${d.count} PTPs, ${formatCurrency(d.amount, 'AED')} (AED equivalent)`}
                 className={`aspect-square rounded-md flex flex-col items-center justify-center text-[9px] cursor-pointer transition-transform hover:scale-110 ${isToday ? 'ring-2 ring-offset-1 ring-offset-[var(--color-bg-secondary)]' : ''}`}
                 style={{ background: bg, '--tw-ring-color': isToday ? 'var(--color-text-primary)' : undefined } as React.CSSProperties}
               >
@@ -131,7 +134,8 @@ const PromiseDashboard: React.FC<Props> = ({ allCases, coordinators, onSelectCas
 
         {/* Per-Officer PTP */}
         <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
-          <h3 className="text-sm font-semibold text-text-primary mb-2">Officer PTP summary</h3>
+          <h3 className="text-sm font-semibold text-text-primary">Officer PTP summary</h3>
+          <p className="mb-2 text-[11px] text-text-tertiary">Promised totals in AED equivalent</p>
           <div className="space-y-1.5">
             {ptpData.officerPtp.map(o => (
               <div key={o.name} className="flex items-center justify-between p-2 rounded-lg bg-[var(--color-bg-tertiary)] text-[11px]">

@@ -64,6 +64,23 @@ export class HrController {
     return { data };
   }
 
+  // ── Check-in enforcement gate ──
+  @Get('attendance/check-in-status')
+  @ApiOperation({ summary: 'Check if current user has checked in today' })
+  async checkInStatus(@CurrentUser('id') userId: string) {
+    const data = await this.hrService.hasCheckedInToday(userId);
+    return { data };
+  }
+
+  // ── My attendance log (self-service) ──
+  @Get('attendance/my-log')
+  @ApiOperation({ summary: 'Get own attendance history' })
+  async myLog(@CurrentUser('id') userId: string, @Query('page') page?: string) {
+    const data = await this.hrService.getMyAttendanceLog(userId, parseInt(page || '1'));
+    return { data };
+  }
+
+  // Keep every static 'attendance/...' GET above this route: Nest matches in declaration order.
   @Get('attendance/:userId')
   @Roles(Role.MANAGER, Role.CEO)
   @ApiOperation({ summary: 'Get monthly attendance for a user' })
@@ -132,22 +149,6 @@ export class HrController {
   @ApiOperation({ summary: 'Mark all non-logged-in users as absent for today' })
   async markAbsent() {
     const data = await this.hrService.markAbsentForToday();
-    return { data };
-  }
-
-  // ── Check-in enforcement gate ──
-  @Get('attendance/check-in-status')
-  @ApiOperation({ summary: 'Check if current user has checked in today' })
-  async checkInStatus(@CurrentUser('id') userId: string) {
-    const data = await this.hrService.hasCheckedInToday(userId);
-    return { data };
-  }
-
-  // ── My attendance log (self-service) ──
-  @Get('attendance/my-log')
-  @ApiOperation({ summary: 'Get own attendance history' })
-  async myLog(@CurrentUser('id') userId: string, @Query('page') page?: string) {
-    const data = await this.hrService.getMyAttendanceLog(userId, parseInt(page || '1'));
     return { data };
   }
 

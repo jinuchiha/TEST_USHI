@@ -11,7 +11,11 @@ import { usePortfolioSummary } from '../../hooks/usePortfolioSummary';
 import SummarySourceBadge from './SummarySourceBadge';
 import { PageHeader, HeaderButton } from '../shared/PageHeader';
 import { TabBar, type TabItem } from '../shared/TabBar';
-import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+import { KpiCell, KPI_GRID_CLASS, TABLE_HEAD_CLASS } from '../shared/KpiCell';
+import EmptyState from '../shared/EmptyState';
+import { hrApi, type AttendanceStatus } from '../../src/api/hr.api';
+import { useServerResource, STATUS_LABEL, STATUS_PILL, checkInTimeOf } from '../../hooks/useAttendance';
+import { InlineError, LoadingLine } from '../hr/AttendancePopup';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -70,11 +74,11 @@ const expSmooth = (data: number[], alpha = 0.3, periods = 3): { forecast: number
 const ChartTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="panel p-3 border border-border rounded-lg shadow-xl !bg-background text-xs">
-      <p className="font-bold text-text-primary mb-1">{label}</p>
+    <div className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1.5 text-xs">
+      <p className="mb-1 text-text-tertiary">{label}</p>
       {payload.map((p: any, i: number) => (
-        <p key={i} style={{ color: p.color || 'var(--color-primary)' }}>
-          {p.name}: {typeof p.value === 'number' ? formatCurrency(p.value, 'AED') : p.value}
+        <p key={i} className="text-text-primary">
+          {p.name}: <span className="font-mono">{typeof p.value === 'number' ? formatCurrency(p.value, 'AED') : p.value}</span>
         </p>
       ))}
     </div>
@@ -101,10 +105,9 @@ interface OfficerRow {
 }
 
 const heatColor = (value: number, target: number): string => {
-  if (value >= target * 1.2) return 'bg-green-500/25 text-green-400';
-  if (value >= target) return 'bg-green-500/15 text-green-300';
-  if (value >= target * 0.7) return 'bg-yellow-500/15 text-yellow-300';
-  return 'bg-red-500/20 text-red-400';
+  if (value >= target) return 'bg-[var(--color-success-light)] text-[var(--color-success)]';
+  if (value >= target * 0.7) return 'bg-[var(--color-warning-light)] text-[var(--color-warning)]';
+  return 'bg-[var(--color-danger-light)] text-[var(--color-danger)]';
 };
 
 const OFFICER_TARGETS = { casesWorked: 30, calls: 60, ptps: 8, collections: 20000, contactRate: 40, dpdReduction: 5 };
@@ -509,6 +512,8 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
   // Render
   // -----------------------------------------------------------------------
 
+  const hasForecastHistory = computed.forecastChartData.some(point => (point.Actual ?? 0) > 0);
+
   return (
     <div className="min-h-full flex flex-col">
       <PageHeader
@@ -553,16 +558,15 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
       {/* TAB: Overview */}
       {/* ================================================================ */}
       {activeTab === 'overview' && hasNoCases && (
-        <section aria-labelledby="no-cases-title" className="rounded-lg border border-dashed border-[var(--color-border-strong)] px-6 py-14 text-center">
-          <h2 id="no-cases-title" className="text-[19px] font-semibold text-text-primary">No cases yet</h2>
-          <p className="mx-auto mt-2 max-w-[46ch] text-sm leading-relaxed text-text-secondary">
-            Collections, promises and team activity appear here as soon as cases are in the system.
-            Import them from each agent&rsquo;s Google Sheet or a spreadsheet file.
-          </p>
-          {onOpenImport && (
-            <HeaderButton primary onClick={onOpenImport} className="mt-5">{ICONS.upload('w-4 h-4')} Import cases</HeaderButton>
-          )}
-        </section>
+        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+          <EmptyState
+            title="No cases yet"
+            description="Collections, promises and team activity appear here as soon as cases are in the system. Import them from each agent's Google Sheet or a spreadsheet file."
+            action={onOpenImport && (
+              <HeaderButton primary onClick={onOpenImport}>{ICONS.upload('w-4 h-4')} Import cases</HeaderButton>
+            )}
+          />
+        </div>
       )}
       {activeTab === 'overview' && !hasNoCases && (
         <div className="space-y-6 animate-fade-in-up">
@@ -571,32 +575,24 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
             <div className="xl:col-span-2">
               <Card className="p-6">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-semibold text-text-primary">Recovery Trend — {monthLabel(selectedMonth)}</h2>
+                  <h2 className="text-lg font-semibold text-text-primary">Recovery trend, {monthLabel(selectedMonth)}</h2>
                   <div className="flex items-center gap-4 text-xs text-text-secondary">
-                    <span className="flex items-center gap-1"><span className="w-3 h-0.5 rounded" style={{ background: 'var(--color-primary)' }} /> This Month</span>
-                    <span className="flex items-center gap-1"><span className="w-3 h-0.5 rounded" style={{ background: 'var(--color-text-secondary)', opacity: 0.5 }} /> Last Month</span>
-                    <span className="flex items-center gap-1"><span className="w-3 h-0.5 rounded bg-warning" /> Target</span>
+                    <span className="flex items-center gap-1"><span className="h-0.5 w-3 bg-[var(--color-primary)]" /> This month</span>
+                    <span className="flex items-center gap-1"><span className="h-0.5 w-3 bg-[var(--color-accent)]" /> Cumulative</span>
+                    <span className="flex items-center gap-1"><span className="h-0.5 w-3 bg-[var(--color-text-tertiary)]" /> Last month</span>
                   </div>
                 </div>
                 <div style={{ width: '100%', height: 320 }}>
                   <ResponsiveContainer>
                     <ComposedChart data={computed.recoveryChartData} margin={{ top: 5, right: 20, left: -10, bottom: 5 }}>
-                      <defs>
-                        <linearGradient id="mgrRecGrad" x1="0" y1="0" x2="0" y2="1">
-                          {/* Fix 8: hardcoded hex — SVG attributes don't inherit CSS vars in Safari/Firefox */}
-                          <stop offset="5%" stopColor="#F28C28" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="#F28C28" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      {/* Fix 8: SVG attribute strings use hardcoded hex, not CSS vars */}
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1E3A5F" vertical={false} />
-                      <XAxis dataKey="name" className="text-xs" stroke="#94A3B8" tickLine={false} axisLine={false} />
-                      <YAxis className="text-xs" stroke="#94A3B8" tickFormatter={formatAxisNumber} tickLine={false} axisLine={false} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
+                      <XAxis dataKey="name" className="text-xs" stroke="var(--color-text-tertiary)" tickLine={false} axisLine={false} />
+                      <YAxis className="text-xs" stroke="var(--color-text-tertiary)" tickFormatter={formatAxisNumber} tickLine={false} axisLine={false} />
                       <Tooltip content={<ChartTooltip />} />
-                      <ReferenceLine y={computed.dailyTarget} stroke="#FBBF24" strokeDasharray="6 3" label={{ value: 'Target', position: 'right', fill: '#FBBF24', fontSize: 10 }} />
-                      <Area type="monotone" dataKey="Recovery" stroke="#F28C28" strokeWidth={2} fillOpacity={1} fill="url(#mgrRecGrad)" name="Daily Recovery" />
-                      <Line type="monotone" dataKey="Last Month" stroke="#94A3B8" strokeWidth={1} strokeDasharray="4 4" dot={false} name="Last Month Daily" opacity={0.5} />
-                      <Line type="monotone" dataKey="Cumulative" stroke="#F28C28" strokeWidth={2} dot={false} name="Cumulative" />
+                      <ReferenceLine y={computed.dailyTarget} stroke="var(--color-text-tertiary)" strokeDasharray="6 3" label={{ value: 'Last month avg', position: 'insideTopRight', fill: 'var(--color-text-tertiary)', fontSize: 10 }} />
+                      <Area type="monotone" dataKey="Recovery" stroke="var(--color-primary)" strokeWidth={2} fillOpacity={0.08} fill="var(--color-primary)" name="Daily recovery" />
+                      <Line type="monotone" dataKey="Last Month" stroke="var(--color-text-tertiary)" strokeWidth={1} strokeDasharray="4 4" dot={false} name="Last month, daily" />
+                      <Line type="monotone" dataKey="Cumulative" stroke="var(--color-accent)" strokeWidth={2} dot={false} name="Cumulative" />
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
@@ -607,19 +603,19 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
             <div className="xl:col-span-1">
               <Card className="!p-0 h-full max-h-[420px] flex flex-col">
                 <div className="p-4 border-b border-border flex items-center justify-between">
-                  <h3 className="text-lg font-semibold text-text-primary">Team Snapshot</h3>
+                  <h3 className="text-lg font-semibold text-text-primary">Team snapshot</h3>
                   <span className="text-xs text-text-secondary">{coordinators.length} officers</span>
                 </div>
                 <div className="overflow-y-auto flex-1 divide-y divide-border">
                   {computed.teamSnapshot.map(o => (
-                    <div key={o.id} className="p-3 flex items-center gap-3 hover:bg-surface-hover transition-colors">
-                      <div className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold text-white ${o.isOnline ? 'bg-green-500' : 'bg-gray-500'}`}>
+                    <div key={o.id} className="p-3 flex items-center gap-3 hover:bg-[var(--color-bg-muted)] transition-colors">
+                      <div className={`w-9 h-9 rounded-md flex items-center justify-center bg-[var(--color-bg-tertiary)] font-mono text-xs font-medium text-text-secondary`}>
                         {o.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-medium text-text-primary truncate">{o.name}</span>
-                          <span className={`w-2 h-2 rounded-full flex-shrink-0 ${o.isOnline ? 'bg-green-400' : 'bg-gray-400'}`} />
+                          <span className={`w-2 h-2 rounded-full flex-shrink-0 ${o.isOnline ? 'bg-[var(--color-success)]' : 'bg-[var(--color-border-strong)]'}`} />
                         </div>
                         <div className="flex items-center gap-3 text-[11px] text-text-secondary">
                           <span>{o.activeCases} cases</span>
@@ -627,7 +623,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
                         </div>
                       </div>
                       <div className="text-right">
-                        <p className="text-sm font-semibold text-accent">{formatCurrency(o.monthlyCollection, 'AED')}</p>
+                        <p className="text-sm font-mono font-medium text-text-primary">{formatCurrency(o.monthlyCollection, 'AED')}</p>
                         <p className="text-[10px] text-text-secondary">this month</p>
                       </div>
                     </div>
@@ -640,8 +636,8 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
           {/* Multi-Currency Summary */}
           <Card className="p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-text-primary">Multi-Currency Portfolio Summary</h2>
-              <span className="text-[10px] text-text-secondary italic">Exchange rates as of 1st of month | SAR={EXCHANGE_RATES.SAR} BHD={EXCHANGE_RATES.BHD} KWD={EXCHANGE_RATES.KWD}</span>
+              <h2 className="text-lg font-semibold text-text-primary">Portfolio by currency</h2>
+              <span className="text-[12px] text-text-tertiary">Fixed conversion rates to AED: SAR {EXCHANGE_RATES.SAR}, BHD {EXCHANGE_RATES.BHD}, KWD {EXCHANGE_RATES.KWD}</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {computed.bankAnalysis.map(b => (
@@ -654,19 +650,19 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
                     </div>
                     <div className="flex justify-between">
                       <span className="text-text-secondary">Outstanding ({currencySymbol[b.currency] || b.currency})</span>
-                      <span className="font-semibold text-accent">{formatCurrency(b.outstandingOriginal, b.currency)}</span>
+                      <span className="font-mono font-medium text-text-primary">{formatCurrency(b.outstandingOriginal, b.currency)}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-text-secondary">Collected (AED)</span>
-                      <span className="font-semibold text-success">{formatCurrency(b.collectedAED, 'AED')}</span>
+                      <span className="font-mono font-medium text-text-primary">{formatCurrency(b.collectedAED, 'AED')}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-text-secondary">Collected ({currencySymbol[b.currency] || b.currency})</span>
-                      <span className="font-semibold text-success">{formatCurrency(b.collectedOriginal, b.currency)}</span>
+                      <span className="font-mono font-medium text-text-primary">{formatCurrency(b.collectedOriginal, b.currency)}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-text-secondary">Collection Rate</span>
-                      <span className={`font-bold ${b.collectionRate >= 5 ? 'text-green-400' : 'text-red-400'}`}>{b.collectionRate}%</span>
+                      <span className="text-text-secondary">Collection rate</span>
+                      <span className={`font-bold text-text-primary`}>{b.collectionRate}%</span>
                     </div>
                   </div>
                 </div>
@@ -683,28 +679,28 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
         <div className="space-y-6 animate-fade-in-up">
           {/* Performance Heat Map */}
           <Card className="p-6">
-            <h2 className="text-lg font-semibold text-text-primary mb-4">Officer Performance Matrix — {monthLabel(selectedMonth)}</h2>
-            <p className="text-xs text-text-secondary mb-4">Color coding: green = above target, yellow = near target, red = below target. Click an officer name to drill down.</p>
+            <h2 className="text-lg font-semibold text-text-primary mb-4">Officer performance, {monthLabel(selectedMonth)}</h2>
+            <p className="text-xs text-text-secondary mb-4">Shading compares each figure with a fixed reference level set in the app ({OFFICER_TARGETS.casesWorked} cases worked, {OFFICER_TARGETS.calls} calls, {OFFICER_TARGETS.ptps} PTPs, {formatCurrency(OFFICER_TARGETS.collections, 'AED')} collected, {OFFICER_TARGETS.contactRate}% contact rate), not with targets your company has set. Select an officer name for detail.</p>
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead>
-                  <tr className="text-xs text-text-secondary uppercase tracking-wider">
-                    <th className="px-3 py-2 text-left">Officer</th>
-                    <th className="px-3 py-2 text-center">Cases Worked</th>
-                    <th className="px-3 py-2 text-center">Calls</th>
-                    <th className="px-3 py-2 text-center">PTPs</th>
-                    <th className="px-3 py-2 text-center">Collections (AED)</th>
-                    <th className="px-3 py-2 text-center">Contact Rate %</th>
-                    <th className="px-3 py-2 text-center">DPD Reduction</th>
+                  <tr>
+                    <th className={TABLE_HEAD_CLASS}>Officer</th>
+                    <th className={`${TABLE_HEAD_CLASS} !text-center`}>Cases worked</th>
+                    <th className={`${TABLE_HEAD_CLASS} !text-center`}>Calls</th>
+                    <th className={`${TABLE_HEAD_CLASS} !text-center`}>PTPs</th>
+                    <th className={`${TABLE_HEAD_CLASS} !text-center`}>Collections (AED)</th>
+                    <th className={`${TABLE_HEAD_CLASS} !text-center`}>Contact rate</th>
+                    <th className={`${TABLE_HEAD_CLASS} !text-center`}>DPD reduction</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {computed.officerPerf.map(o => (
-                    <tr key={o.id} className="hover:bg-surface-hover transition-colors">
+                    <tr key={o.id} className="hover:bg-[var(--color-bg-muted)] transition-colors">
                       <td className="px-3 py-3">
                         <button
                           onClick={() => setSelectedOfficerId(selectedOfficerId === o.id ? null : o.id)}
-                          className="text-primary font-medium hover:underline text-left"
+                          className="text-left font-medium text-text-primary underline decoration-[var(--color-border-strong)] underline-offset-2 hover:decoration-[var(--color-text-primary)]"
                         >
                           {o.name}
                         </button>
@@ -730,18 +726,18 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
             return (
               <Card className="p-6">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-semibold text-text-primary">Officer Drill-Down: {officer.name}</h2>
+                  <h2 className="text-lg font-semibold text-text-primary">Officer detail: {officer.name}</h2>
                   <button onClick={() => setSelectedOfficerId(null)} className="text-sm text-text-secondary hover:text-text-primary">{ICONS.close('w-5 h-5')}</button>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  <div className="panel p-3"><p className="text-xs text-text-secondary">Active Cases</p><p className="text-xl font-bold text-primary">{officer.activeCases}</p></div>
-                  <div className="panel p-3"><p className="text-xs text-text-secondary">Today Collection</p><p className="text-xl font-bold text-accent">{formatCurrency(officer.todayCollection, 'AED')}</p></div>
-                  <div className="panel p-3"><p className="text-xs text-text-secondary">Monthly Collection</p><p className="text-xl font-bold text-success">{formatCurrency(officer.monthlyCollection, 'AED')}</p></div>
-                  <div className="panel p-3"><p className="text-xs text-text-secondary">Status</p><p className={`text-xl font-bold ${officer.isOnline ? 'text-green-400' : 'text-gray-400'}`}>{officer.isOnline ? 'Online' : 'Offline'}</p></div>
-                  <div className="panel p-3"><p className="text-xs text-text-secondary">Cases Worked</p><p className="text-xl font-bold text-text-primary">{perf.casesWorked}</p></div>
-                  <div className="panel p-3"><p className="text-xs text-text-secondary">Calls Made</p><p className="text-xl font-bold text-text-primary">{perf.calls}</p></div>
-                  <div className="panel p-3"><p className="text-xs text-text-secondary">PTPs Secured</p><p className="text-xl font-bold text-text-primary">{perf.ptps}</p></div>
-                  <div className="panel p-3"><p className="text-xs text-text-secondary">Contact Rate</p><p className="text-xl font-bold text-text-primary">{perf.contactRate}%</p></div>
+                  <div className="panel p-3"><p className="text-xs text-text-secondary">Active cases</p><p className="text-xl font-mono font-medium text-text-primary">{officer.activeCases}</p></div>
+                  <div className="panel p-3"><p className="text-xs text-text-secondary">Collected today</p><p className="text-xl font-mono font-medium text-text-primary">{formatCurrency(officer.todayCollection, 'AED')}</p></div>
+                  <div className="panel p-3"><p className="text-xs text-text-secondary">Collected this month</p><p className="text-xl font-mono font-medium text-text-primary">{formatCurrency(officer.monthlyCollection, 'AED')}</p></div>
+                  <div className="panel p-3"><p className="text-xs text-text-secondary">Status</p><p className={`text-xl font-bold ${officer.isOnline ? 'text-[var(--color-success)]' : 'text-text-tertiary'}`}>{officer.isOnline ? 'Online' : 'Offline'}</p></div>
+                  <div className="panel p-3"><p className="text-xs text-text-secondary">Cases worked</p><p className="text-xl font-mono font-medium text-text-primary">{perf.casesWorked}</p></div>
+                  <div className="panel p-3"><p className="text-xs text-text-secondary">Calls made</p><p className="text-xl font-mono font-medium text-text-primary">{perf.calls}</p></div>
+                  <div className="panel p-3"><p className="text-xs text-text-secondary">PTPs secured</p><p className="text-xl font-mono font-medium text-text-primary">{perf.ptps}</p></div>
+                  <div className="panel p-3"><p className="text-xs text-text-secondary">Contact rate</p><p className="text-xl font-mono font-medium text-text-primary">{perf.contactRate}%</p></div>
                 </div>
               </Card>
             );
@@ -749,30 +745,30 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
 
           {/* Team Snapshot Cards */}
           <Card className="p-6">
-            <h2 className="text-lg font-semibold text-text-primary mb-4">Team Snapshot Cards</h2>
+            <h2 className="text-lg font-semibold text-text-primary mb-4">Team</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {computed.teamSnapshot.map(o => (
                 <div key={o.id} className="panel p-4 rounded-lg flex flex-col gap-3">
                   <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white ${o.isOnline ? 'bg-green-500' : 'bg-gray-500'}`}>
+                    <div className={`w-10 h-10 rounded-md flex items-center justify-center bg-[var(--color-bg-tertiary)] font-mono text-xs font-medium text-text-secondary`}>
                       {o.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-text-primary">{o.name}</p>
                       <div className="flex items-center gap-1">
-                        <span className={`w-2 h-2 rounded-full ${o.isOnline ? 'bg-green-400' : 'bg-gray-400'}`} />
+                        <span className={`w-2 h-2 rounded-full ${o.isOnline ? 'bg-[var(--color-success)]' : 'bg-[var(--color-border-strong)]'}`} />
                         <span className="text-[11px] text-text-secondary">{o.isOnline ? 'Online' : 'Offline'}</span>
                       </div>
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div><span className="text-text-secondary">Cases</span><p className="font-bold text-text-primary">{o.activeCases}</p></div>
-                    <div><span className="text-text-secondary">Today</span><p className="font-bold text-accent">{formatCurrency(o.todayCollection, 'AED')}</p></div>
-                    <div className="col-span-2"><span className="text-text-secondary">Monthly</span><p className="font-bold text-success text-base">{formatCurrency(o.monthlyCollection, 'AED')}</p></div>
+                    <div><span className="text-text-secondary">Today</span><p className="font-mono font-medium text-text-primary">{formatCurrency(o.todayCollection, 'AED')}</p></div>
+                    <div className="col-span-2"><span className="text-text-secondary">Monthly</span><p className="font-mono font-medium text-text-primary text-base">{formatCurrency(o.monthlyCollection, 'AED')}</p></div>
                   </div>
                   <div className="flex gap-2 mt-auto">
-                    <button onClick={onOpenSendNotificationModal} className="flex-1 text-[11px] px-2 py-1.5 rounded border border-border text-text-secondary hover:bg-surface-hover transition-colors">Notify</button>
-                    <button onClick={() => setSelectedOfficerId(o.id)} className="flex-1 text-[11px] px-2 py-1.5 rounded border border-primary text-primary hover:bg-primary/10 transition-colors">View Report</button>
+                    <button onClick={onOpenSendNotificationModal} className="flex-1 text-[11px] px-2 py-1.5 rounded border border-border text-text-secondary hover:bg-[var(--color-bg-muted)] transition-colors">Notify</button>
+                    <button onClick={() => setSelectedOfficerId(o.id)} className="flex-1 text-[11px] px-2 py-1.5 rounded border border-[var(--color-border-strong)] text-text-primary hover:bg-[var(--color-bg-tertiary)] transition-colors">View detail</button>
                   </div>
                 </div>
               ))}
@@ -788,8 +784,8 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
         <div className="space-y-6 animate-fade-in-up">
           <Card className="p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-text-primary">Bank-wise Portfolio Analysis</h2>
-              <span className="text-[10px] text-text-secondary italic">Exchange rates as of 1st of month</span>
+              <h2 className="text-lg font-semibold text-text-primary">Portfolio by bank</h2>
+              <span className="text-[12px] text-text-tertiary">Fixed conversion rates to AED</span>
             </div>
             <div className="space-y-6">
               {computed.bankAnalysis.map(b => (
@@ -799,47 +795,47 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
                     <div className="flex-1">
                       <div className="flex items-center justify-between mb-3">
                         <h3 className="text-base font-bold text-text-primary">{b.bank}</h3>
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium">{b.currency}</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded-sm bg-[var(--color-bg-tertiary)] text-text-secondary font-medium">{b.currency}</span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                         <div>
-                          <span className="text-text-secondary">Total Cases</span>
-                          <p className="text-lg font-bold text-text-primary">{b.totalCases}</p>
+                          <span className="text-text-secondary">Total cases</span>
+                          <p className="text-lg font-mono font-medium text-text-primary">{b.totalCases}</p>
                         </div>
                         <div>
-                          <span className="text-text-secondary">Active Cases</span>
-                          <p className="text-lg font-bold text-primary">{b.activeCases}</p>
+                          <span className="text-text-secondary">Active cases</span>
+                          <p className="text-lg font-mono font-medium text-text-primary">{b.activeCases}</p>
                         </div>
                         <div>
                           <span className="text-text-secondary">O/S ({b.currency})</span>
-                          <p className="text-lg font-bold text-danger">{formatCurrency(b.outstandingOriginal, b.currency)}</p>
+                          <p className="text-lg font-mono font-medium text-text-primary">{formatCurrency(b.outstandingOriginal, b.currency)}</p>
                         </div>
                         <div>
                           <span className="text-text-secondary">O/S (AED)</span>
-                          <p className="text-lg font-bold text-text-primary">{formatCurrency(b.outstandingAED, 'AED')}</p>
+                          <p className="text-lg font-mono font-medium text-text-primary">{formatCurrency(b.outstandingAED, 'AED')}</p>
                         </div>
                         <div>
                           <span className="text-text-secondary">Collected ({b.currency})</span>
-                          <p className="text-lg font-bold text-success">{formatCurrency(b.collectedOriginal, b.currency)}</p>
+                          <p className="text-lg font-mono font-medium text-text-primary">{formatCurrency(b.collectedOriginal, b.currency)}</p>
                         </div>
                         <div>
                           <span className="text-text-secondary">Collected (AED)</span>
-                          <p className="text-lg font-bold text-accent">{formatCurrency(b.collectedAED, 'AED')}</p>
+                          <p className="text-lg font-mono font-medium text-text-primary">{formatCurrency(b.collectedAED, 'AED')}</p>
                         </div>
                         <div>
-                          <span className="text-text-secondary">Collection Rate</span>
-                          <p className={`text-lg font-bold ${b.collectionRate >= 5 ? 'text-green-400' : 'text-red-400'}`}>{b.collectionRate}%</p>
+                          <span className="text-text-secondary">Collection rate</span>
+                          <p className={`text-lg font-mono font-medium text-text-primary`}>{b.collectionRate}%</p>
                         </div>
                         <div>
-                          <span className="text-text-secondary">Avg DPD</span>
-                          <p className="text-lg font-bold text-orange-400">{b.avgDpd} days</p>
+                          <span className="text-text-secondary">Average DPD</span>
+                          <p className="text-lg font-mono font-medium text-text-primary">{b.avgDpd} days</p>
                         </div>
                       </div>
                     </div>
 
                     {/* Right: Mini trend chart */}
                     <div className="w-full lg:w-64 h-32 flex-shrink-0">
-                      <p className="text-[10px] text-text-secondary mb-1">6-Month Trend</p>
+                      <p className="text-[10px] text-text-secondary mb-1">Six-month trend</p>
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={b.miniTrend} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
                           <XAxis dataKey="month" tick={{ fontSize: 9, fill: 'var(--color-text-secondary)' }} tickLine={false} axisLine={false} />
@@ -860,36 +856,41 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
       {/* ================================================================ */}
       {/* TAB: Forecast */}
       {/* ================================================================ */}
-      {activeTab === 'forecast' && (
+      {activeTab === 'forecast' && !hasForecastHistory && (
+        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
+          <EmptyState
+            title="Not enough payment history to forecast"
+            description="A forecast appears once payments have been recorded in at least one of the past six months."
+          />
+        </div>
+      )}
+      {activeTab === 'forecast' && hasForecastHistory && (
         <div className="space-y-6 animate-fade-in-up">
           <Card className="p-6">
             <div className="flex items-center justify-between mb-2">
-              <h2 className="text-lg font-semibold text-text-primary">Collection Forecasting (AI-Powered)</h2>
+              <h2 className="text-lg font-semibold text-text-primary">Collection forecast</h2>
               <div className="flex items-center gap-4">
-                <span className={`text-sm font-semibold px-3 py-1 rounded-full ${
-                  computed.trendDirection === 'Increasing' ? 'bg-green-500/15 text-green-400' :
-                  computed.trendDirection === 'Decreasing' ? 'bg-red-500/15 text-red-400' :
-                  'bg-yellow-500/15 text-yellow-400'
+                <span className={`text-xs font-medium px-2 py-0.5 rounded-sm ${
+                  'bg-[var(--color-bg-tertiary)] text-text-secondary'
                 }`}>
-                  {computed.trendDirection === 'Increasing' ? 'Trend: Increasing' : computed.trendDirection === 'Decreasing' ? 'Trend: Decreasing' : 'Trend: Stable'}
+                  {computed.trendDirection === 'Increasing' ? 'Trend: increasing' : computed.trendDirection === 'Decreasing' ? 'Trend: decreasing' : 'Trend: stable'}
                 </span>
-                <span className="text-xs text-text-secondary">Forecast Accuracy: <strong className="text-text-primary">{computed.forecastAccuracy}%</strong></span>
+                <span className="text-xs text-text-secondary">Last month fit: <strong className="text-text-primary">{computed.forecastAccuracy}%</strong></span>
               </div>
             </div>
-            <p className="text-xs text-text-secondary mb-4">Exponential smoothing on past 6 months. Shaded area shows confidence band (+-15%).</p>
+            <p className="text-xs text-text-secondary mb-4">Exponential smoothing over the past six months of recorded payments. The shaded band is the forecast plus or minus 15%, not a statistical confidence interval.</p>
             <div style={{ width: '100%', height: 360 }}>
               <ResponsiveContainer>
                 <ComposedChart data={computed.forecastChartData} margin={{ top: 10, right: 30, left: -10, bottom: 5 }}>
-                  {/* Fix 8: SVG attribute strings use hardcoded hex, not CSS vars */}
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1E3A5F" vertical={false} />
-                  <XAxis dataKey="name" className="text-xs" stroke="#94A3B8" tickLine={false} axisLine={false} />
-                  <YAxis className="text-xs" stroke="#94A3B8" tickFormatter={formatAxisNumber} tickLine={false} axisLine={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
+                  <XAxis dataKey="name" className="text-xs" stroke="var(--color-text-tertiary)" tickLine={false} axisLine={false} />
+                  <YAxis className="text-xs" stroke="var(--color-text-tertiary)" tickFormatter={formatAxisNumber} tickLine={false} axisLine={false} />
                   <Tooltip content={<ChartTooltip />} />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Area type="monotone" dataKey="Upper" stroke="none" fill="#F28C28" fillOpacity={0.08} name="Upper Band" />
-                  <Area type="monotone" dataKey="Lower" stroke="none" fill="#0D1F3C" fillOpacity={1} name="Lower Band" />
-                  <Line type="monotone" dataKey="Actual" stroke="#F28C28" strokeWidth={2.5} dot={{ r: 4, fill: '#F28C28' }} name="Actual" connectNulls={false} />
-                  <Line type="monotone" dataKey="Forecast" stroke="#60A5FA" strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 4, fill: '#60A5FA' }} name="Forecast" connectNulls={false} />
+                  <Area type="monotone" dataKey="Upper" stroke="none" fill="var(--color-accent)" fillOpacity={0.10} name="Upper band" />
+                  <Area type="monotone" dataKey="Lower" stroke="none" fill="var(--color-bg-secondary)" fillOpacity={1} name="Lower band" />
+                  <Line type="monotone" dataKey="Actual" stroke="var(--color-primary)" strokeWidth={2} dot={{ r: 3, fill: 'var(--color-primary)' }} name="Actual" connectNulls={false} />
+                  <Line type="monotone" dataKey="Forecast" stroke="var(--color-accent)" strokeWidth={2} strokeDasharray="6 3" dot={{ r: 3, fill: 'var(--color-accent)' }} name="Forecast" connectNulls={false} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -899,11 +900,11 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {computed.forecastChartData.filter(d => d.Forecast !== null).map((d, i) => (
               <Card key={i} className="p-5">
-                <p className="text-xs text-text-secondary">{d.name} — Predicted</p>
-                <p className="text-2xl font-bold text-primary mt-1">{formatCurrency(d.Forecast!, 'AED')}</p>
+                <p className="text-xs text-text-secondary">{d.name}, forecast</p>
+                <p className="text-2xl font-mono font-medium text-text-primary mt-1">{formatCurrency(d.Forecast!, 'AED')}</p>
                 <div className="flex justify-between text-[11px] mt-2">
-                  <span className="text-text-secondary">Optimistic: {formatCurrency(d.Upper!, 'AED')}</span>
-                  <span className="text-text-secondary">Conservative: {formatCurrency(d.Lower!, 'AED')}</span>
+                  <span className="text-text-secondary">High: {formatCurrency(d.Upper!, 'AED')}</span>
+                  <span className="text-text-secondary">Low: {formatCurrency(d.Lower!, 'AED')}</span>
                 </div>
               </Card>
             ))}
@@ -918,9 +919,9 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
         <div className="space-y-6 animate-fade-in-up">
           {/* PTP Breaches */}
           <Card className="p-6">
-            <h2 className="text-lg font-semibold text-danger mb-3">PTP Breaches Today</h2>
+            <h2 className="text-lg font-semibold text-text-primary mb-3">PTP breaches today</h2>
             {computed.ptpBreachesToday.length === 0 ? (
-              <p className="text-sm text-text-secondary">No PTP breaches today.</p>
+              <EmptyState isCompact title="No PTP breaches today" />
             ) : (
               <div className="space-y-2">
                 {computed.ptpBreachesToday.map(c => (
@@ -930,7 +931,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
                       <span className="text-xs text-text-secondary ml-2">({c.loan.accountNumber})</span>
                     </div>
                     <div className="text-right">
-                      <span className="text-sm font-bold text-danger">{formatCurrency(c.loan.currentBalance, c.loan.currency)}</span>
+                      <span className="text-sm font-mono font-medium text-text-primary">{formatCurrency(c.loan.currentBalance, c.loan.currency)}</span>
                       <span className="text-xs text-text-secondary ml-2">Officer: {c.officer.name}</span>
                     </div>
                   </div>
@@ -941,14 +942,14 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
 
           {/* Zero Activity Officers */}
           <Card className="p-6">
-            <h2 className="text-lg font-semibold text-warning mb-3">Officers with Zero Activity Today</h2>
+            <h2 className="text-lg font-semibold text-text-primary mb-3">Officers with no activity today</h2>
             {computed.zeroActivityOfficers.length === 0 ? (
-              <p className="text-sm text-text-secondary">All officers have logged activity today.</p>
+              <EmptyState isCompact title="Every officer has logged activity today" />
             ) : (
               <div className="flex flex-wrap gap-3">
                 {computed.zeroActivityOfficers.map(o => (
                   <div key={o.id} className="panel px-4 py-2 rounded-lg flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-full bg-gray-500 flex items-center justify-center text-white text-xs font-bold">
+                    <div className="w-8 h-8 rounded-md bg-[var(--color-bg-tertiary)] flex items-center justify-center font-mono text-xs font-medium text-text-secondary">
                       {o.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
                     </div>
                     <span className="text-sm font-medium text-text-primary">{o.name}</span>
@@ -960,30 +961,30 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
 
           {/* High-Value Cases */}
           <Card className="p-6">
-            <h2 className="text-lg font-semibold text-primary mb-3">High-Value Cases Needing Attention</h2>
+            <h2 className="text-lg font-semibold text-text-primary mb-3">High-value cases needing attention</h2>
             {computed.highValueCases.length === 0 ? (
-              <p className="text-sm text-text-secondary">No high-value cases requiring attention.</p>
+              <EmptyState isCompact title="No high-value cases need attention" />
             ) : (
               <div className="overflow-x-auto">
                 <table className="min-w-full text-sm">
                   <thead>
-                    <tr className="text-xs text-text-secondary uppercase tracking-wider">
-                      <th className="px-3 py-2 text-left">Debtor</th>
-                      <th className="px-3 py-2 text-left">Account</th>
-                      <th className="px-3 py-2 text-left">Bank</th>
-                      <th className="px-3 py-2 text-right">Outstanding (AED)</th>
-                      <th className="px-3 py-2 text-left">Status</th>
-                      <th className="px-3 py-2 text-left">Officer</th>
+                    <tr>
+                      <th className={TABLE_HEAD_CLASS}>Debtor</th>
+                      <th className={TABLE_HEAD_CLASS}>Account</th>
+                      <th className={TABLE_HEAD_CLASS}>Bank</th>
+                      <th className={`${TABLE_HEAD_CLASS} !text-right`}>Outstanding (AED)</th>
+                      <th className={TABLE_HEAD_CLASS}>Status</th>
+                      <th className={TABLE_HEAD_CLASS}>Officer</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {computed.highValueCases.map(c => (
-                      <tr key={c.id} className="hover:bg-surface-hover">
+                      <tr key={c.id} className="hover:bg-[var(--color-bg-muted)]">
                         <td className="px-3 py-2 font-medium text-text-primary">{c.debtor.name}</td>
                         <td className="px-3 py-2 text-text-secondary">{c.loan.accountNumber}</td>
                         <td className="px-3 py-2 text-text-secondary">{c.loan.bank}</td>
-                        <td className="px-3 py-2 text-right font-bold text-danger">{formatCurrency(convertToAED(c.loan.currentBalance, c.loan.currency), 'AED')}</td>
-                        <td className="px-3 py-2"><span className="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary">{c.crmStatus}</span></td>
+                        <td className="px-3 py-2 text-right font-mono font-medium text-text-primary">{formatCurrency(convertToAED(c.loan.currentBalance, c.loan.currency), 'AED')}</td>
+                        <td className="px-3 py-2"><span className="text-xs px-1.5 py-0.5 rounded-sm bg-[var(--color-bg-tertiary)] text-text-secondary">{c.crmStatus}</span></td>
                         <td className="px-3 py-2 text-text-secondary">{c.officer.name}</td>
                       </tr>
                     ))}
@@ -995,9 +996,9 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
 
           {/* Legal Deadline Cases */}
           <Card className="p-6">
-            <h2 className="text-lg font-semibold text-orange-400 mb-3">Cases Approaching Legal Deadline</h2>
+            <h2 className="text-lg font-semibold text-text-primary mb-3">Cases approaching a legal deadline</h2>
             {computed.legalDeadlineCases.length === 0 ? (
-              <p className="text-sm text-text-secondary">No cases approaching legal deadlines.</p>
+              <EmptyState isCompact title="No cases are approaching a legal deadline" />
             ) : (
               <div className="space-y-2">
                 {computed.legalDeadlineCases.map(c => (
@@ -1007,7 +1008,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
                       <span className="text-xs text-text-secondary ml-2">{c.loan.accountNumber} | {c.loan.bank}</span>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-400">{c.crmStatus}</span>
+                      <span className="text-xs px-1.5 py-0.5 rounded-sm bg-[var(--color-warning-light)] text-[var(--color-warning)]">{c.crmStatus}</span>
                       <span className="text-sm font-semibold text-text-primary">{formatCurrency(c.loan.currentBalance, c.loan.currency)}</span>
                     </div>
                   </div>
@@ -1022,7 +1023,7 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
       {/* TAB: Live Attendance */}
       {/* ================================================================ */}
       {activeTab === 'attendance' && (
-        <div className="space-y-6 animate-fade-in-up" style={{ animationDelay: '150ms' }}>
+        <div className="space-y-6 animate-fade-in-up">
           <LiveAttendanceSection coordinators={coordinators} />
         </div>
       )}
@@ -1032,141 +1033,81 @@ const ManagerDashboard: React.FC<ManagerDashboardProps> = ({ allCases, coordinat
 };
 
 // ---------------------------------------------------------------------------
-// Live Attendance Section (reads from localStorage)
+// Live Attendance Section (today's snapshot from the server)
 // ---------------------------------------------------------------------------
 
-const ATTENDANCE_STORAGE_KEY = 'rv_attendance_v2';
-
-interface AttendanceEntry {
-  id: string;
-  officerId: string;
-  officerName: string;
-  date: string;
-  sessions: { checkIn: string; checkOut?: string; ipAddress: string; networkName: string; location?: { latitude: number; longitude: number; accuracy: number } }[];
-  status: 'present' | 'late' | 'half-day' | 'absent' | 'leave';
-  totalHours: number;
-}
+const loadTodaySnapshot = () => hrApi.todaySnapshot().then(res => res.data);
 
 const LiveAttendanceSection: React.FC<{ coordinators: User[] }> = ({ coordinators }) => {
-  const todayStr = new Date().toISOString().split('T')[0];
+  const snapshot = useServerResource(loadTodaySnapshot, "Loading today's attendance");
 
-  const attendance = useMemo(() => {
-    let records: AttendanceEntry[] = [];
-    try {
-      records = JSON.parse(localStorage.getItem(ATTENDANCE_STORAGE_KEY) || '[]');
-    } catch {}
+  if (snapshot.isLoading) return <LoadingLine label="Loading today's attendance" />;
+  if (snapshot.error || !snapshot.data) {
+    return <InlineError label="Today's attendance could not be loaded" message={snapshot.error ?? 'No answer from the server'} onRetry={snapshot.reload} />;
+  }
 
-    const todayRecords = records.filter(r => r.date === todayStr);
-
-    return coordinators.map(officer => {
-      const record = todayRecords.find(r => r.officerId === officer.id);
-      const lastSession = record?.sessions?.[record.sessions.length - 1];
-      const checkInTime = lastSession?.checkIn;
-      const checkOutTime = lastSession?.checkOut;
-      const location = lastSession?.location;
-      const isOnline = record && !checkOutTime;
-
-      return {
-        id: officer.id,
-        name: officer.name,
-        agentCode: officer.agentCode || '--',
-        status: record?.status || 'absent' as const,
-        checkInTime,
-        checkOutTime,
-        totalHours: record?.totalHours || 0,
-        isOnline: !!isOnline,
-        location,
-        ip: lastSession?.ipAddress,
-        network: lastSession?.networkName,
-      };
-    });
-  }, [coordinators, todayStr]);
-
-  const presentCount = attendance.filter(a => a.status === 'present' || a.status === 'late').length;
-  const lateCount = attendance.filter(a => a.status === 'late').length;
-  const absentCount = attendance.filter(a => a.status === 'absent').length;
-  const onLeave = attendance.filter(a => a.status === 'leave').length;
-  const onlineNow = attendance.filter(a => a.isOnline).length;
-
-  const fmtTime = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '--';
-
-  const statusBadge = (status: string, isOnline: boolean) => {
-    if (isOnline) return { bg: 'bg-emerald-100 dark:bg-emerald-900/30', text: 'text-emerald-700 dark:text-emerald-400', label: 'Online' };
-    switch (status) {
-      case 'present': return { bg: 'bg-blue-100 dark:bg-blue-900/30', text: 'text-blue-700 dark:text-blue-400', label: 'Checked Out' };
-      case 'late': return { bg: 'bg-amber-100 dark:bg-amber-900/30', text: 'text-amber-700 dark:text-amber-400', label: 'Late' };
-      case 'leave': return { bg: 'bg-purple-100 dark:bg-purple-900/30', text: 'text-purple-700 dark:text-purple-400', label: 'On Leave' };
-      default: return { bg: 'bg-red-100 dark:bg-red-900/30', text: 'text-red-700 dark:text-red-400', label: 'Absent' };
-    }
-  };
+  const byId = new Map(snapshot.data.employees.map(e => [e.id, e]));
+  const rows = coordinators.map(officer => ({ officer, entry: byId.get(officer.id) }));
+  const countOf = (...statuses: AttendanceStatus[]) => rows.filter(r => r.entry && statuses.includes(r.entry.status)).length;
+  const presentCount = countOf('present', 'late', 'half_day');
+  const lateCount = countOf('late');
+  const absentCount = countOf('absent');
+  const leaveCount = countOf('leave');
 
   return (
     <>
-      {/* KPI Strip */}
       <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-5`}>
         <KpiCell label="Total officers" value={coordinators.length} />
         <KpiCell label="Present today" value={presentCount} sub={coordinators.length > 0 ? `${Math.round((presentCount / coordinators.length) * 100)}%` : undefined} />
         <KpiCell label="Late today" value={lateCount} tone={lateCount > 0 ? 'warn' : undefined} />
         <KpiCell label="Absent" value={absentCount} tone={absentCount > 0 ? 'bad' : undefined} />
-        <KpiCell label="Online now" value={onlineNow} sub={`${onLeave} on leave`} />
+        <KpiCell label="On leave" value={leaveCount} />
       </div>
 
-      {/* Attendance Table */}
       <Card className="overflow-hidden">
         <div className="p-4 border-b border-border flex items-center justify-between">
           <h2 className="text-lg font-semibold text-text-primary flex items-center gap-2">
             {ICONS.calendar('w-5 h-5')}
-            Today's Attendance — {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+            Attendance today, {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
           </h2>
-          <span className="text-xs text-text-secondary">{new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}</span>
+          <button type="button" onClick={snapshot.reload} className="text-xs text-text-secondary underline hover:text-text-primary">Refresh</button>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-[var(--color-bg-tertiary)]">
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Officer</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Status</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Check-in</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Check-out</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Hours</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Location</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Network</th>
-              </tr>
-            </thead>
-            <tbody>
-              {attendance.map((a, idx) => {
-                const badge = statusBadge(a.status, a.isOnline);
-                return (
-                  <tr key={a.id} className="border-t border-border hover:bg-[var(--color-bg-muted)] transition-colors">
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2">
-                        <div className="relative">
-                          <div className="w-8 h-8 rounded-full bg-[var(--color-primary)] text-white flex items-center justify-center text-xs font-bold">
-                            {a.agentCode}
+        {rows.length === 0 ? (
+          <EmptyState title="No officers in this team" isCompact />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr>
+                  <th className={TABLE_HEAD_CLASS}>Officer</th>
+                  <th className={TABLE_HEAD_CLASS}>Status</th>
+                  <th className={TABLE_HEAD_CLASS}>Check-in</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ officer, entry }) => {
+                  const checkIn = entry ? checkInTimeOf(entry) : null;
+                  return (
+                    <tr key={officer.id} className="border-t border-border hover:bg-[var(--color-bg-muted)] transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2">
+                          <div className="w-8 h-8 rounded-md bg-[var(--color-bg-tertiary)] flex items-center justify-center font-mono text-xs font-medium text-text-secondary">
+                            {officer.agentCode || '—'}
                           </div>
-                          {a.isOnline && <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full border-2 border-[var(--color-bg-secondary)]" />}
+                          <span className="font-medium text-text-primary">{officer.name}</span>
                         </div>
-                        <span className="font-medium text-text-primary">{a.name}</span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-semibold ${badge.bg} ${badge.text}`}>
-                        {badge.label}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs text-text-secondary">{fmtTime(a.checkInTime)}</td>
-                    <td className="py-3 px-4 font-mono text-xs text-text-secondary">{fmtTime(a.checkOutTime)}</td>
-                    <td className="py-3 px-4 text-xs font-semibold text-text-primary">{a.totalHours > 0 ? `${a.totalHours}h` : a.isOnline ? 'Active' : '--'}</td>
-                    <td className="py-3 px-4 text-[11px] text-text-tertiary font-mono">
-                      {a.location ? `${a.location.latitude.toFixed(3)}, ${a.location.longitude.toFixed(3)}` : '--'}
-                    </td>
-                    <td className="py-3 px-4 text-[11px] text-text-tertiary">{a.network || '--'}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        {entry ? <span className={STATUS_PILL[entry.status]}>{STATUS_LABEL[entry.status]}</span> : <span className="text-xs text-text-tertiary">No record from the server</span>}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs text-text-secondary">{checkIn ?? '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </>
   );

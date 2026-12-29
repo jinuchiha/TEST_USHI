@@ -5,7 +5,7 @@
  */
 
 import { EnrichedCase, User, Role, CRMStatus, SubStatus, ActionType, BankDraft } from '../../types';
-import { formatCurrency } from '../../utils';
+import { formatCurrency, sumInAED } from '../../utils';
 import {
     rankCasesByPriority, calculateCasePriority, generateAutoRemark,
     findDuplicates, calculatePortfolioHealth, predictSettlement,
@@ -213,12 +213,12 @@ export function processAIChat(query: string, cases: EnrichedCase[], users: User[
     if (parsed.intent === 'portfolio_info') {
         const health = calculatePortfolioHealth(cases, users);
         const activeCases = cases.filter(c => c.crmStatus !== CRMStatus.CLOSED && c.crmStatus !== CRMStatus.WITHDRAWN);
-        const totalOS = activeCases.reduce((s, c) => s + c.loan.currentBalance, 0);
+        const totalOS = sumInAED(activeCases, c => c.loan.currentBalance, c => c.loan.currency);
         return {
             type: 'insight',
             text: `**Portfolio Health: ${health.score}/100 (Grade ${health.grade})** — ${health.trend === 'improving' ? '↑ Improving' : health.trend === 'declining' ? '↓ Declining' : '→ Stable'}\n\n` +
                 `• **Active Cases**: ${activeCases.length}\n` +
-                `• **Total Outstanding**: AED ${totalOS.toLocaleString()}\n` +
+                `• **Total outstanding (AED equivalent)**: ${formatCurrency(totalOS, 'AED')}\n` +
                 `• **Collection Rate**: ${health.components.collectionRate.value.toFixed(1)}%\n` +
                 `• **Contact Rate**: ${health.components.contactRate.value.toFixed(1)}%\n` +
                 `• **PTP Fulfillment**: ${health.components.ptpFulfillment.value.toFixed(1)}%\n\n` +
@@ -246,11 +246,11 @@ export function processAIChat(query: string, cases: EnrichedCase[], users: User[
     const filtered = filterCases(cases, parsed.filters);
 
     if (parsed.intent === 'count_cases') {
-        const totalOS = filtered.reduce((s, c) => s + c.loan.currentBalance, 0);
+        const totalOS = sumInAED(filtered, c => c.loan.currentBalance, c => c.loan.currency);
         const filterDesc = Object.entries(parsed.filters).filter(([_, v]) => v).map(([k, v]) => `${k}: ${v}`).join(', ') || 'all cases';
         return {
             type: 'answer',
-            text: `**${filtered.length} cases** found matching: ${filterDesc}\n\nTotal outstanding: **AED ${totalOS.toLocaleString()}**`,
+            text: `**${filtered.length} cases** found matching: ${filterDesc}\n\nTotal outstanding (AED equivalent): **${formatCurrency(totalOS, 'AED')}**`,
             stats: { count: filtered.length, outstanding: totalOS }
         };
     }
@@ -270,13 +270,13 @@ export function processAIChat(query: string, cases: EnrichedCase[], users: User[
         return { type: 'answer', text: `No cases found matching your criteria. Try broadening your search.` };
     }
 
-    const totalOS = filtered.reduce((s, c) => s + c.loan.currentBalance, 0);
+    const totalOS = sumInAED(filtered, c => c.loan.currentBalance, c => c.loan.currency);
     const topCases = filtered.sort((a, b) => b.loan.currentBalance - a.loan.currentBalance).slice(0, 8);
     const lines = topCases.map(c => `• **${c.debtor.name}** (${c.loan.accountNumber}) — ${formatCurrency(c.loan.currentBalance, c.loan.currency)} | ${c.loan.bank} | ${c.crmStatus}`);
 
     return {
         type: 'list',
-        text: `**Found ${filtered.length} cases** — Total: AED ${totalOS.toLocaleString()}\n\n${lines.join('\n')}${filtered.length > 8 ? `\n\n_...and ${filtered.length - 8} more_` : ''}`,
+        text: `**Found ${filtered.length} cases** — Total (AED equivalent): ${formatCurrency(totalOS, 'AED')}\n\n${lines.join('\n')}${filtered.length > 8 ? `\n\n_...and ${filtered.length - 8} more_` : ''}`,
         data: topCases,
         stats: { count: filtered.length, outstanding: totalOS }
     };
@@ -369,7 +369,6 @@ export interface DailyBrief {
     urgentItems: string[];
     todayFocus: string;
     quickStats: { label: string; value: string }[];
-    motivationalNote: string;
 }
 
 export function generateDailyBrief(currentUser: User, cases: EnrichedCase[], users: User[]): DailyBrief {
@@ -393,8 +392,9 @@ export function generateDailyBrief(currentUser: User, cases: EnrichedCase[], use
         return ptp?.promisedDate?.startsWith(todayStr);
     });
     if (ptpsDueToday.length > 0) {
-        const total = ptpsDueToday.reduce((s, c) => s + (c.history.find(h => h.promisedDate)?.promisedAmount || 0), 0);
-        urgentItems.push(`${ptpsDueToday.length} PTP(s) due today — AED ${total.toLocaleString()} expected`);
+        // A promise has no currency of its own, so it is converted with the currency of its case's loan.
+        const total = sumInAED(ptpsDueToday, c => c.history.find(h => h.promisedDate)?.promisedAmount, c => c.loan.currency);
+        urgentItems.push(`${ptpsDueToday.length} PTP(s) due today — ${formatCurrency(total, 'AED')} (AED equivalent) expected`);
     }
 
     // Overdue PTPs
@@ -419,35 +419,23 @@ export function generateDailyBrief(currentUser: User, cases: EnrichedCase[], use
     });
     if (writeOffUrgent.length > 0) urgentItems.push(`${writeOffUrgent.length} case(s) approaching write-off within 30 days`);
 
-    if (urgentItems.length === 0) urgentItems.push('No urgent items — keep up the great work!');
-
     // Today's focus
     const ranked = rankCasesByPriority(activeCases.slice(0, 50), cases);
     const topCase = ranked[0];
     const todayFocus = topCase
         ? `Focus on ${topCase.debtor.name} (${formatCurrency(topCase.loan.currentBalance, topCase.loan.currency)}) — ${topCase.priority.suggestedAction}`
-        : 'Review your case queue for opportunities';
+        : 'No active cases in your queue';
 
     // Quick stats
-    const totalOS = activeCases.reduce((s, c) => s + c.loan.currentBalance, 0);
+    const totalOS = sumInAED(activeCases, c => c.loan.currentBalance, c => c.loan.currency);
     const quickStats = [
         { label: 'Active Cases', value: `${activeCases.length}` },
-        { label: 'Total Outstanding', value: `AED ${totalOS.toLocaleString()}` },
+        { label: 'Total outstanding (AED equivalent)', value: formatCurrency(totalOS, 'AED') },
         { label: 'PTP Pipeline', value: `${activeCases.filter(c => c.crmStatus === CRMStatus.PTP).length}` },
         { label: 'New/Unworked', value: `${activeCases.filter(c => c.crmStatus === CRMStatus.NEW).length}` },
     ];
 
-    // Motivation
-    const motivations = [
-        'Every call brings you closer to target. Let\'s make today count!',
-        'Top collectors start with the hardest cases first. You\'ve got this!',
-        'Consistency beats intensity. Keep the momentum going!',
-        'Your next big recovery could be one call away.',
-        'Focus on quality conversations, not just quantity.',
-    ];
-    const motivationalNote = motivations[now.getDate() % motivations.length];
-
-    return { greeting: `${greeting}, ${firstName}!`, urgentItems, todayFocus, quickStats, motivationalNote };
+    return { greeting: `${greeting}, ${firstName}`, urgentItems, todayFocus, quickStats };
 }
 
 
@@ -605,7 +593,7 @@ export function detectAnomalies(cases: EnrichedCase[], users: User[]): AnomalyAl
             severity: 'critical',
             category: 'portfolio',
             title: `${stuckCases.length} high-value case(s) inactive for 30+ days`,
-            detail: `Total exposure: AED ${stuckCases.reduce((s, c) => s + c.loan.currentBalance, 0).toLocaleString()}. These cases need immediate attention.`,
+            detail: `Total exposure: ${formatCurrency(sumInAED(stuckCases, c => c.loan.currentBalance, c => c.loan.currency), 'AED')} (AED equivalent). These cases need immediate attention.`,
             timestamp: now.toISOString(),
             actionRequired: 'Reassign or escalate these cases immediately',
         });

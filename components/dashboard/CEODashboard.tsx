@@ -7,6 +7,8 @@ import DashboardMetricsGrid from './DashboardMetricsGrid';
 import { ICONS } from '../../constants';
 import PerformanceLeaderboard from '../reports/PerformanceLeaderboard';
 import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import EmptyState from '../shared/EmptyState';
+import { CHART_SERIES_COLORS } from './BankBreakdownChart';
 
 interface CEODashboardProps {
   allCases: EnrichedCase[];
@@ -17,9 +19,9 @@ interface CEODashboardProps {
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
     return (
-      <div className="panel p-2 border-border rounded-md shadow-lg !bg-background">
-        <p className="label text-sm text-text-primary font-bold">{`Day ${label}`}</p>
-        <p className="intro text-sm text-sky-400">{`Recovery : ${formatCurrency(payload[0].value, 'AED')}`}</p>
+      <div className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1.5">
+        <p className="text-[12px] text-text-tertiary">{`Day ${label}`}</p>
+        <p className="font-mono text-[13px] text-text-primary">{formatCurrency(payload[0].value, 'AED')}</p>
       </div>
     );
   }
@@ -29,21 +31,14 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 const CustomBankTooltip = ({ active, payload }: any) => {
   if (active && payload && payload.length) {
     return (
-      <div className="panel p-2 border-border rounded-md shadow-lg !bg-background">
-        <p className="label text-sm text-text-primary font-bold">{`${payload[0].name}`}</p>
-        <p className="intro text-sm" style={{ color: payload[0].fill }}>{`Cases : ${payload[0].value.toLocaleString()}`}</p>
+      <div className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1.5">
+        <p className="text-[12px] text-text-tertiary">{payload[0].name}</p>
+        <p className="text-[13px] text-text-primary"><span className="font-mono">{payload[0].value.toLocaleString()}</span> cases</p>
       </div>
     );
   }
   return null;
 };
-
-const COLORS = ['#3B82F6', '#14B8A6', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#64748B', '#F97316', '#84CC16', '#D946EF', '#0891B2', '#65A30D'];
-
-
-const ChartEmpty: React.FC<{ text: string }> = ({ text }) => (
-    <p className="flex h-40 items-center justify-center text-[13px] text-text-secondary">{text}</p>
-);
 
 const CEODashboard: React.FC<CEODashboardProps> = ({ allCases, coordinators, onOpenSendNotificationModal }) => {
     
@@ -111,50 +106,44 @@ const CEODashboard: React.FC<CEODashboardProps> = ({ allCases, coordinators, onO
                         {ICONS.bell('w-4 h-4')} Send notification
                     </HeaderButton>
                 }
-            />
+            >
+                <div className="mb-4">
+                    <DashboardMetricsGrid allCases={allCases} />
+                </div>
+            </PageHeader>
 
             <div className="flex-1 space-y-6 pt-5">
-            <div className="animate-fade-in-up" style={{ animationDelay: '100ms' }}>
-                <DashboardMetricsGrid allCases={allCases} />
-            </div>
-
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mt-6">
-                <div className="xl:col-span-2 animate-fade-in-up" style={{ animationDelay: '200ms' }}>
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                <div className="xl:col-span-2 animate-fade-in-up">
                      <Card className="p-6">
                         <h2 className="text-lg font-semibold text-text-primary mb-4">Recovery this month</h2>
-                         {!hasRecovery ? <ChartEmpty text="No payments recorded this month." /> :
+                         {!hasRecovery ? <EmptyState title="No payments recorded this month" /> :
                          <div style={{ width: '100%', height: 350 }}>
                             <ResponsiveContainer>
                                 <AreaChart data={stats.trendData} margin={{ top: 5, right: 20, left: -10, bottom: 5 }}>
-                                    <defs>
-                                        <linearGradient id="ceoRecovery" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="5%" stopColor="var(--gradient-start)" stopOpacity={0.8}/>
-                                            <stop offset="95%" stopColor="var(--gradient-end)" stopOpacity={0.1}/>
-                                        </linearGradient>
-                                    </defs>
                                     <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false}/>
                                     <XAxis dataKey="name" className="text-xs" stroke="var(--color-text-secondary)" tickLine={false} axisLine={false}/>
                                     <YAxis className="text-xs" stroke="var(--color-text-secondary)" tickFormatter={formatAxisNumber} tickLine={false} axisLine={false}/>
                                     <Tooltip content={<CustomTooltip />} />
-                                    <Area type="monotone" dataKey="Recovery" stroke="var(--color-primary)" strokeWidth={2} fillOpacity={1} fill="url(#ceoRecovery)" />
+                                    <Area type="monotone" dataKey="Recovery" stroke="var(--color-primary)" strokeWidth={2} fillOpacity={0.08} fill="var(--color-primary)" />
                                 </AreaChart>
                             </ResponsiveContainer>
                         </div>}
                     </Card>
                 </div>
 
-                 <div className="xl:col-span-1 animate-fade-in-up" style={{ animationDelay: '300ms' }}>
+                 <div className="xl:col-span-1 animate-fade-in-up">
                      <Card className="p-6 h-full">
                         <h2 className="text-lg font-semibold text-text-primary mb-4">Portfolio by bank</h2>
-                         {stats.bankChartData.length === 0 ? <ChartEmpty text="No cases in the portfolio yet." /> :
+                         {stats.bankChartData.length === 0 ? <EmptyState title="No cases in the portfolio yet" /> :
                          <div style={{ width: '100%', height: 350 }}>
                             <ResponsiveContainer>
                                <PieChart>
-                                    <Pie data={stats.bankChartData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={70} outerRadius={100} fill="#8884d8" paddingAngle={5}>
+                                    <Pie data={stats.bankChartData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={70} outerRadius={100} fill="var(--color-series-1)" stroke="var(--color-bg-secondary)" paddingAngle={2}>
                                         {
                                         // Fix: Explicitly cast array length to a Number to resolve an arithmetic operation error with the modulo operator.
                                         stats.bankChartData.map((entry, index) => (
-                                            <Cell key={`cell-${index}`} fill={COLORS[index % Number(COLORS.length)]} />
+                                            <Cell key={`cell-${index}`} fill={CHART_SERIES_COLORS[index % CHART_SERIES_COLORS.length]} />
                                         ))
                                         }
                                     </Pie>
@@ -167,10 +156,10 @@ const CEODashboard: React.FC<CEODashboardProps> = ({ allCases, coordinators, onO
                 </div>
             </div>
 
-            <div className="mt-6 animate-fade-in-up" style={{ animationDelay: '400ms' }}>
+            <div className="animate-fade-in-up">
                 <h2 className="mb-3 text-lg font-semibold text-text-primary">Officer ranking this month</h2>
                 {coordinators.length === 0
-                    ? <p className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-6 text-[13px] text-text-secondary">No officers to rank yet.</p>
+                    ? <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]"><EmptyState isCompact title="No officers to rank yet" /></div>
                     : <PerformanceLeaderboard coordinators={coordinators} cases={allCases} />}
             </div>
             </div>

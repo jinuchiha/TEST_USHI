@@ -5,8 +5,9 @@ import { formatCurrency, formatDate, getAge, exportToCsv, convertToAED } from '.
 import { ICONS } from '../../constants';
 import ImportCasesModal from './ImportCasesModal';
 import { PageHeader, HeaderButton } from '../shared/PageHeader';
-import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
-import { useFeedback } from '../../src/contexts/FeedbackContext';
+import { KpiCell, KPI_GRID_CLASS, TABLE_HEAD_CLASS } from '../shared/KpiCell';
+import EmptyState from '../shared/EmptyState';
+import { useDialogFocus, useFeedback } from '../../src/contexts/FeedbackContext';
 
 
 interface WithdrawnCasesViewProps {
@@ -26,6 +27,7 @@ const ReactivateModal: React.FC<{
 }> = ({ caseInfo, coordinators, onClose, onConfirm }) => {
     const [selectedOfficerId, setSelectedOfficerId] = useState('');
     const { showToast } = useFeedback();
+    const dialogRef = useDialogFocus<HTMLDivElement>({ isOpen: true, onClose });
 
     const handleConfirm = () => {
         if (!selectedOfficerId) {
@@ -37,54 +39,49 @@ const ReactivateModal: React.FC<{
     };
 
     return (
-        <div className="fixed inset-0 bg-black bg-opacity-75 z-50 flex justify-center items-center p-4" onClick={onClose}>
-            <div className="bg-surface rounded-lg shadow-xl w-full max-w-md transform transition-all" onClick={e => e.stopPropagation()}>
-                <div className="flex items-start justify-between p-5 border-b border-border rounded-t">
-                    <div className="flex items-center gap-4">
-                        <div className="flex-shrink-0 bg-primary-light h-12 w-12 rounded-full flex items-center justify-center">
-                            {ICONS.reactivate('h-6 w-6 text-primary dark:text-accent')}
+        <div className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-[var(--color-scrim)] p-4" onClick={onClose}>
+            <div
+                ref={dialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="reactivate-title"
+                className="w-full max-w-md rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-floating"
+                onClick={e => e.stopPropagation()}
+            >
+                <div className="px-5 pb-4 pt-5">
+                    <h3 id="reactivate-title" className="text-[17px] font-semibold text-text-primary">Reactivate case</h3>
+                    <p className="mt-1 text-sm text-text-secondary">Reassign this case to an active workload.</p>
+
+                    <dl className="mt-4 divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)] text-sm">
+                        <div className="flex items-center justify-between px-3 py-2">
+                            <dt className="text-text-secondary">Debtor</dt>
+                            <dd className="font-medium text-text-primary">{caseInfo.debtor.name}</dd>
                         </div>
-                        <div>
-                            <h3 className="text-xl font-semibold text-text-primary">
-                                Reactivate Case
-                            </h3>
-                            <p className="text-sm text-text-secondary">Reassign this case to an active workload.</p>
+                        <div className="flex items-center justify-between px-3 py-2">
+                            <dt className="text-text-secondary">Account</dt>
+                            <dd className="font-mono text-text-primary">{caseInfo.loan.accountNumber}</dd>
                         </div>
-                    </div>
+                        <div className="flex items-center justify-between px-3 py-2">
+                            <dt className="text-text-secondary">Outstanding</dt>
+                            <dd className="font-mono text-text-primary">{formatCurrency(caseInfo.loan.currentBalance, caseInfo.loan.currency)}</dd>
+                        </div>
+                    </dl>
+
+                    <label htmlFor="coordinator-select" className="mt-4 block text-[12px] text-text-tertiary">Assign to</label>
+                    <select
+                        id="coordinator-select"
+                        value={selectedOfficerId}
+                        onChange={e => setSelectedOfficerId(e.target.value)}
+                        className="mt-1 block h-9 w-full rounded-md px-3 text-[13px]"
+                    >
+                        <option value="" disabled>Select a coordinator</option>
+                        {coordinators.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
                 </div>
-                
-                <div className="p-6 space-y-6">
-                    <div className="space-y-3 p-4 bg-background rounded-lg border border-border">
-                        <div className="flex justify-between items-center text-sm">
-                            <span className="text-text-secondary">Debtor:</span>
-                            <span className="font-semibold text-text-primary">{caseInfo.debtor.name}</span>
-                        </div>
-                         <div className="flex justify-between items-center text-sm">
-                            <span className="text-text-secondary">Account:</span>
-                            <span className="font-semibold text-text-primary">{caseInfo.loan.accountNumber}</span>
-                        </div>
-                         <div className="flex justify-between items-center text-sm">
-                            <span className="text-text-secondary">O/S Balance:</span>
-                            <span className="font-bold text-red-600">{formatCurrency(caseInfo.loan.currentBalance, caseInfo.loan.currency)}</span>
-                        </div>
-                    </div>
-                    <div>
-                        <label htmlFor="coordinator-select" className="block text-sm font-medium text-text-secondary mb-2">Assign to:</label>
-                        <select
-                            id="coordinator-select"
-                            value={selectedOfficerId}
-                            onChange={e => setSelectedOfficerId(e.target.value)}
-                            className="mt-1 block w-full pl-3 pr-10 py-2.5 text-text-primary bg-surface border-border focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent sm:text-sm rounded-md shadow-sm"
-                        >
-                            <option value="" disabled>Select a coordinator...</option>
-                            {coordinators.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        </select>
-                    </div>
-                </div>
-                
-                <div className="flex items-center justify-end p-4 gap-3 bg-surface-muted border-t border-border rounded-b">
-                    <button onClick={onClose} className="px-5 py-2.5 text-sm font-medium text-text-primary bg-surface rounded-lg border border-border hover:bg-surface-muted/50">Cancel</button>
-                    <button onClick={handleConfirm} disabled={!selectedOfficerId} className="px-5 py-2.5 text-sm font-medium text-white bg-primary rounded-lg hover:bg-primary-dark focus:ring-4 focus:outline-none focus:ring-blue-300 disabled:bg-gray-400 disabled:cursor-not-allowed">Reactivate & Assign</button>
+
+                <div className="flex justify-end gap-2 border-t border-[var(--color-border)] px-5 py-3">
+                    <HeaderButton onClick={onClose}>Cancel</HeaderButton>
+                    <HeaderButton primary onClick={handleConfirm} disabled={!selectedOfficerId}>Reactivate and assign</HeaderButton>
                 </div>
             </div>
         </div>
@@ -93,7 +90,7 @@ const ReactivateModal: React.FC<{
 
 
 const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordinators, onReactivate, onSelectCase, currentUser, onBulkReactivate }) => {
-  const [currentPage, setCurrentPage] = useState(1);
+  const [requestedPage, setCurrentPage] = useState(1);
   const [casesPerPage, setCasesPerPage] = useState(50);
   const [searchTerm, setSearchTerm] = useState('');
   const [reactivateCase, setReactivateCase] = useState<EnrichedCase | null>(null);
@@ -148,12 +145,15 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
         return { totalInactive, totalInactiveOS };
     }, [withdrawnCases]);
 
+  const totalPages = Math.ceil(withdrawnCases.length / casesPerPage);
+  // A search or filter can shrink the list below the page the user was on.
+  const currentPage = Math.min(requestedPage, Math.max(1, totalPages));
+  const hasActiveQuery = searchTerm.trim() !== '' || activeFilters.bank !== 'all' || activeFilters.subStatus !== 'all' || activeFilters.coordinatorId !== 'all';
+
   const paginatedCases = useMemo(() => {
     const startIndex = (currentPage - 1) * casesPerPage;
     return withdrawnCases.slice(startIndex, startIndex + casesPerPage);
   }, [withdrawnCases, currentPage, casesPerPage]);
-  
-  const totalPages = Math.ceil(withdrawnCases.length / casesPerPage);
   
   const handleBulkReactivateImport = (file: File, officerId?: string) => {
     if (!officerId) {
@@ -187,31 +187,31 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
     exportToCsv(`inactive_cases_${new Date().toISOString().split('T')[0]}`, withdrawnCases, headers);
   };
 
-  const TH_CLASS = "px-4 py-3 text-left text-[12px] font-medium text-text-tertiary bg-surface-muted sticky top-0";
+  const TH_CLASS = `${TABLE_HEAD_CLASS} !px-4 sticky top-0`;
   const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
   
   const FilterPanel = () => (
-    <div className="bg-background p-4 rounded-lg border border-border mt-4 space-y-4">
+    <div className="mb-4 space-y-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-muted)] p-4">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <div>
           <label className="text-sm font-medium text-text-secondary">Bank</label>
-          <select value={activeFilters.bank} onChange={e => handleFilterChange('bank', e.target.value)} className="w-full mt-1 py-2 pl-3 pr-8 border border-border bg-surface rounded-md shadow-sm text-sm">
-              <option value="all">All Banks</option>
+          <select value={activeFilters.bank} onChange={e => handleFilterChange('bank', e.target.value)} className="mt-1 w-full rounded-md py-2 pl-3 pr-8 text-sm">
+              <option value="all">All banks</option>
               {uniqueBanks.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
         </div>
         <div>
           <label className="text-sm font-medium text-text-secondary">Reason</label>
-          <select value={activeFilters.subStatus} onChange={e => handleFilterChange('subStatus', e.target.value)} className="w-full mt-1 py-2 pl-3 pr-8 border border-border bg-surface rounded-md shadow-sm text-sm">
-              <option value="all">All Reasons</option>
+          <select value={activeFilters.subStatus} onChange={e => handleFilterChange('subStatus', e.target.value)} className="mt-1 w-full rounded-md py-2 pl-3 pr-8 text-sm">
+              <option value="all">All reasons</option>
               {uniqueSubStatuses.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
         {currentUser.role !== Role.OFFICER && (
              <div>
                 <label className="text-sm font-medium text-text-secondary">Coordinator</label>
-                <select value={activeFilters.coordinatorId} onChange={e => handleFilterChange('coordinatorId', e.target.value)} className="w-full mt-1 py-2 pl-3 pr-8 border border-border bg-surface rounded-md shadow-sm text-sm">
-                    <option value="all">All Coordinators</option>
+                <select value={activeFilters.coordinatorId} onChange={e => handleFilterChange('coordinatorId', e.target.value)} className="mt-1 w-full rounded-md py-2 pl-3 pr-8 text-sm">
+                    <option value="all">All coordinators</option>
                     {coordinators.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
              </div>
@@ -255,58 +255,57 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
                       type="text" 
                       value={searchTerm} 
                       onChange={e => setSearchTerm(e.target.value)} 
-                      placeholder="Search by name or account..." 
-                      className="block w-full text-text-primary bg-surface pl-10 pr-3 py-2 border border-border rounded-md leading-5 placeholder-text-secondary focus:outline-none focus:ring-1 sm:text-sm"
+                      placeholder="Search by name or account"
+                      aria-label="Search by name or account"
+                      className="block h-9 w-full rounded-md pl-10 pr-3 sm:text-sm"
                   />
               </div>
-                 <button onClick={() => setIsFilterOpen(!isFilterOpen)} className="inline-flex items-center justify-center px-4 py-2 border border-border shadow-sm text-sm font-medium rounded-md text-text-primary bg-surface hover:bg-surface-muted w-full md:w-auto">
-                  {ICONS.filter('w-5 w-5 text-text-secondary mr-2 -ml-1')}
+                 <button onClick={() => setIsFilterOpen(!isFilterOpen)} aria-expanded={isFilterOpen} className="flex h-9 w-full items-center justify-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-[13px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)] md:w-auto">
+                  {ICONS.filter('w-4 h-4')}
                   Filters
               </button>
             </div>
              {isFilterOpen && <FilterPanel />}
 
-          <div className="overflow-auto border-t border-border flex-grow">
-              <table className="min-w-full divide-y divide-border">
-                  <thead className="bg-surface-muted">
+          <div className="flex-grow overflow-auto rounded-lg border border-[var(--color-border)]">
+              <table className="min-w-full">
+                  <thead>
                       <tr>
                           <th scope="col" className={TH_CLASS}>Debtor</th>
                           <th scope="col" className={TH_CLASS}>Account</th>
                           <th scope="col" className={TH_CLASS}>Bank</th>
-                          <th scope="col" className={TH_CLASS}>O/S Balance</th>
-                          <th scope="col" className={TH_CLASS}>Sub Status</th>
-                          <th scope="col" className={TH_CLASS + " w-1/4"}>Last Note</th>
-                          <th scope="col" className={TH_CLASS}>Last Officer</th>
+                          <th scope="col" className={TH_CLASS}>Outstanding</th>
+                          <th scope="col" className={TH_CLASS}>Reason</th>
+                          <th scope="col" className={TH_CLASS + " w-1/4"}>Last note</th>
+                          <th scope="col" className={TH_CLASS}>Last officer</th>
                           {(currentUser.role === Role.ADMIN || currentUser.role === Role.MANAGER) && (
                             <th scope="col" className={TH_CLASS}>Action</th>
                           )}
                       </tr>
                   </thead>
-                  <tbody className="bg-surface divide-y divide-border">
+                  <tbody className="divide-y divide-[var(--color-border)]">
                       {paginatedCases.map(c => (
-                          <tr key={c.id} className="transition-colors hover:bg-surface-muted">
-                              <td onClick={() => onSelectCase(c.id)} className={`${TD_CLASS} font-medium text-text-primary cursor-pointer hover:text-accent`}>
+                          <tr key={c.id} className="hover:bg-[var(--color-bg-muted)]">
+                              <td onClick={() => onSelectCase(c.id)} className={`${TD_CLASS} font-medium text-text-primary cursor-pointer hover:underline`}>
                                   <div>{c.debtor.name}</div>
                                   <div className="text-xs text-text-secondary">{getAge(c.debtor.dob)} years old</div>
                               </td>
                               <td className={TD_CLASS}>
-                                  <div>{c.loan.accountNumber}</div>
+                                  <div className="font-mono">{c.loan.accountNumber}</div>
                                   <div className="text-xs text-text-secondary">{c.debtor.passport}</div>
                               </td>
                               <td className={TD_CLASS}>
                                   <div>{c.loan.bank}</div>
                                   <div className="text-xs text-text-secondary">{c.loan.product}</div>
                               </td>
-                              <td className={`${TD_CLASS} font-semibold text-red-500`}>{formatCurrency(c.loan.currentBalance, c.loan.currency)}</td>
+                              <td className={`${TD_CLASS} font-mono`}>{formatCurrency(c.loan.currentBalance, c.loan.currency)}</td>
                               <td className={TD_CLASS}>{c.subStatus}</td>
-                              <td className={`${TD_CLASS} whitespace-normal`}>{c.history[0]?.notes || 'N/A'}</td>
+                              <td className={`${TD_CLASS} whitespace-normal`}>{c.history[0]?.notes || '\u2014'}</td>
                               <td className={TD_CLASS}>{c.officer.name}</td>
                               {(currentUser.role === Role.ADMIN || currentUser.role === Role.MANAGER) && (
                                 <td className={TD_CLASS}>
                                     {c.subStatus !== SubStatus.ARCHIVED_BANK_RECALL && c.subStatus !== SubStatus.ARCHIVED_PAID_AND_WITHDRAWN && (
-                                        <button onClick={() => setReactivateCase(c)} className="px-3 py-1 text-xs font-medium text-white bg-green-600 rounded-md hover:bg-green-700">
-                                            Reactivate
-                                        </button>
+                                        <HeaderButton onClick={() => setReactivateCase(c)} className="!h-8 !text-xs">Reactivate</HeaderButton>
                                     )}
                                 </td>
                               )}
@@ -314,17 +313,20 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
                       ))}
                   </tbody>
               </table>
-               {paginatedCases.length === 0 && <p className="text-center p-8 text-text-secondary">No inactive cases match this search.</p>}
+               {paginatedCases.length === 0 && (
+                 <EmptyState title={hasActiveQuery ? 'No inactive cases match these filters' : 'No inactive cases'} />
+               )}
           </div>
 
-            <div className={`mt-4 items-center justify-between flex-shrink-0 pt-4 border-t border-border ${withdrawnCases.length === 0 ? 'hidden' : 'flex'}`}>
+            {withdrawnCases.length > 0 && (
+            <div className="mt-4 flex flex-shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-4">
                 <div className="flex items-center gap-4">
-                    <div className="text-sm text-text-primary">
-                        Showing <span className="font-medium">{(currentPage - 1) * casesPerPage + 1}</span> to <span className="font-medium">{Math.min(currentPage * casesPerPage, withdrawnCases.length)}</span> of <span className="font-medium">{withdrawnCases.length}</span> results
+                    <div className="text-[13px] text-text-secondary">
+                        Showing <span className="font-mono text-text-primary">{(currentPage - 1) * casesPerPage + 1}</span> to <span className="font-mono text-text-primary">{Math.min(currentPage * casesPerPage, withdrawnCases.length)}</span> of <span className="font-mono text-text-primary">{withdrawnCases.length}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                        <label htmlFor="cases-per-page" className="text-sm text-text-secondary">Per Page:</label>
-                        <select id="cases-per-page" value={casesPerPage} onChange={e => setCasesPerPage(Number(e.target.value))} className="text-sm bg-surface border border-border rounded-md p-1 focus:ring-1">
+                        <label htmlFor="cases-per-page" className="text-sm text-text-secondary">Per page</label>
+                        <select id="cases-per-page" value={casesPerPage} onChange={e => setCasesPerPage(Number(e.target.value))} className="h-8 rounded-md px-1.5 text-[13px]">
                             <option value={50}>50</option>
                             <option value={70}>70</option>
                             <option value={100}>100</option>
@@ -332,11 +334,12 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
                     </div>
                 </div>
               <div className="flex items-center space-x-2">
-                  <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="px-4 py-2 text-sm font-medium text-text-primary bg-surface border border-border rounded-md hover:bg-surface-muted disabled:opacity-50">Previous</button>
-                  <span className="text-sm text-text-secondary">Page {currentPage} of {totalPages}</span>
-                  <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages || totalPages === 0} className="px-4 py-2 text-sm font-medium text-text-primary bg-surface border border-border rounded-md hover:bg-surface-muted disabled:opacity-50">Next</button>
+                  <button onClick={() => setCurrentPage(Math.max(1, currentPage - 1))} disabled={currentPage === 1} className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 h-9 text-[13px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-50">Previous</button>
+                  <span className="font-mono text-[13px] text-text-secondary">{currentPage} / {totalPages}</span>
+                  <button onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))} disabled={currentPage === totalPages} className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 h-9 text-[13px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-50">Next</button>
               </div>
             </div>
+            )}
         </Card>
         </div>
       </div>
@@ -353,7 +356,7 @@ const WithdrawnCasesView: React.FC<WithdrawnCasesViewProps> = ({ cases, coordina
             isOpen={isBulkReactivateModalOpen}
             onClose={() => setIsBulkReactivateModalOpen(false)}
             onImport={handleBulkReactivateImport}
-            title="Bulk Reactivate Cases"
+            title="Bulk reactivate cases"
             instructions="Upload a text file with one Case ID per line. All found cases will be reactivated and assigned to the selected coordinator."
             fileType=".txt"
             showCoordinatorSelect={true}

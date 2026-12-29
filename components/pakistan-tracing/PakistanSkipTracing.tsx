@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User, Role } from '../../types';
 import { formatCurrency, formatDate } from '../../utils';
-import { ICONS } from '../../constants';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 import { useFeedback } from '../../src/contexts/FeedbackContext';
 import {
   validateCNIC, cnicProvince, validatePakistanPhone, parseAddress,
-  scoreContactability, PAKISTAN_PROVINCES, PK_DATA_SOURCES,
+  scoreContactability, PK_DATA_SOURCES,
 } from './pakistanHelpers';
 import { findMerger } from './bankMergers';
 
@@ -44,11 +45,27 @@ const ATTEMPTS_KEY = 'rv_pk_trace_attempts';
 const CONTACTS_KEY = 'rv_pk_found_contacts';
 
 const loadAttempts = (): TraceAttempt[] => { try { return JSON.parse(localStorage.getItem(ATTEMPTS_KEY) || '[]'); } catch { return []; } };
-const saveAttempts = (d: TraceAttempt[]) => { try { localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(d)); } catch {} };
+const saveAttempts = (d: TraceAttempt[]): boolean => { try { localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(d)); return true; } catch { return false; } };
 const loadContacts = (): FoundContact[] => { try { return JSON.parse(localStorage.getItem(CONTACTS_KEY) || '[]'); } catch { return []; } };
-const saveContacts = (d: FoundContact[]) => { try { localStorage.setItem(CONTACTS_KEY, JSON.stringify(d)); } catch {} };
+const saveContacts = (d: FoundContact[]): boolean => { try { localStorage.setItem(CONTACTS_KEY, JSON.stringify(d)); return true; } catch { return false; } };
 
 const genId = () => `pk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+const TONE_OK = 'bg-[var(--color-success-light)] text-[var(--color-success)]';
+const TONE_WARN = 'bg-[var(--color-warning-light)] text-[var(--color-warning)]';
+const TONE_BAD = 'bg-[var(--color-danger-light)] text-[var(--color-danger)]';
+const RESULT_TONE: Record<TraceAttempt['result'], string> = { found: TONE_OK, partial: TONE_WARN, not_found: TONE_BAD, restricted: TONE_BAD };
+const TYPE_LABEL: Record<FoundContact['type'], string> = {
+  phone: 'Phone', whatsapp: 'WhatsApp', email: 'Email', address: 'Address', employer: 'Employer',
+  family: 'Family or reference', social: 'Social profile', vehicle: 'Vehicle', property: 'Property',
+};
+const PANEL = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const FIELD = 'rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-2.5 py-1.5 text-[13px] text-text-primary';
+const LABEL = 'mb-0.5 text-[12px] text-text-tertiary';
+const SECTION_TITLE = 'text-[13px] font-semibold text-text-primary';
+const EMPTY_TEXT = 'p-6 text-center text-[13px] text-text-tertiary';
+const ROW_BTN = 'rounded-md border border-[var(--color-border)] px-1.5 py-0.5 text-[12px] font-medium text-text-secondary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary';
+const SAVE_FAILED = 'Could not save. Browser storage is full or unavailable.';
 
 interface PakistanSkipTracingProps {
   cases: EnrichedCase[];
@@ -62,7 +79,9 @@ const PakistanSkipTracing: React.FC<PakistanSkipTracingProps> = ({ cases, curren
   const [selectedCaseId, setSelectedCaseId] = useState<string>('');
   const [filterBand, setFilterBand] = useState<'all' | 'reachable' | 'partial' | 'difficult' | 'untraceable'>('all');
   const [search, setSearch] = useState('');
-  const { confirm } = useFeedback();
+  const { confirm, showToast } = useFeedback();
+  const persistContacts = (d: FoundContact[]) => { setContacts(d); if (!saveContacts(d)) showToast(SAVE_FAILED, 'error'); };
+  const persistAttempts = (d: TraceAttempt[]) => { setAttempts(d); if (!saveAttempts(d)) showToast(SAVE_FAILED, 'error'); };
 
   // New contact form
   const [showAddContact, setShowAddContact] = useState(false);
@@ -176,16 +195,14 @@ const PakistanSkipTracing: React.FC<PakistanSkipTracingProps> = ({ cases, curren
       addedBy: currentUser.name,
     };
     const updated = [newContact, ...contacts];
-    setContacts(updated);
-    saveContacts(updated);
+    persistContacts(updated);
     setShowAddContact(false);
     setContactValue(''); setContactLabel(''); setContactSource(''); setContactNotes('');
   };
 
   const verifyContact = (id: string) => {
     const updated = contacts.map(c => c.id === id ? { ...c, verified: !c.verified } : c);
-    setContacts(updated);
-    saveContacts(updated);
+    persistContacts(updated);
   };
 
   const logAttemptOnContact = (id: string, result: NonNullable<FoundContact['attemptResult']>) => {
@@ -195,15 +212,13 @@ const PakistanSkipTracing: React.FC<PakistanSkipTracingProps> = ({ cases, curren
       attemptResult: result,
       verified: c.verified || result === 'answered',
     } : c);
-    setContacts(updated);
-    saveContacts(updated);
+    persistContacts(updated);
   };
 
   const deleteContact = async (id: string) => {
     if (!(await confirm({ title: 'Remove this contact?', message: 'This cannot be undone.', confirmText: 'Remove', isDestructive: true }))) return;
     const updated = contacts.filter(c => c.id !== id);
-    setContacts(updated);
-    saveContacts(updated);
+    persistContacts(updated);
   };
 
   const handleAddAttempt = () => {
@@ -221,178 +236,143 @@ const PakistanSkipTracing: React.FC<PakistanSkipTracingProps> = ({ cases, curren
       cost: attemptCost ? parseFloat(attemptCost) : undefined,
     };
     const updated = [newAttempt, ...attempts];
-    setAttempts(updated);
-    saveAttempts(updated);
+    persistAttempts(updated);
     setShowAddAttempt(false);
     setAttemptQuery(''); setAttemptData(''); setAttemptCost('');
   };
 
-  const bandColor: Record<string, string> = {
-    reachable: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-    partial: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-    difficult: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-    untraceable: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-  };
-
-  const typeIcon: Record<FoundContact['type'], string> = {
-    phone: '📞', whatsapp: '💬', email: '✉️', address: '🏠', employer: '💼',
-    family: '👪', social: '🌐', vehicle: '🚗', property: '🏘️',
-  };
+  const bandTone = (band: string) => band === 'reachable' ? TONE_OK : band === 'untraceable' ? TONE_BAD : TONE_WARN;
+  const kpiTone = (count: number, tone: 'good' | 'warn' | 'bad') => (count > 0 ? tone : undefined);
+  const isFiltered = filterBand !== 'all' || search !== '';
 
   return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            {ICONS.search('w-7 h-7')}
-            Pakistan Skip Tracing
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Trace Pakistani debtors who defaulted on Gulf bank loans</p>
+    <div className="space-y-4 animate-page-enter">
+      <PageHeader
+        title="Pakistan skip tracing"
+        meta={
+          <>
+            <p>Cases that are non-contactable, have no valid Pakistani phone, or are marked for tracing.</p>
+            <p className="text-[12px] text-[var(--color-warning)]">Saved in this browser only. Not shared with your team and lost if browser data is cleared.</p>
+          </>
+        }
+      >
+        <div className={KPI_GRID_CLASS}>
+          <KpiCell label="Need tracing" value={stats.total} />
+          <KpiCell label="Reachable (score 70+)" value={stats.reachable} tone={kpiTone(stats.reachable, 'good')} />
+          <KpiCell label="Partial (45–69)" value={stats.partial} />
+          <KpiCell label="Difficult (20–44)" value={stats.difficult} tone={kpiTone(stats.difficult, 'warn')} />
+          <KpiCell label="Untraceable (under 20)" value={stats.untraceable} tone={kpiTone(stats.untraceable, 'bad')} />
         </div>
-      </div>
+      </PageHeader>
 
-      {/* KPI strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        {[
-          { label: 'Need Tracing', value: stats.total, color: 'text-text-primary' },
-          { label: 'Reachable (70+)', value: stats.reachable, color: 'text-emerald-600' },
-          { label: 'Partial (45-69)', value: stats.partial, color: 'text-amber-600' },
-          { label: 'Difficult (20-44)', value: stats.difficult, color: 'text-orange-600' },
-          { label: 'Untraceable (<20)', value: stats.untraceable, color: 'text-red-600' },
-        ].map(k => (
-          <div key={k.label} className="panel p-3">
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-lg font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-        {/* ── Case list ────────────────────────────────────────────────── */}
-        <div className="lg:col-span-2 panel overflow-hidden flex flex-col" style={{ maxHeight: '80vh' }}>
-          <div className="p-3 border-b border-[var(--color-border)] space-y-2">
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name / CNIC / account..." className="w-full px-3 py-2 text-xs rounded-lg" />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+        <div className={`${PANEL} flex max-h-[80vh] flex-col overflow-hidden lg:col-span-2`}>
+          <div className="space-y-2 border-b border-[var(--color-border)] p-3">
+            <input aria-label="Search cases" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, CNIC or account" className={`${FIELD} w-full`} />
             <div className="flex flex-wrap gap-1">
               {(['all', 'reachable', 'partial', 'difficult', 'untraceable'] as const).map(b => (
-                <button key={b} onClick={() => setFilterBand(b)} className={`px-2.5 py-1 text-[10px] font-semibold rounded-full ${filterBand === b ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-bg-tertiary)] text-text-secondary'}`}>
-                  {b === 'all' ? `All (${stats.total})` : b}
+                <button key={b} type="button" aria-pressed={filterBand === b} onClick={() => setFilterBand(b)} className={`rounded-md border px-2 py-0.5 text-[12px] font-medium capitalize ${filterBand === b ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-tertiary)] text-text-primary' : 'border-[var(--color-border)] text-text-secondary hover:text-text-primary'}`}>
+                  {b}
                 </button>
               ))}
             </div>
           </div>
-          <div className="overflow-y-auto flex-1">
+          <div className="flex-1 overflow-y-auto">
             {scoredList.length === 0 ? (
-              <p className="p-8 text-center text-xs text-text-secondary">No cases need tracing.</p>
+              <p className={EMPTY_TEXT}>{isFiltered ? 'No cases match these filters.' : 'No cases need tracing.'}</p>
             ) : (
               <div className="divide-y divide-[var(--color-border)]">
                 {scoredList.slice(0, 100).map(({ case: c, scored }) => (
                   <button
                     key={c.id}
+                    type="button"
                     onClick={() => setSelectedCaseId(c.id)}
-                    className={`w-full text-left p-3 hover:bg-[var(--color-bg-muted)] ${selectedCaseId === c.id ? 'bg-[var(--color-primary-glow)]' : ''}`}
+                    className={`flex w-full items-start justify-between gap-2 px-3 py-2 text-left hover:bg-[var(--color-bg-tertiary)] ${selectedCaseId === c.id ? 'bg-[var(--color-bg-tertiary)]' : ''}`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold truncate">{c.debtor.name}</p>
-                        <p className="text-[11px] text-text-tertiary">{c.loan.bank} • {c.loan.accountNumber}</p>
-                        <p className="text-[10px] text-text-tertiary mt-0.5">{formatCurrency(c.loan.currentBalance, c.loan.currency)}</p>
-                      </div>
-                      <div className="flex flex-col items-end gap-1">
-                        <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${bandColor[scored.band]}`}>{scored.score}</span>
-                      </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-medium text-text-primary">{c.debtor.name}</p>
+                      <p className="text-[12px] text-text-tertiary">{c.loan.bank} · <span className="font-mono">{c.loan.accountNumber}</span></p>
+                      <p className="font-mono text-[12px] text-text-primary">{formatCurrency(c.loan.currentBalance, c.loan.currency)}</p>
                     </div>
+                    <span title={`Contactability: ${scored.band}`} className={`rounded-sm px-1.5 py-0.5 font-mono text-[12px] font-medium ${bandTone(scored.band)}`}>{scored.score}</span>
                   </button>
                 ))}
                 {scoredList.length > 100 && (
-                  <p className="p-3 text-center text-[10px] text-text-tertiary">Showing top 100 of {scoredList.length}</p>
+                  <p className="p-3 text-center text-[12px] text-text-tertiary">Showing first 100 of <span className="font-mono">{scoredList.length}</span></p>
                 )}
               </div>
             )}
           </div>
         </div>
 
-        {/* ── Detail panel ────────────────────────────────────────────── */}
-        <div className="lg:col-span-3 space-y-4">
+        <div className="space-y-4 lg:col-span-3">
           {!selectedCase ? (
-            <div className="panel p-12 text-center">
-              <p className="text-sm text-text-secondary">Select a case from left to start tracing.</p>
-              <p className="text-xs text-text-tertiary mt-2">PK skip-tracing tools, sources, and contactability score will appear here.</p>
-            </div>
+            <div className={PANEL}><p className={EMPTY_TEXT}>Select a case to see its contactability score, found contacts and trace log.</p></div>
           ) : (
             <>
-              {/* Header card */}
-              <div className="panel p-4 space-y-3">
+              <div className={`${PANEL} space-y-3 p-4`}>
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold">{selectedCase.debtor.name}</h2>
-                    <button onClick={() => onSelectCase(selectedCase.id)} className="text-xs text-[var(--color-primary)] hover:underline">Open full case →</button>
+                    <h2 className="text-[16px] font-semibold text-text-primary">{selectedCase.debtor.name}</h2>
+                    <button type="button" onClick={() => onSelectCase(selectedCase.id)} className="text-[12px] text-text-secondary underline hover:text-text-primary">Open full case</button>
                   </div>
                   {selectedScore && (
                     <div className="text-right">
-                      <div className={`inline-flex items-center justify-center w-14 h-14 rounded-full text-white text-lg font-bold ${selectedScore.score >= 70 ? 'bg-emerald-500' : selectedScore.score >= 45 ? 'bg-amber-500' : selectedScore.score >= 20 ? 'bg-orange-500' : 'bg-red-500'}`}>
-                        {selectedScore.score}
-                      </div>
-                      <p className={`text-[10px] font-bold uppercase mt-1 ${selectedScore.band === 'reachable' ? 'text-emerald-600' : selectedScore.band === 'partial' ? 'text-amber-600' : selectedScore.band === 'difficult' ? 'text-orange-600' : 'text-red-600'}`}>
-                        {selectedScore.band}
-                      </p>
+                      <p className="text-[12px] text-text-tertiary">Contactability score</p>
+                      <p className="font-mono text-[22px] font-semibold text-text-primary">{selectedScore.score}<span className="text-[12px] font-normal text-text-tertiary"> / 100</span></p>
+                      <span className={`rounded-sm px-1.5 py-0.5 text-[12px] font-medium capitalize ${bandTone(selectedScore.band)}`}>{selectedScore.band}</span>
                     </div>
                   )}
                 </div>
 
-                {/* Bank merger banner */}
                 {merger && (
-                  <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
-                    <p className="text-[11px] font-bold text-amber-700 dark:text-amber-400">⚠️ Bank merger note</p>
-                    <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5">
-                      <strong>{merger.original}</strong> merged into <strong>{merger.successor}</strong> on {merger.mergerDate}.
-                      {merger.notes && <span className="block mt-0.5 italic">{merger.notes}</span>}
-                    </p>
+                  <div className="rounded-md border-l-2 border-[var(--color-warning)] bg-[var(--color-warning-light)] px-2.5 py-2 text-[12px] text-text-primary">
+                    <p className="font-medium">Bank merger note</p>
+                    <p className="mt-0.5"><strong>{merger.original}</strong> merged into <strong>{merger.successor}</strong> on {merger.mergerDate}.</p>
+                    {merger.notes && <p className="mt-0.5 text-text-secondary">{merger.notes}</p>}
                   </div>
                 )}
 
-                {/* CNIC + address quick check */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 gap-3 text-[13px] sm:grid-cols-2">
                   <div>
-                    <p className="text-[10px] text-text-tertiary uppercase">CNIC</p>
+                    <p className={LABEL}>CNIC</p>
                     {cnicCheck?.valid ? (
-                      <div>
-                        <p className="font-mono font-semibold">{cnicCheck.formatted}</p>
-                        <p className="text-[10px] text-emerald-600">✓ Valid • Province: {cnicProvince(selectedCase.debtor.cnic)}</p>
-                      </div>
+                      <>
+                        <p className="font-mono font-medium text-text-primary">{cnicCheck.formatted}</p>
+                        <p className="text-[12px] text-text-tertiary">Format valid · Province code: {cnicProvince(selectedCase.debtor.cnic) || '—'}</p>
+                      </>
                     ) : (
-                      <p className="text-red-600 text-xs">{cnicCheck?.reason || 'No CNIC'}</p>
+                      <p className="text-[12px] text-[var(--color-danger)]">{cnicCheck?.reason || 'No CNIC'}</p>
                     )}
                   </div>
                   <div>
-                    <p className="text-[10px] text-text-tertiary uppercase">Pakistani Phone(s)</p>
+                    <p className={LABEL}>Phones on file</p>
                     {(selectedCase.debtor.phones || []).map((p, i) => {
                       const v = validatePakistanPhone(p);
-                      return (
-                        <p key={i} className="font-mono text-xs">
-                          {v.valid ? <span className="text-emerald-600">✓ {v.formatted} ({v.operator})</span> : <span className="text-red-600">✗ {p} — {v.reason}</span>}
-                        </p>
-                      );
+                      return v.valid
+                        ? <p key={i} className="font-mono text-[12px] text-text-primary">{v.formatted} <span className="font-sans text-text-tertiary">({v.operator})</span></p>
+                        : <p key={i} className="text-[12px] text-text-tertiary"><span className="font-mono">{p}</span> · not a Pakistani number: {v.reason}</p>;
                     })}
-                    {(selectedCase.debtor.phones || []).length === 0 && <p className="text-text-tertiary">None on file</p>}
+                    {(selectedCase.debtor.phones || []).length === 0 && <p className="text-[12px] text-text-tertiary">None on file</p>}
                   </div>
                   <div className="sm:col-span-2">
-                    <p className="text-[10px] text-text-tertiary uppercase">Address</p>
-                    <p className="text-xs">{selectedCase.debtor.address || <span className="text-red-600">No address</span>}</p>
+                    <p className={LABEL}>Address</p>
+                    <p className="text-text-primary">{selectedCase.debtor.address || <span className="text-text-tertiary">No address on file</span>}</p>
                     {parsedAddr && (parsedAddr.city || parsedAddr.province) && (
-                      <p className="text-[10px] text-text-tertiary">Detected: {parsedAddr.city || '?'}, {parsedAddr.province || '?'}</p>
+                      <p className="text-[12px] text-text-tertiary">Detected from text: {[parsedAddr.city, parsedAddr.province].filter(Boolean).join(', ')}</p>
                     )}
                   </div>
                 </div>
 
-                {/* Score factors */}
                 {selectedScore && (
-                  <details className="text-xs">
-                    <summary className="cursor-pointer font-semibold text-text-secondary">Why this score?</summary>
-                    <div className="mt-2 space-y-1">
+                  <details className="text-[12px]">
+                    <summary className="cursor-pointer font-medium text-text-secondary">How this score is calculated</summary>
+                    <p className="mt-1 text-text-tertiary">Fixed point weights for what is on file and logged here. Not a trained prediction.</p>
+                    <div className="mt-1 divide-y divide-[var(--color-border)]">
                       {selectedScore.factors.map((f, i) => (
-                        <div key={i} className="flex items-center justify-between text-[11px]">
-                          <span className={f.ok ? 'text-emerald-600' : 'text-text-tertiary'}>{f.ok ? '✓' : '○'} {f.label}</span>
-                          <span className="font-mono">{f.ok ? '+' : ''}{f.weight}</span>
+                        <div key={i} className="flex items-center justify-between py-1">
+                          <span className={f.ok ? 'text-text-primary' : 'text-text-tertiary'}>{f.label}{f.ok ? '' : ' (not met)'}</span>
+                          <span className="font-mono text-text-primary">{f.ok ? '+' : ''}{f.weight}</span>
                         </div>
                       ))}
                     </div>
@@ -400,83 +380,65 @@ const PakistanSkipTracing: React.FC<PakistanSkipTracingProps> = ({ cases, curren
                 )}
               </div>
 
-              {/* Found contacts */}
-              <div className="panel">
-                <div className="p-3 border-b border-[var(--color-border)] flex items-center justify-between">
-                  <h3 className="text-sm font-bold">Found Contacts ({selectedContacts.length})</h3>
-                  <button onClick={() => setShowAddContact(!showAddContact)} className="btn-primary px-3 py-1.5 text-xs">+ Add</button>
+              <div className={PANEL}>
+                <div className="flex items-center justify-between border-b border-[var(--color-border)] px-3 py-2">
+                  <h3 className={SECTION_TITLE}>Found contacts (<span className="font-mono">{selectedContacts.length}</span>)</h3>
+                  <HeaderButton onClick={() => setShowAddContact(!showAddContact)} className="!h-8">Add contact</HeaderButton>
                 </div>
                 {showAddContact && (
-                  <div className="p-3 border-b border-[var(--color-border)] bg-[var(--color-bg-tertiary)] space-y-2">
+                  <div className="space-y-2 border-b border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-3">
                     <div className="grid grid-cols-2 gap-2">
-                      <select value={contactType} onChange={e => setContactType(e.target.value as FoundContact['type'])} className="px-2 py-1.5 text-xs rounded">
-                        <option value="phone">📞 Phone</option>
-                        <option value="whatsapp">💬 WhatsApp</option>
-                        <option value="email">✉️ Email</option>
-                        <option value="address">🏠 Address</option>
-                        <option value="employer">💼 Employer</option>
-                        <option value="family">👪 Family/Reference</option>
-                        <option value="social">🌐 Social profile</option>
-                        <option value="vehicle">🚗 Vehicle</option>
-                        <option value="property">🏘️ Property</option>
+                      <select aria-label="Contact type" value={contactType} onChange={e => setContactType(e.target.value as FoundContact['type'])} className={FIELD}>
+                        {(Object.keys(TYPE_LABEL) as FoundContact['type'][]).map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
                       </select>
-                      <input value={contactValue} onChange={e => setContactValue(e.target.value)} placeholder="Number / address / name..." className="px-2 py-1.5 text-xs rounded" />
+                      <input aria-label="Value" value={contactValue} onChange={e => setContactValue(e.target.value)} placeholder="Number, address or name" className={FIELD} />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <input value={contactLabel} onChange={e => setContactLabel(e.target.value)} placeholder="Label (father, brother, current job...)" className="px-2 py-1.5 text-xs rounded" />
-                      <input value={contactSource} onChange={e => setContactSource(e.target.value)} placeholder="Source (NADRA / Truecaller / FB...)" className="px-2 py-1.5 text-xs rounded" />
+                      <input aria-label="Label" value={contactLabel} onChange={e => setContactLabel(e.target.value)} placeholder="Label (father, brother, current job)" className={FIELD} />
+                      <input aria-label="Source" value={contactSource} onChange={e => setContactSource(e.target.value)} placeholder="Source (required)" className={FIELD} />
                     </div>
                     <div className="flex items-center gap-2">
-                      <select value={contactConfidence} onChange={e => setContactConfidence(e.target.value as FoundContact['confidence'])} className="px-2 py-1.5 text-xs rounded">
+                      <select aria-label="Confidence" value={contactConfidence} onChange={e => setContactConfidence(e.target.value as FoundContact['confidence'])} className={FIELD}>
                         <option value="High">High confidence</option>
-                        <option value="Medium">Medium</option>
-                        <option value="Low">Low</option>
+                        <option value="Medium">Medium confidence</option>
+                        <option value="Low">Low confidence</option>
                       </select>
-                      <input value={contactNotes} onChange={e => setContactNotes(e.target.value)} placeholder="Notes" className="flex-1 px-2 py-1.5 text-xs rounded" />
+                      <input aria-label="Notes" value={contactNotes} onChange={e => setContactNotes(e.target.value)} placeholder="Notes" className={`${FIELD} flex-1`} />
                     </div>
                     <div className="flex gap-2">
-                      <button onClick={handleAddContact} disabled={!contactValue || !contactSource} className="btn-primary px-3 py-1.5 text-xs disabled:opacity-40">Save</button>
-                      <button onClick={() => setShowAddContact(false)} className="btn-secondary px-3 py-1.5 text-xs">Cancel</button>
+                      <HeaderButton primary onClick={handleAddContact} disabled={!contactValue || !contactSource} className="!h-8 disabled:opacity-40">Save</HeaderButton>
+                      <HeaderButton onClick={() => setShowAddContact(false)} className="!h-8">Cancel</HeaderButton>
                     </div>
                   </div>
                 )}
                 {selectedContacts.length === 0 ? (
-                  <p className="p-6 text-center text-xs text-text-tertiary">No contacts found yet. Click + Add to log discovered info.</p>
+                  <p className={EMPTY_TEXT}>No contacts logged for this case.</p>
                 ) : (
                   <div className="divide-y divide-[var(--color-border)]">
                     {selectedContacts.map(c => (
-                      <div key={c.id} className="p-3 flex items-start justify-between gap-3">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold">
-                            <span className="mr-1">{typeIcon[c.type]}</span>
-                            {c.value}
-                            {c.label && <span className="text-text-tertiary text-xs ml-2">({c.label})</span>}
+                      <div key={c.id} className="flex flex-wrap items-start justify-between gap-3 px-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] text-text-primary">
+                            <span className="mr-2 text-[12px] text-text-tertiary">{TYPE_LABEL[c.type]}</span>
+                            <span className="font-medium">{c.value}</span>
+                            {c.label && <span className="ml-2 text-[12px] text-text-tertiary">({c.label})</span>}
+                            {c.verified && <span className={`ml-2 rounded-sm px-1 text-[11px] font-medium ${TONE_OK}`}>Verified</span>}
                           </p>
-                          <div className="flex items-center gap-2 mt-0.5 text-[10px] text-text-tertiary">
-                            <span>Source: {c.source}</span>
-                            <span>•</span>
-                            <span className={c.confidence === 'High' ? 'text-emerald-600 font-semibold' : c.confidence === 'Medium' ? 'text-amber-600' : 'text-red-600'}>{c.confidence}</span>
-                            {c.attemptedAt && (
-                              <>
-                                <span>•</span>
-                                <span>Last try: {c.attemptResult}</span>
-                              </>
-                            )}
-                          </div>
-                          {c.notes && <p className="text-[11px] text-text-secondary mt-1">{c.notes}</p>}
+                          <p className="mt-0.5 text-[12px] text-text-tertiary">
+                            Source: {c.source} · {c.confidence} confidence{c.attemptedAt ? ` · Last try: ${(c.attemptResult || '').replace('_', ' ')}` : ''}
+                          </p>
+                          {c.notes && <p className="mt-0.5 text-[12px] text-text-secondary">{c.notes}</p>}
                         </div>
-                        <div className="flex items-center gap-1 flex-shrink-0">
+                        <div className="flex flex-shrink-0 items-center gap-1">
                           {c.type === 'phone' && (
                             <>
-                              <button onClick={() => logAttemptOnContact(c.id, 'answered')} className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20" title="Answered">✓</button>
-                              <button onClick={() => logAttemptOnContact(c.id, 'no_answer')} className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-gray-50 text-gray-600 dark:bg-gray-800" title="No answer">⊘</button>
-                              <button onClick={() => logAttemptOnContact(c.id, 'switched_off')} className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-red-50 text-red-600 dark:bg-red-900/20" title="Off">✕</button>
+                              <button type="button" onClick={() => logAttemptOnContact(c.id, 'answered')} className={ROW_BTN}>Answered</button>
+                              <button type="button" onClick={() => logAttemptOnContact(c.id, 'no_answer')} className={ROW_BTN}>No answer</button>
+                              <button type="button" onClick={() => logAttemptOnContact(c.id, 'switched_off')} className={ROW_BTN}>Off</button>
                             </>
                           )}
-                          <button onClick={() => verifyContact(c.id)} className={`px-1.5 py-0.5 text-[10px] font-semibold rounded ${c.verified ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20' : 'bg-blue-50 text-blue-600 dark:bg-blue-900/20'}`}>
-                            {c.verified ? '✓ Verified' : 'Verify'}
-                          </button>
-                          <button onClick={() => deleteContact(c.id)} className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-red-50 text-red-600 dark:bg-red-900/20">Del</button>
+                          <button type="button" onClick={() => verifyContact(c.id)} className={ROW_BTN}>{c.verified ? 'Unverify' : 'Verify'}</button>
+                          <button type="button" onClick={() => deleteContact(c.id)} className="px-1.5 text-[12px] text-[var(--color-danger)] hover:underline">Remove</button>
                         </div>
                       </div>
                     ))}
@@ -484,60 +446,59 @@ const PakistanSkipTracing: React.FC<PakistanSkipTracingProps> = ({ cases, curren
                 )}
               </div>
 
-              {/* PK data sources reference */}
-              <div className="panel p-4">
-                <h3 className="text-sm font-bold mb-2">Pakistani Data Sources</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className={`${PANEL} p-3`}>
+                <h3 className={SECTION_TITLE}>Pakistani data sources</h3>
+                <p className="mb-2 text-[12px] text-text-tertiary">Reference list only. This screen does not query any of these sources.</p>
+                <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
                   {PK_DATA_SOURCES.map(s => (
-                    <div key={s.code} className="text-xs p-2 rounded-lg bg-[var(--color-bg-tertiary)]">
-                      <p className="font-bold">{s.label}</p>
-                      <p className="text-text-tertiary text-[10px] mt-0.5">{s.description}</p>
+                    <div key={s.code}>
+                      <dt className="text-[12px] font-medium text-text-primary">{s.label}</dt>
+                      <dd className="text-[12px] text-text-tertiary">{s.description}</dd>
                     </div>
                   ))}
-                </div>
+                </dl>
               </div>
 
-              {/* Trace attempts log */}
-              <div className="panel">
-                <div className="p-3 border-b border-[var(--color-border)] flex items-center justify-between">
-                  <h3 className="text-sm font-bold">Trace Attempts ({selectedAttempts.length})</h3>
-                  <button onClick={() => setShowAddAttempt(!showAddAttempt)} className="btn-secondary px-3 py-1.5 text-xs">+ Log Attempt</button>
+              <div className={PANEL}>
+                <div className="flex items-center justify-between border-b border-[var(--color-border)] px-3 py-2">
+                  <h3 className={SECTION_TITLE}>Trace attempts (<span className="font-mono">{selectedAttempts.length}</span>)</h3>
+                  <HeaderButton onClick={() => setShowAddAttempt(!showAddAttempt)} className="!h-8">Log attempt</HeaderButton>
                 </div>
                 {showAddAttempt && (
-                  <div className="p-3 border-b border-[var(--color-border)] bg-[var(--color-bg-tertiary)] space-y-2">
+                  <div className="space-y-2 border-b border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-3">
                     <div className="grid grid-cols-2 gap-2">
-                      <select value={attemptSource} onChange={e => setAttemptSource(e.target.value)} className="px-2 py-1.5 text-xs rounded">
+                      <select aria-label="Source" value={attemptSource} onChange={e => setAttemptSource(e.target.value)} className={FIELD}>
                         {PK_DATA_SOURCES.map(s => <option key={s.code} value={s.code}>{s.label}</option>)}
                       </select>
-                      <select value={attemptResult} onChange={e => setAttemptResult(e.target.value as TraceAttempt['result'])} className="px-2 py-1.5 text-xs rounded">
+                      <select aria-label="Result" value={attemptResult} onChange={e => setAttemptResult(e.target.value as TraceAttempt['result'])} className={FIELD}>
                         <option value="found">Found</option>
                         <option value="partial">Partial</option>
                         <option value="not_found">Not found</option>
                         <option value="restricted">Restricted access</option>
                       </select>
                     </div>
-                    <input value={attemptQuery} onChange={e => setAttemptQuery(e.target.value)} placeholder="What did you query? (CNIC / phone / name)" className="w-full px-2 py-1.5 text-xs rounded" />
-                    <textarea value={attemptData} onChange={e => setAttemptData(e.target.value)} rows={2} placeholder="What did you find?" className="w-full px-2 py-1.5 text-xs rounded resize-none" />
+                    <input aria-label="Query" value={attemptQuery} onChange={e => setAttemptQuery(e.target.value)} placeholder="What was queried (CNIC, phone or name)" className={`${FIELD} w-full`} />
+                    <textarea aria-label="Findings" value={attemptData} onChange={e => setAttemptData(e.target.value)} rows={2} placeholder="What was found" className={`${FIELD} w-full resize-none`} />
                     <div className="flex items-center gap-2">
-                      <input type="number" value={attemptCost} onChange={e => setAttemptCost(e.target.value)} placeholder="Cost (PKR, optional)" className="w-32 px-2 py-1.5 text-xs rounded" />
-                      <button onClick={handleAddAttempt} disabled={!attemptQuery} className="btn-primary px-3 py-1.5 text-xs disabled:opacity-40">Save Attempt</button>
-                      <button onClick={() => setShowAddAttempt(false)} className="btn-secondary px-3 py-1.5 text-xs">Cancel</button>
+                      <input aria-label="Cost in PKR" type="number" value={attemptCost} onChange={e => setAttemptCost(e.target.value)} placeholder="Cost (PKR, optional)" className={`${FIELD} w-40 font-mono`} />
+                      <HeaderButton primary onClick={handleAddAttempt} disabled={!attemptQuery} className="!h-8 disabled:opacity-40">Save attempt</HeaderButton>
+                      <HeaderButton onClick={() => setShowAddAttempt(false)} className="!h-8">Cancel</HeaderButton>
                     </div>
                   </div>
                 )}
                 {selectedAttempts.length === 0 ? (
-                  <p className="p-6 text-center text-xs text-text-tertiary">No trace attempts logged.</p>
+                  <p className={EMPTY_TEXT}>No trace attempts logged.</p>
                 ) : (
-                  <div className="divide-y divide-[var(--color-border)] max-h-[300px] overflow-y-auto">
+                  <div className="max-h-[300px] divide-y divide-[var(--color-border)] overflow-y-auto">
                     {selectedAttempts.map(a => (
-                      <div key={a.id} className="p-2.5 text-xs">
+                      <div key={a.id} className="px-3 py-2 text-[12px]">
                         <div className="flex items-center justify-between">
-                          <p className="font-semibold">{a.source} — <span className={a.result === 'found' ? 'text-emerald-600' : a.result === 'partial' ? 'text-amber-600' : 'text-red-600'}>{a.result}</span></p>
-                          <span className="text-[10px] text-text-tertiary">{formatDate(a.timestamp)}</span>
+                          <p className="font-medium text-text-primary">{a.source} · <span className={`rounded-sm px-1 ${RESULT_TONE[a.result]}`}>{a.result.replace('_', ' ')}</span></p>
+                          <span className="font-mono text-text-tertiary">{formatDate(a.timestamp)}</span>
                         </div>
-                        <p className="text-[11px] text-text-tertiary">Query: {a.query}</p>
-                        {a.data && <p className="text-[11px] mt-0.5">{a.data}</p>}
-                        <p className="text-[10px] text-text-tertiary mt-0.5">By {a.officerName}{a.cost ? ` • Cost: PKR ${a.cost}` : ''}</p>
+                        <p className="text-text-tertiary">Query: {a.query}</p>
+                        {a.data && <p className="mt-0.5 text-text-primary">{a.data}</p>}
+                        <p className="mt-0.5 text-text-tertiary">By {a.officerName}{a.cost ? <> · Cost <span className="font-mono text-text-primary">PKR {a.cost}</span></> : null}</p>
                       </div>
                     ))}
                   </div>

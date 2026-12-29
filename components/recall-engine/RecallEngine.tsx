@@ -1,9 +1,11 @@
 import React, { useState, useMemo } from 'react';
 import { EnrichedCase, User, Role, ActionType, CRMStatus } from '../../types';
-import { ICONS } from '../../constants';
 import { formatCurrency, formatDate } from '../../utils';
+import { PageHeader } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
-// ── Recall scoring — flag cases that need attention NOW ─────────────────────
+// Recall list: cases flagged by fixed rules over the case record (days since last action,
+// promise dates, contact status, age). Rule-based; no model or prediction is involved.
 type RecallReason =
   | 'no_action_7d'
   | 'no_action_14d'
@@ -27,11 +29,11 @@ const REASON_META: Record<RecallReason, { label: string; severity: 'urgent' | 'h
   no_action_14d:          { label: 'No action 14+ days',          severity: 'high',   weight: 25 },
   no_action_30d:          { label: 'No action 30+ days',          severity: 'urgent', weight: 50 },
   broken_ptp_overdue:     { label: 'PTP overdue',                  severity: 'urgent', weight: 60 },
-  ptp_due_today:          { label: 'PTP due TODAY',                severity: 'urgent', weight: 70 },
+  ptp_due_today:          { label: 'PTP due today',                severity: 'urgent', weight: 70 },
   ptp_due_3d:             { label: 'PTP due in 3 days',            severity: 'high',   weight: 30 },
   silent_60d:             { label: 'Debtor silent 60+ days',       severity: 'high',   weight: 35 },
   aging_critical:         { label: 'Case aging > 1 year',          severity: 'medium', weight: 15 },
-  high_value_no_contact:  { label: 'High value + non-contact',     severity: 'urgent', weight: 55 },
+  high_value_no_contact:  { label: 'High balance, non-contact',     severity: 'urgent', weight: 55 },
   cb_no_progress:         { label: 'CB status, no progress 14d',   severity: 'high',   weight: 30 },
 };
 
@@ -55,7 +57,7 @@ function flagCase(c: EnrichedCase): FlaggedCase | null {
   // Skip closed cases
   if ([CRMStatus.CLOSED, CRMStatus.WITHDRAWN, CRMStatus.WDS, CRMStatus.EXPIRE].includes(c.crmStatus)) return null;
 
-  const lastAction = (c.history || []).sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
+  const lastAction = [...(c.history || [])].sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
   const sinceLastAction = lastAction ? daysSince(lastAction.timestamp) : daysSince(c.creationDate);
   const sinceContact = daysSince(c.lastContactDate);
 
@@ -66,7 +68,7 @@ function flagCase(c: EnrichedCase): FlaggedCase | null {
     if (du !== null) {
       const paid = (c.history || []).some(a => a.type === ActionType.PAYMENT_RECEIVED && a.amountPaid && new Date(a.timestamp).getTime() >= new Date(ptp.timestamp).getTime());
       if (!paid) {
-        if (du < 0) reasons.push({ code: 'broken_ptp_overdue', label: REASON_META.broken_ptp_overdue.label, severity: 'urgent', detail: `Promised ${formatCurrency(ptp.promisedAmount!, c.loan.currency)} on ${formatDate(ptp.promisedDate)} — ${Math.abs(du)}d overdue` });
+        if (du < 0) reasons.push({ code: 'broken_ptp_overdue', label: REASON_META.broken_ptp_overdue.label, severity: 'urgent', detail: `Promised ${formatCurrency(ptp.promisedAmount!, c.loan.currency)} on ${formatDate(ptp.promisedDate)} , ${Math.abs(du)}d overdue` });
         else if (du === 0) reasons.push({ code: 'ptp_due_today', label: REASON_META.ptp_due_today.label, severity: 'urgent', detail: `${formatCurrency(ptp.promisedAmount!, c.loan.currency)} due today` });
         else if (du <= 3) reasons.push({ code: 'ptp_due_3d', label: REASON_META.ptp_due_3d.label, severity: 'high', detail: `${formatCurrency(ptp.promisedAmount!, c.loan.currency)} due in ${du}d` });
       }
@@ -74,16 +76,16 @@ function flagCase(c: EnrichedCase): FlaggedCase | null {
   }
 
   // No action staleness
-  if (sinceLastAction >= 30) reasons.push({ code: 'no_action_30d', label: REASON_META.no_action_30d.label, severity: 'urgent', detail: `${sinceLastAction} days no activity` });
-  else if (sinceLastAction >= 14) reasons.push({ code: 'no_action_14d', label: REASON_META.no_action_14d.label, severity: 'high', detail: `${sinceLastAction} days no activity` });
-  else if (sinceLastAction >= 7) reasons.push({ code: 'no_action_7d', label: REASON_META.no_action_7d.label, severity: 'medium', detail: `${sinceLastAction} days no activity` });
+  if (sinceLastAction >= 30) reasons.push({ code: 'no_action_30d', label: REASON_META.no_action_30d.label, severity: 'urgent', detail: `${sinceLastAction} days without a logged action` });
+  else if (sinceLastAction >= 14) reasons.push({ code: 'no_action_14d', label: REASON_META.no_action_14d.label, severity: 'high', detail: `${sinceLastAction} days without a logged action` });
+  else if (sinceLastAction >= 7) reasons.push({ code: 'no_action_7d', label: REASON_META.no_action_7d.label, severity: 'medium', detail: `${sinceLastAction} days without a logged action` });
 
   // Debtor silence
-  if (sinceContact >= 60) reasons.push({ code: 'silent_60d', label: REASON_META.silent_60d.label, severity: 'high', detail: `Debtor silent for ${sinceContact}d` });
+  if (sinceContact >= 60) reasons.push({ code: 'silent_60d', label: REASON_META.silent_60d.label, severity: 'high', detail: c.lastContactDate ? `Last contact ${sinceContact}d ago` : 'No contact date on record' });
 
   // High value + non-contact
   if (c.contactStatus === 'Non Contact' && c.loan.currentBalance > 50000) {
-    reasons.push({ code: 'high_value_no_contact', label: REASON_META.high_value_no_contact.label, severity: 'urgent', detail: `${formatCurrency(c.loan.currentBalance, c.loan.currency)} balance, untraceable` });
+    reasons.push({ code: 'high_value_no_contact', label: REASON_META.high_value_no_contact.label, severity: 'urgent', detail: `${formatCurrency(c.loan.currentBalance, c.loan.currency)} balance, contact status Non Contact` });
   }
 
   // CB no progress
@@ -110,8 +112,29 @@ interface RecallEngineProps {
   onSelectCase: (caseId: string) => void;
 }
 
+type Severity = 'urgent' | 'high' | 'medium';
+type SeverityFilter = 'all' | Severity;
+
+const SEVERITY_LABEL: Record<Severity, string> = { urgent: 'Urgent', high: 'High', medium: 'Medium' };
+const SEVERITY_TEXT: Record<Severity, string> = {
+  urgent: 'text-[var(--color-danger)]',
+  high: 'text-[var(--color-warning)]',
+  medium: 'text-text-secondary',
+};
+const SEVERITY_BAR: Record<Severity, string> = {
+  urgent: 'bg-[var(--color-danger)]',
+  high: 'bg-[var(--color-warning)]',
+  medium: 'bg-[var(--color-border-strong)]',
+};
+
+const FIELD_CLASS =
+  'rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-[13px] text-text-primary focus:border-[var(--color-accent)] focus:outline-none';
+
+const topSeverityOf = (f: FlaggedCase): Severity =>
+  f.reasons.some(r => r.severity === 'urgent') ? 'urgent' : f.reasons.some(r => r.severity === 'high') ? 'high' : 'medium';
+
 const RecallEngine: React.FC<RecallEngineProps> = ({ cases, currentUser, onSelectCase }) => {
-  const [filterSeverity, setFilterSeverity] = useState<'all' | 'urgent' | 'high' | 'medium'>('all');
+  const [filterSeverity, setFilterSeverity] = useState<SeverityFilter>('all');
   const [filterReason, setFilterReason] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [filterOfficerId, setFilterOfficerId] = useState<string>('all');
@@ -147,10 +170,15 @@ const RecallEngine: React.FC<RecallEngineProps> = ({ cases, currentUser, onSelec
     const urgent = flagged.filter(f => f.reasons.some(r => r.severity === 'urgent')).length;
     const high = flagged.filter(f => f.reasons.some(r => r.severity === 'high') && !f.reasons.some(r => r.severity === 'urgent')).length;
     const medium = flagged.filter(f => f.reasons.every(r => r.severity === 'medium')).length;
-    const totalBalance = flagged.reduce((s, f) => s + f.case.loan.currentBalance, 0);
+    // Balances are kept per currency: amounts in different currencies are never added together.
+    const balanceByCurrency: Record<string, number> = {};
+    flagged.forEach(f => {
+      const currency = f.case.loan.currency || 'AED';
+      balanceByCurrency[currency] = (balanceByCurrency[currency] || 0) + f.case.loan.currentBalance;
+    });
     const ptpToday = flagged.filter(f => f.reasons.some(r => r.code === 'ptp_due_today')).length;
     const overduePtp = flagged.filter(f => f.reasons.some(r => r.code === 'broken_ptp_overdue')).length;
-    return { total: flagged.length, urgent, high, medium, totalBalance, ptpToday, overduePtp };
+    return { total: flagged.length, urgent, high, medium, balanceByCurrency, ptpToday, overduePtp };
   }, [flagged]);
 
   const officers = useMemo(() => {
@@ -158,107 +186,107 @@ const RecallEngine: React.FC<RecallEngineProps> = ({ cases, currentUser, onSelec
     return Array.from(ids);
   }, [myCases]);
 
-  const severityColor: Record<string, string> = {
-    urgent: 'bg-red-500 text-white',
-    high: 'bg-orange-500 text-white',
-    medium: 'bg-amber-500 text-white',
-  };
-  const severityBadge: Record<string, string> = {
-    urgent: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-    high: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-    medium: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  };
+  const balanceEntries = Object.entries(stats.balanceByCurrency);
 
   return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            {ICONS.bell('w-7 h-7')}
-            Recall Engine
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Auto-flagged cases needing attention now</p>
-        </div>
+    <div className="space-y-5 animate-page-enter">
+      <PageHeader
+        title="Recall list"
+        meta="Open cases flagged by fixed rules: days without action, promise dates, contact status and case age."
+      />
+
+      <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-3 lg:grid-cols-6`}>
+        <KpiCell label="Flagged cases" value={stats.total} />
+        <KpiCell label="Urgent" value={stats.urgent} tone={stats.urgent > 0 ? 'bad' : undefined} />
+        <KpiCell label="High" value={stats.high} tone={stats.high > 0 ? 'warn' : undefined} />
+        <KpiCell label="Medium" value={stats.medium} />
+        <KpiCell label="PTP due today" value={stats.ptpToday} />
+        <KpiCell label="PTP overdue" value={stats.overduePtp} tone={stats.overduePtp > 0 ? 'bad' : undefined} />
       </div>
 
-      {/* KPI strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-        {[
-          { label: 'Flagged', value: stats.total, color: 'text-text-primary' },
-          { label: 'Urgent', value: stats.urgent, color: 'text-red-600' },
-          { label: 'High', value: stats.high, color: 'text-orange-600' },
-          { label: 'Medium', value: stats.medium, color: 'text-amber-600' },
-          { label: 'PTP Due Today', value: stats.ptpToday, color: 'text-red-600' },
-          { label: 'PTP Overdue', value: stats.overduePtp, color: 'text-red-600' },
-          { label: 'At Risk', value: formatCurrency(stats.totalBalance, 'AED'), color: 'text-text-primary' },
-        ].map(k => (
-          <div key={k.label} className="panel p-3">
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-base font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </div>
-        ))}
-      </div>
+      {balanceEntries.length > 0 && (
+        <p className="text-[13px] text-text-secondary">
+          Outstanding balance on flagged cases:{' '}
+          <span className="font-mono text-text-primary">
+            {balanceEntries.map(([currency, amount]) => formatCurrency(amount, currency)).join(' · ')}
+          </span>
+        </p>
+      )}
 
-      {/* Filters */}
-      <div className="flex items-center gap-2 flex-wrap">
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search debtor / account..." className="px-3 py-2 text-sm rounded-lg flex-1 min-w-[200px]" />
-        <select value={filterSeverity} onChange={e => setFilterSeverity(e.target.value as any)} className="px-3 py-2 text-sm rounded-lg">
-          <option value="all">All Severities</option>
-          <option value="urgent">🔴 Urgent only</option>
-          <option value="high">🟠 High only</option>
-          <option value="medium">🟡 Medium only</option>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder="Search debtor or account"
+          aria-label="Search debtor or account"
+          className={`${FIELD_CLASS} min-w-[200px] flex-1`}
+        />
+        <select aria-label="Severity" value={filterSeverity} onChange={e => setFilterSeverity(e.target.value as SeverityFilter)} className={FIELD_CLASS}>
+          <option value="all">All severities</option>
+          <option value="urgent">Urgent</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
         </select>
-        <select value={filterReason} onChange={e => setFilterReason(e.target.value)} className="px-3 py-2 text-sm rounded-lg">
-          <option value="all">All Reasons</option>
+        <select aria-label="Reason" value={filterReason} onChange={e => setFilterReason(e.target.value)} className={FIELD_CLASS}>
+          <option value="all">All reasons</option>
           {Object.entries(REASON_META).map(([code, m]) => <option key={code} value={code}>{m.label}</option>)}
         </select>
         {currentUser.role !== Role.OFFICER && (
-          <select value={filterOfficerId} onChange={e => setFilterOfficerId(e.target.value)} className="px-3 py-2 text-sm rounded-lg">
-            <option value="all">All Officers</option>
+          <select aria-label="Officer" value={filterOfficerId} onChange={e => setFilterOfficerId(e.target.value)} className={FIELD_CLASS}>
+            <option value="all">All officers</option>
             {officers.map(id => <option key={id} value={id}>{id}</option>)}
           </select>
         )}
       </div>
 
-      {/* Flagged list */}
       {filtered.length === 0 ? (
-        <div className="panel p-12 text-center">
-          <p className="text-text-secondary text-sm">No cases need attention. ✓ Team is on top of things.</p>
+        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-12 text-center">
+          <p className="text-[13px] text-text-secondary">
+            {flagged.length === 0 ? 'No open cases match a recall rule.' : 'No flagged cases match these filters.'}
+          </p>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
           {filtered.slice(0, 100).map(f => {
-            const topSeverity = f.reasons.find(r => r.severity === 'urgent') || f.reasons.find(r => r.severity === 'high') || f.reasons[0];
+            const severity = topSeverityOf(f);
             return (
-              <div
+              <button
                 key={f.case.id}
+                type="button"
                 onClick={() => onSelectCase(f.case.id)}
-                className="panel p-4 cursor-pointer hover:bg-[var(--color-bg-muted)] flex items-start gap-4"
+                className="flex w-full items-stretch gap-3 border-b border-[var(--color-border)] px-4 py-3 text-left last:border-b-0 hover:bg-[var(--color-bg-tertiary)]"
               >
-                <div className={`w-2 self-stretch rounded-full ${topSeverity.severity === 'urgent' ? 'bg-red-500' : topSeverity.severity === 'high' ? 'bg-orange-500' : 'bg-amber-500'}`} />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-3 flex-wrap">
-                    <div>
-                      <p className="text-sm font-bold">{f.case.debtor.name}</p>
-                      <p className="text-[11px] text-text-tertiary">{f.case.loan.bank} • {f.case.loan.accountNumber} • {formatCurrency(f.case.loan.currentBalance, f.case.loan.currency)}</p>
+                <span className={`w-0.5 shrink-0 rounded-full ${SEVERITY_BAR[severity]}`} aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-medium text-text-primary">{f.case.debtor.name}</p>
+                      <p className="text-[12px] text-text-tertiary">
+                        {f.case.loan.bank} · <span className="font-mono">{f.case.loan.accountNumber}</span>
+                      </p>
                     </div>
-                    <span className={`px-2.5 py-1 text-[11px] font-bold rounded-full ${severityColor[topSeverity.severity]}`}>
-                      Priority {f.priority}
-                    </span>
+                    <div className="shrink-0 text-right">
+                      <p className="font-mono text-[14px] text-text-primary">{formatCurrency(f.case.loan.currentBalance, f.case.loan.currency)}</p>
+                      <p className={`text-[12px] font-medium ${SEVERITY_TEXT[severity]}`}>{SEVERITY_LABEL[severity]}</p>
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5 mt-2">
+                  <ul className="mt-1.5 space-y-0.5">
                     {f.reasons.map((r, i) => (
-                      <div key={i} className="flex items-center gap-1.5">
-                        <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${severityBadge[r.severity]}`}>{r.label}</span>
-                        <span className="text-[10px] text-text-tertiary">{r.detail}</span>
-                      </div>
+                      <li key={i} className="text-[12px]">
+                        <span className={`font-medium ${SEVERITY_TEXT[r.severity]}`}>{r.label}</span>
+                        <span className="text-text-tertiary"> · {r.detail}</span>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 </div>
-              </div>
+              </button>
             );
           })}
-          {filtered.length > 100 && <p className="text-center text-xs text-text-tertiary">Showing top 100 of {filtered.length}</p>}
+          {filtered.length > 100 && (
+            <p className="border-t border-[var(--color-border)] px-4 py-2.5 text-center text-[12px] text-text-tertiary">
+              Showing the first 100 of {filtered.length}.
+            </p>
+          )}
         </div>
       )}
     </div>

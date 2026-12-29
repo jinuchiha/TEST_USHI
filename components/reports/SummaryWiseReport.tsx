@@ -60,12 +60,12 @@ const SummaryWiseReport: React.FC<Props> = ({ allCases, coordinators }) => {
       const wip = cases.filter(c => c.crmStatus === CRMStatus.WIP).length;
 
       // Negotiation Amount (sum of promised amounts from PTP actions)
-      const negoAmount = cases.flatMap(c => c.history).filter(h => h.promisedAmount && h.promisedAmount > 0).reduce((s, h) => s + (h.promisedAmount || 0), 0);
+      const negoAmount = cases.reduce((sum, c) => sum + c.history.reduce((s, h) => s + convertToAED(h.promisedAmount && h.promisedAmount > 0 ? h.promisedAmount : 0, c.loan?.currency || 'AED'), 0), 0);
 
       // Ongoing PTP = total promised but not yet paid
       const ongoingPtp = cases.filter(c => c.crmStatus === CRMStatus.PTP).reduce((s, c) => {
         const ptpActions = c.history.filter(h => h.promisedAmount && h.promisedAmount > 0);
-        return s + ptpActions.reduce((sum, h) => sum + (h.promisedAmount || 0), 0);
+        return s + ptpActions.reduce((sum, h) => sum + convertToAED(h.promisedAmount || 0, c.loan?.currency || 'AED'), 0);
       }, 0);
 
       // Paid this month

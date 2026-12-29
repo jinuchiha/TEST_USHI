@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { EnrichedCase, User, CRMStatus } from '../../types';
-import { formatCurrency } from '../../utils';
+import { formatCurrency, sumInAED } from '../../utils';
 import { PageHeader } from '../shared/PageHeader';
 
 interface Props {
@@ -22,12 +22,16 @@ const KanbanBoard: React.FC<Props> = ({ cases, onSelectCase, currentUser }) => {
   const [draggedCase, setDraggedCase] = useState<string | null>(null);
 
   const columns = useMemo(() => {
-    return STAGES.map(stage => ({
-      ...stage,
-      cases: cases.filter(c => c.crmStatus === stage.key).slice(0, 20), // Limit per column for performance
-      total: cases.filter(c => c.crmStatus === stage.key).length,
-      balance: cases.filter(c => c.crmStatus === stage.key).reduce((s, c) => s + (c.loan?.currentBalance || 0), 0),
-    }));
+    return STAGES.map(stage => {
+      const stageCases = cases.filter(c => c.crmStatus === stage.key);
+      return {
+        ...stage,
+        cases: stageCases.slice(0, 20), // Limit per column for performance
+        total: stageCases.length,
+        // Cards show each loan in its own currency; the column total is converted to AED.
+        balance: sumInAED(stageCases, c => c.loan?.currentBalance, c => c.loan?.currency),
+      };
+    });
   }, [cases]);
 
   const activeCount = cases.filter(c => !['Closed', 'Withdrawn'].includes(c.crmStatus)).length;
@@ -53,7 +57,7 @@ const KanbanBoard: React.FC<Props> = ({ cases, onSelectCase, currentUser }) => {
                 <span className="text-[13px] font-medium text-text-primary">{col.label}</span>
                 <span className="font-mono text-[12px] text-text-secondary">{col.total}</span>
               </div>
-              <p className="mt-0.5 text-[11px] text-text-tertiary"><span className="font-mono text-text-secondary">{formatCurrency(col.balance, 'AED')}</span> outstanding</p>
+              <p className="mt-0.5 text-[11px] text-text-tertiary"><span className="font-mono text-text-secondary">{formatCurrency(col.balance, 'AED')}</span> outstanding, AED equivalent</p>
             </div>
 
             {/* Cards */}

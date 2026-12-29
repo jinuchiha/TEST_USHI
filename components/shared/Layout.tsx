@@ -3,6 +3,7 @@ import { User, NavItem as NavItemType, Role, HelpRequest, Notification } from '.
 import { ICONS } from '../../constants';
 import Avatar from './Avatar';
 import ToggleSwitch from './ToggleSwitch';
+import { useDialogFocus } from '../../src/contexts/FeedbackContext';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -52,7 +53,7 @@ const NavItem: React.FC<{
     }, [isChildActive]);
 
     if (item.isHeading) {
-        return <h3 className="px-5 pt-5 pb-1.5 text-[11px] font-medium uppercase tracking-[0.09em] text-white/40">{item.label}</h3>
+        return <h3 className="px-5 pt-5 pb-1.5 text-[11px] font-medium tracking-[0.02em] text-white/40">{item.label}</h3>
     }
 
     const isDirectlyActive = activeView === item.view;
@@ -151,17 +152,17 @@ const Sidebar: React.FC<{
                     <span className="text-[15px] font-semibold tracking-tight text-white">RecoVantage</span>
                 </button>
               </div>
-            <nav className="flex-1 py-2 overflow-y-auto">
-                <ul>
+            <nav className="rv-nav-scroll min-h-0 flex-1 overflow-y-auto pt-2">
+                <ul className="pb-8">
                     {filteredNavItems.map((item, index) => (
                         <NavItem key={index} item={item} activeView={activeView} setActiveView={setActiveView} totalCasesCount={totalCasesCount} onClose={onClose} />
                     ))}
                 </ul>
             </nav>
-            <div className="p-3 border-t border-white/10">
+            <div className="shrink-0 p-3 border-t border-white/10">
               <button onClick={onRequestHelp} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg text-[var(--color-sidebar-text)] hover:text-white hover:bg-white/5 transition-colors duration-150">
                 {ICONS.help('w-4 h-4')}
-                <span>Request Assistance</span>
+                <span>Request assistance</span>
               </button>
             </div>
         </>
@@ -302,17 +303,17 @@ const Header: React.FC<{
               {currentUser.role === Role.OFFICER && onCheckOut && (
                 <div className="hidden sm:flex items-center gap-2">
                   {showCheckoutConfirm ? (
-                    <div role="alertdialog" aria-modal="true" aria-labelledby="checkout-confirm-label" className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/20 dark:border-red-800">
-                      <p id="checkout-confirm-label" className="text-xs text-red-600 dark:text-red-400">Confirm check-out?</p>
+                    <div role="group" aria-labelledby="checkout-confirm-label" className="flex h-9 items-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3">
+                      <p id="checkout-confirm-label" className="text-xs text-text-primary">Confirm check-out?</p>
                       <button
-                        onClick={() => { onCheckOut(); onLogout(); setShowCheckoutConfirm(false); }}
-                        className="text-xs font-bold text-white bg-red-600 hover:bg-red-700 px-2 py-0.5 rounded"
+                        onClick={() => { onLogout(); setShowCheckoutConfirm(false); }}
+                        className="rounded bg-[var(--color-danger)] px-2 py-0.5 text-xs font-medium text-[var(--color-on-accent)] hover:opacity-90"
                       >
                         Confirm
                       </button>
                       <button
                         onClick={() => setShowCheckoutConfirm(false)}
-                        className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+                        className="text-xs font-medium text-text-secondary hover:underline"
                       >
                         Cancel
                       </button>
@@ -336,7 +337,7 @@ const Header: React.FC<{
                 title={lang === 'en' ? 'Switch to Arabic (RTL)' : 'Switch to English (LTR)'}
                 aria-label={`Switch to ${lang === 'en' ? 'Arabic' : 'English'}`}
                 aria-pressed={lang === 'ar'}
-                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-input)] text-text-secondary hover:text-text-primary transition-colors"
+                className="hidden h-9 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 font-mono text-xs font-medium text-text-secondary hover:text-text-primary sm:inline-flex"
               >
                 {lang === 'en' ? 'AR' : 'EN'}
               </button>
@@ -344,8 +345,8 @@ const Header: React.FC<{
               {onExportBackup && (
                 <button
                   onClick={onExportBackup}
-                  title="Export Backup"
-                  aria-label="Export Backup"
+                  title="Export backup"
+                  aria-label="Export backup"
                   className="grid h-9 w-9 place-items-center rounded-md text-text-secondary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary"
                 >
                   <svg aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -358,12 +359,12 @@ const Header: React.FC<{
               {isAdmin && (
                   <div className="relative" ref={helpRequestsRef}>
                       <HeaderButton onClick={() => setShowHelpRequests(!showHelpRequests)} hasBadge={notificationStats.pending.length > 0}>
-                         {ICONS.bell('h-6 w-6')}
+                         {ICONS.bell('h-5 w-5')}
                       </HeaderButton>
                       {showHelpRequests && (
                         <div className="absolute right-0 mt-3 w-80 panel z-50 overflow-hidden flex flex-col max-h-[60vh]">
                             <div className="p-4 border-b border-[var(--color-border)]">
-                                <h3 className="font-semibold text-text-primary">Help Requests</h3>
+                                <h3 className="text-sm font-semibold text-text-primary">Help requests</h3>
                             </div>
                             <div className="overflow-y-auto">
                                 {notificationStats.pending.length > 0 ? (
@@ -374,7 +375,7 @@ const Header: React.FC<{
                                                 <div className="flex-1">
                                                     <p className="text-sm font-semibold">{req.userName} <span className="font-normal text-xs text-text-secondary">({req.userRole})</span></p>
                                                     <p className="text-sm mt-1">{req.query}</p>
-                                                    <button onClick={() => onResolveHelpRequest(req.userId)} className="mt-2 text-xs font-bold text-success bg-success/10 px-2 py-1 rounded-md hover:bg-success/20">Mark Resolved</button>
+                                                    <button onClick={() => onResolveHelpRequest(req.userId)} className="mt-2 rounded-md border border-[var(--color-border-strong)] px-2 py-1 text-xs font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)]">Mark resolved</button>
                                                 </div>
                                             </div>
                                         </div>
@@ -383,7 +384,7 @@ const Header: React.FC<{
                                     <p className="p-8 text-center text-sm text-text-secondary">No pending requests.</p>
                                 )}
                             </div>
-                            <div className="p-2 border-t border-[var(--color-border)] text-center bg-black/20">
+                            <div className="border-t border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-2 text-center">
                                 <p className="text-xs text-text-secondary">Resolved today: {notificationStats.resolvedByMeToday}</p>
                             </div>
                         </div>
@@ -393,7 +394,7 @@ const Header: React.FC<{
               {currentUser.role === Role.OFFICER && (
                 <div className="relative" ref={officerNotificationsRef}>
                     <HeaderButton onClick={() => setShowOfficerNotifications(prev => !prev)} hasBadge={unreadCount > 0}>
-                        {ICONS.bell('h-6 w-6')}
+                        {ICONS.bell('h-5 w-5')}
                         {unreadCount > 0 && (
                             <span className="sr-only">{unreadCount} unread notifications</span>
                         )}
@@ -401,7 +402,7 @@ const Header: React.FC<{
                     {showOfficerNotifications && (
                         <div className="absolute right-0 mt-3 w-[min(24rem,calc(100vw-1rem))] panel z-50 flex flex-col max-h-[80vh]">
                             <div className="p-4 border-b border-[var(--color-border)]">
-                                <h3 className="font-semibold text-text-primary">Notifications</h3>
+                                <h3 className="text-sm font-semibold text-text-primary">Notifications</h3>
                             </div>
                             <div className="overflow-y-auto">
                                 {officerNotifications.length > 0 ? (
@@ -410,8 +411,8 @@ const Header: React.FC<{
                                             <div className="flex justify-between items-start">
                                                 <p className="text-sm font-semibold">{n.senderName}</p>
                                                 <div className="flex items-center gap-2">
-                                                    {n.priority === 'Urgent' && <span className="text-xs font-bold text-danger bg-danger/10 px-2 py-0.5 rounded-full">URGENT</span>}
-                                                    {n.isTask && <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${n.taskStatus === 'done' ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'}`}>{n.taskStatus === 'done' ? 'Done' : 'Pending'}</span>}
+                                                    {n.priority === 'Urgent' && <span className="rounded-sm bg-[var(--color-danger-light)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-danger)]">Urgent</span>}
+                                                    {n.isTask && <span className={`rounded-sm px-1.5 py-0.5 text-xs font-medium ${n.taskStatus === 'done' ? 'bg-[var(--color-success-light)] text-[var(--color-success)]' : 'bg-[var(--color-warning-light)] text-[var(--color-warning)]'}`}>{n.taskStatus === 'done' ? 'Done' : 'Pending'}</span>}
                                                 </div>
                                             </div>
                                             <p className="text-xs text-text-secondary">{new Date(n.timestamp).toLocaleString()}</p>
@@ -431,7 +432,7 @@ const Header: React.FC<{
                                                     placeholder="Reply..."
                                                     value={replyMessages[n.id] || ''}
                                                     onChange={(e) => handleReplyChange(n.id, e.target.value)}
-                                                    className="flex-grow text-sm rounded-xl p-1.5"
+                                                    className="flex-grow rounded-md p-1.5 text-sm"
                                                 />
                                                 <button onClick={() => handleSendReply(n.id)} className="px-3 py-1.5 text-xs btn-primary">Send</button>
                                             </div>
@@ -456,12 +457,12 @@ const Header: React.FC<{
                   {isProfileOpen && (
                      <div className="absolute right-0 mt-3 w-64 panel z-50 overflow-hidden">
                         <div className="p-4 text-center border-b border-[var(--color-border)]">
-                           <p className="font-bold text-lg text-text-primary">{currentTime.toLocaleTimeString()}</p>
+                           <p className="font-mono text-lg font-medium text-text-primary">{currentTime.toLocaleTimeString()}</p>
                            <p className="text-xs text-text-secondary">{currentTime.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
                         </div>
                         <div className="p-2">
-                           <button onClick={onLogout} className="w-full text-left flex items-center gap-3 px-3 py-2 text-sm text-text-primary rounded-xl hover:bg-[var(--color-bg-input)]">
-                              {ICONS.logout('w-5 h-5 text-danger')} Logout
+                           <button onClick={onLogout} className="w-full text-left flex items-center gap-3 px-3 py-2 text-sm text-text-primary rounded-md hover:bg-[var(--color-bg-tertiary)]">
+                              {ICONS.logout('w-5 h-5 text-text-secondary')} Log out
                            </button>
                         </div>
                      </div>
@@ -496,6 +497,9 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
     localStorage.setItem('rv_lang', lang);
   }, [lang]);
 
+  const closeHelpModal = useCallback(() => setIsHelpModalOpen(false), []);
+  const helpDialogRef = useDialogFocus<HTMLDivElement>({ isOpen: isHelpModalOpen, onClose: closeHelpModal });
+
   const handleToggleLang = () => {
     setLang(prev => prev === 'en' ? 'ar' : 'en');
   };
@@ -521,14 +525,13 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
     <>
     <a
       href="#main-content"
-      className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[9999] focus:px-4 focus:py-2 focus:rounded focus:text-sm focus:font-semibold"
-      style={{ background: '#F28C28', color: '#fff' }}
+      className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[9999] focus:px-4 focus:py-2 focus:rounded focus:bg-[var(--color-accent)] focus:text-sm focus:font-semibold focus:text-[var(--color-on-accent)]"
     >
       Skip to main content
     </a>
     <div className="flex h-[100dvh] bg-background text-text-primary">
        <div 
-            className={`fixed inset-0 bg-black/30 backdrop-blur-sm z-30 lg:hidden transition-opacity duration-300 ease-in-out ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+            className={`fixed inset-0 bg-[var(--color-scrim)] z-30 lg:hidden transition-opacity duration-300 ease-in-out ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
             onClick={() => setIsSidebarOpen(false)}
             aria-hidden="true"
         />
@@ -564,31 +567,31 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
                 lang={lang}
                 onToggleLang={handleToggleLang}
             />
-            <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto px-4 pb-6 pt-4 sm:px-6">
+            <main id="main-content" tabIndex={-1} className="rv-main flex-1 overflow-y-auto px-4 pt-4 sm:px-6">
                 {children}
             </main>
        </div>
     </div>
 
     {isHelpModalOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex justify-center items-center p-4">
-            <div role="dialog" aria-modal="true" aria-labelledby="help-modal-title" className="panel w-full max-w-lg overflow-hidden" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-scrim)] p-4" onClick={() => setIsHelpModalOpen(false)}>
+            <div ref={helpDialogRef} role="dialog" aria-modal="true" aria-labelledby="help-modal-title" className="panel w-full max-w-lg overflow-hidden" onClick={e => e.stopPropagation()}>
                 <div className="flex justify-between items-center p-4 border-b border-[var(--color-border)]">
-                    <h2 id="help-modal-title" className="text-xl font-bold">Request Assistance</h2>
-                    <button onClick={() => setIsHelpModalOpen(false)} aria-label="Close help dialog" className="opacity-80 hover:opacity-100">
-                        {ICONS.close('h-6 w-6')}
+                    <h2 id="help-modal-title" className="text-[17px] font-semibold text-text-primary">Request assistance</h2>
+                    <button onClick={() => setIsHelpModalOpen(false)} aria-label="Close help dialog" className="grid h-8 w-8 place-items-center rounded-md text-text-secondary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary">
+                        {ICONS.close('h-5 w-5')}
                     </button>
                 </div>
                 <div className="p-6 space-y-4 bg-[var(--color-bg-secondary)]">
                     <div>
-                        <label htmlFor="help-query" className="block text-sm font-medium text-text-secondary mb-2 ml-2">Please describe your issue</label>
+                        <label htmlFor="help-query" className="mb-2 block text-sm font-medium text-text-secondary">Describe the issue</label>
                         <textarea 
                             id="help-query"
                             value={helpQuery} 
                             onChange={e => setHelpQuery(e.target.value)} 
                             placeholder="Example: I'm unable to find case MA12345..." 
                             rows={4} 
-                            className="mt-1 block w-full shadow-sm sm:text-sm p-3" 
+                            className="mt-1 block w-full p-3 sm:text-sm" 
                             required>
                         </textarea>
                     </div>
@@ -598,7 +601,7 @@ const Layout: React.FC<LayoutProps> = ({ children, currentUser, onLogout, navIte
                         Cancel
                     </button>
                     <button onClick={handleHelpSubmit} className="btn-primary px-4 py-2 text-sm">
-                        Submit Request
+                        Send request
                     </button>
                 </div>
             </div>

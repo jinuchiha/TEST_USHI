@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { EnrichedCase, User, Role, ActionType, CRMStatus } from '../../types';
-import { ICONS } from '../../constants';
 import { formatCurrency } from '../../utils';
+import { PageHeader } from '../shared/PageHeader';
+import { KPI_GRID_CLASS } from '../shared/KpiCell';
 
-// ── Daily Focus — Officer's prioritized worklist for today ──────────────────
-// Sorts cases by ACTIONABILITY, not just status. Tells officer what to do NOW.
+// Daily focus: a rule-based worklist. Each case is matched against fixed rules (promise due,
+// callback due, days since contact, case age) in priority order. No model or prediction is involved.
 
 type FocusReason =
   | 'ptp_today'
@@ -70,9 +71,9 @@ function buildFocus(c: EnrichedCase): FocusItem | null {
   if (ptp && !ptpPaid && ptpDue === 0) {
     return {
       case: c, reason: 'ptp_today', priority: 100,
-      badge: '⏰ PTP TODAY',
+      badge: 'Promise due today',
       description: `${formatCurrency(ptp.promisedAmount!, c.loan.currency)} promised today`,
-      suggestedAction: 'Call before noon — confirm payment in same call. Get bank reference number.',
+      suggestedAction: 'Call to confirm the payment and ask for the bank reference number.',
     };
   }
 
@@ -80,9 +81,9 @@ function buildFocus(c: EnrichedCase): FocusItem | null {
   if (ptp && !ptpPaid && ptpDue !== null && ptpDue < 0) {
     return {
       case: c, reason: 'ptp_overdue', priority: 95,
-      badge: '🚨 PTP OVERDUE',
-      description: `Broke promise ${Math.abs(ptpDue)}d ago`,
-      suggestedAction: 'Aggressive recall. No more verbal commitments — demand cash now or escalate.',
+      badge: 'Promise overdue',
+      description: `Promise to pay missed ${Math.abs(ptpDue)}d ago, no payment logged since`,
+      suggestedAction: 'Call about the missed promise and agree a new dated commitment, or escalate.',
     };
   }
 
@@ -90,9 +91,9 @@ function buildFocus(c: EnrichedCase): FocusItem | null {
   if (lastCallback && callbackDue === 0) {
     return {
       case: c, reason: 'callback_today', priority: 90,
-      badge: '📞 CALLBACK TODAY',
-      description: `You scheduled callback for today`,
-      suggestedAction: 'You promised to call. Honor it — reliability builds trust with debtor.',
+      badge: 'Callback today',
+      description: 'A callback is scheduled for today',
+      suggestedAction: 'Make the scheduled call.',
     };
   }
 
@@ -100,9 +101,9 @@ function buildFocus(c: EnrichedCase): FocusItem | null {
   if (lastCallback && callbackDue !== null && callbackDue < 0 && callbackDue > -7) {
     return {
       case: c, reason: 'callback_overdue', priority: 85,
-      badge: '⚠️ MISSED CALLBACK',
+      badge: 'Missed callback',
       description: `Callback was due ${Math.abs(callbackDue)}d ago`,
-      suggestedAction: 'Apologize for delay, immediately reschedule. Don\'t let pattern continue.',
+      suggestedAction: 'Call now or set a new callback date.',
     };
   }
 
@@ -110,9 +111,9 @@ function buildFocus(c: EnrichedCase): FocusItem | null {
   if (ptp && !ptpPaid && ptpDue !== null && ptpDue >= 1 && ptpDue <= 2 && sinceContact > 5) {
     return {
       case: c, reason: 'ptp_at_risk', priority: 75,
-      badge: '⚠️ PTP AT RISK',
-      description: `${formatCurrency(ptp.promisedAmount!, c.loan.currency)} due in ${ptpDue}d, silent ${sinceContact}d`,
-      suggestedAction: 'Pre-confirmation call. Verify debtor still intends to pay tomorrow.',
+      badge: 'Promise due soon, no recent contact',
+      description: `${formatCurrency(ptp.promisedAmount!, c.loan.currency)} due in ${ptpDue}d, last contact ${sinceContact}d ago`,
+      suggestedAction: 'Call to confirm the promised payment is still planned.',
     };
   }
 
@@ -120,9 +121,9 @@ function buildFocus(c: EnrichedCase): FocusItem | null {
   if (caseAge < 14 && history.length === 0 && c.loan.currentBalance > 30000) {
     return {
       case: c, reason: 'fresh_high_value', priority: 70,
-      badge: '💰 FRESH CASE',
-      description: `${formatCurrency(c.loan.currentBalance, c.loan.currency)} • never contacted`,
-      suggestedAction: 'First contact crucial. Set tone: professional, firm, document-driven.',
+      badge: 'New case, not contacted',
+      description: `${formatCurrency(c.loan.currentBalance, c.loan.currency)}, no actions logged`,
+      suggestedAction: 'Make the first contact.',
     };
   }
 
@@ -130,9 +131,9 @@ function buildFocus(c: EnrichedCase): FocusItem | null {
   if (sinceContact <= 3 && c.contactStatus === 'Contact' && totalPayments === 0) {
     return {
       case: c, reason: 'just_engaged', priority: 60,
-      badge: '✅ ENGAGED',
-      description: `Last contact ${sinceContact}d ago — momentum window`,
-      suggestedAction: 'Strike while warm. Push for PTP commitment + bank transfer reference today.',
+      badge: 'Recently in contact',
+      description: `Last contact ${sinceContact}d ago, no payment logged yet`,
+      suggestedAction: 'Follow up and ask for a dated promise to pay.',
     };
   }
 
@@ -140,9 +141,9 @@ function buildFocus(c: EnrichedCase): FocusItem | null {
   if (caseAge > 180 && totalPayments === 0 && sinceContact < 30) {
     return {
       case: c, reason: 'aged_settlement', priority: 50,
-      badge: '💼 SETTLE NOW',
-      description: `${caseAge}d old, no payments — settlement window`,
-      suggestedAction: 'Send formal settlement offer (60-70%). Make 7-day deadline.',
+      badge: 'Old case, no payments',
+      description: `${caseAge}d old, no payments logged`,
+      suggestedAction: 'Review for a settlement offer under the bank\'s approved terms.',
     };
   }
 
@@ -150,9 +151,9 @@ function buildFocus(c: EnrichedCase): FocusItem | null {
   if (c.contactStatus === 'Contact' && sinceContact > 14 && sinceContact < 60) {
     return {
       case: c, reason: 'silent_alert', priority: 40,
-      badge: '📵 GONE QUIET',
-      description: `Was reachable, silent ${sinceContact}d`,
-      suggestedAction: 'Try alt number, WhatsApp, family contact. Don\'t lose them.',
+      badge: 'No recent contact',
+      description: `Marked as contactable, last contact ${sinceContact}d ago`,
+      suggestedAction: 'Try the other numbers on file.',
     };
   }
 
@@ -164,6 +165,15 @@ interface DailyFocusProps {
   currentUser: User;
   onSelectCase: (caseId: string) => void;
 }
+
+/** Overdue and due-today rows carry a real state; everything else is drawn in ink. */
+const REASON_TONE: Partial<Record<FocusReason, string>> = {
+  ptp_overdue: 'text-[var(--color-danger)]',
+  callback_overdue: 'text-[var(--color-danger)]',
+  ptp_today: 'text-[var(--color-warning)]',
+  callback_today: 'text-[var(--color-warning)]',
+  ptp_at_risk: 'text-[var(--color-warning)]',
+};
 
 const DailyFocus: React.FC<DailyFocusProps> = ({ cases, currentUser, onSelectCase }) => {
   const [filter, setFilter] = useState<'all' | FocusReason>('all');
@@ -187,104 +197,111 @@ const DailyFocus: React.FC<DailyFocusProps> = ({ cases, currentUser, onSelectCas
   }, [focusList, filter]);
 
   const stats = useMemo(() => {
-    const today = focusList.filter(f => f.reason === 'ptp_today' || f.reason === 'callback_today').length;
-    const overdue = focusList.filter(f => f.reason === 'ptp_overdue' || f.reason === 'callback_overdue').length;
-    const fresh = focusList.filter(f => f.reason === 'fresh_high_value').length;
-    const engaged = focusList.filter(f => f.reason === 'just_engaged').length;
-    const aged = focusList.filter(f => f.reason === 'aged_settlement').length;
-    const totalValue = focusList.reduce((s, f) => s + f.case.loan.currentBalance, 0);
-    return { total: focusList.length, today, overdue, fresh, engaged, aged, totalValue };
+    const count = (reason: FocusReason) => focusList.filter(f => f.reason === reason).length;
+    // Balances are kept per currency: amounts in different currencies are never added together.
+    const balanceByCurrency: Record<string, number> = {};
+    focusList.forEach(f => {
+      const currency = f.case.loan.currency || 'AED';
+      balanceByCurrency[currency] = (balanceByCurrency[currency] || 0) + f.case.loan.currentBalance;
+    });
+    return { total: focusList.length, count, balanceByCurrency };
   }, [focusList]);
 
-  const reasonColor: Record<FocusReason, string> = {
-    ptp_today: 'border-red-500 bg-red-50/50 dark:bg-red-900/20',
-    ptp_overdue: 'border-red-600 bg-red-50/50 dark:bg-red-900/20',
-    callback_today: 'border-orange-500 bg-orange-50/50 dark:bg-orange-900/20',
-    callback_overdue: 'border-orange-600 bg-orange-50/50 dark:bg-orange-900/20',
-    ptp_at_risk: 'border-amber-500 bg-amber-50/50 dark:bg-amber-900/20',
-    fresh_high_value: 'border-blue-500 bg-blue-50/50 dark:bg-blue-900/20',
-    just_engaged: 'border-emerald-500 bg-emerald-50/50 dark:bg-emerald-900/20',
-    aged_settlement: 'border-purple-500 bg-purple-50/50 dark:bg-purple-900/20',
-    silent_alert: 'border-gray-500 bg-gray-50/50 dark:bg-gray-900/20',
-    reachable: 'border-blue-400 bg-blue-50/30 dark:bg-blue-900/10',
-  };
+  const filterCells: { label: string; value: number; filter: 'all' | FocusReason; tone?: string }[] = [
+    { label: 'All', value: stats.total, filter: 'all' },
+    { label: 'Promise due today', value: stats.count('ptp_today'), filter: 'ptp_today' },
+    { label: 'Promise overdue', value: stats.count('ptp_overdue'), filter: 'ptp_overdue', tone: 'text-[var(--color-danger)]' },
+    { label: 'Callback today', value: stats.count('callback_today'), filter: 'callback_today' },
+    { label: 'Missed callback', value: stats.count('callback_overdue'), filter: 'callback_overdue', tone: 'text-[var(--color-danger)]' },
+    { label: 'New, not contacted', value: stats.count('fresh_high_value'), filter: 'fresh_high_value' },
+    { label: 'Recently in contact', value: stats.count('just_engaged'), filter: 'just_engaged' },
+    { label: 'Old, no payments', value: stats.count('aged_settlement'), filter: 'aged_settlement' },
+  ];
+
+  const balanceEntries = Object.entries(stats.balanceByCurrency);
 
   return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            <span className="text-3xl">🎯</span>
-            Today's Focus
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">
-            {currentUser.role === Role.OFFICER
-              ? `Aap ke ${stats.total} priority cases — sorted by jo abhi karna hai`
-              : `Team's prioritized worklist — ${stats.total} active focus items`}
+    <div className="space-y-5 animate-page-enter">
+      <PageHeader
+        title="Today's focus"
+        meta={
+          currentUser.role === Role.OFFICER
+            ? 'Your open cases that match a follow-up rule, most urgent first.'
+            : 'Open cases across the team that match a follow-up rule, most urgent first.'
+        }
+      />
+
+      <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-4 lg:grid-cols-8`}>
+        {filterCells.map(k => {
+          const isActive = filter === k.filter;
+          return (
+            <button
+              key={k.label}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => setFilter(k.filter)}
+              className={`flex min-w-0 flex-col px-3.5 py-3 text-left hover:bg-[var(--color-bg-tertiary)] ${
+                isActive ? 'bg-[var(--color-bg-tertiary)]' : 'bg-[var(--color-bg-secondary)]'
+              }`}
+            >
+              <span className="truncate text-[12px] text-text-tertiary">{k.label}</span>
+              <span className={`mt-1 font-mono text-[19px] font-medium leading-tight ${k.value > 0 && k.tone ? k.tone : 'text-text-primary'}`}>
+                {k.value}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {balanceEntries.length > 0 && (
+        <p className="text-[13px] text-text-secondary">
+          Outstanding balance on listed cases:{' '}
+          <span className="font-mono text-text-primary">
+            {balanceEntries.map(([currency, amount]) => formatCurrency(amount, currency)).join(' · ')}
+          </span>
+        </p>
+      )}
+
+      {filtered.length === 0 ? (
+        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-4 py-12 text-center">
+          <p className="text-[13px] text-text-secondary">
+            {focusList.length === 0 ? 'No cases match a follow-up rule today.' : 'No cases in this group.'}
           </p>
         </div>
-      </div>
-
-      {/* KPI strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {[
-          { label: 'Total', value: stats.total, color: 'text-text-primary', filter: 'all' as const },
-          { label: 'Today', value: stats.today, color: 'text-red-600', filter: 'ptp_today' as const },
-          { label: 'Overdue', value: stats.overdue, color: 'text-red-600', filter: 'ptp_overdue' as const },
-          { label: 'Fresh', value: stats.fresh, color: 'text-blue-600', filter: 'fresh_high_value' as const },
-          { label: 'Engaged', value: stats.engaged, color: 'text-emerald-600', filter: 'just_engaged' as const },
-          { label: 'Aged', value: stats.aged, color: 'text-purple-600', filter: 'aged_settlement' as const },
-        ].map(k => (
-          <button
-            key={k.label}
-            onClick={() => setFilter(k.filter)}
-            className={`panel p-3 text-left hover:bg-[var(--color-bg-muted)] transition-colors ${filter === k.filter ? 'ring-2 ring-[var(--color-primary)]' : ''}`}
-          >
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-lg font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </button>
-        ))}
-      </div>
-
-      {/* Total at-risk value */}
-      <div className="panel p-3 bg-gradient-to-r from-purple-500 to-blue-500 text-white">
-        <p className="text-[10px] uppercase opacity-70">At-risk balance in today's focus</p>
-        <p className="text-2xl font-bold">{formatCurrency(stats.totalValue, 'AED')}</p>
-      </div>
-
-      {/* List */}
-      {filtered.length === 0 ? (
-        <div className="panel p-12 text-center">
-          <p className="text-4xl mb-3">🎉</p>
-          <p className="text-sm font-bold">No urgent focus items.</p>
-          <p className="text-xs text-text-tertiary mt-1">All caught up — work through your case list as normal.</p>
-        </div>
       ) : (
-        <div className="space-y-2">
+        <div className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]">
           {filtered.slice(0, 50).map(f => (
             <button
               key={f.case.id}
+              type="button"
               onClick={() => onSelectCase(f.case.id)}
-              className={`panel p-4 w-full text-left hover:bg-[var(--color-bg-muted)] border-l-4 transition-all ${reasonColor[f.reason]}`}
+              className="block w-full border-b border-[var(--color-border)] px-4 py-3 text-left last:border-b-0 hover:bg-[var(--color-bg-tertiary)]"
             >
-              <div className="flex items-start justify-between gap-3 flex-wrap">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap mb-1">
-                    <span className="text-xs font-bold">{f.badge}</span>
-                    <span className="text-sm font-semibold">{f.case.debtor.name}</span>
-                    <span className="text-[11px] text-text-tertiary">{f.case.loan.bank} • {f.case.loan.accountNumber}</span>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="text-[14px] font-medium text-text-primary">{f.case.debtor.name}</span>
+                    <span className="text-[12px] text-text-tertiary">
+                      {f.case.loan.bank} · <span className="font-mono">{f.case.loan.accountNumber}</span>
+                    </span>
                   </div>
-                  <p className="text-xs text-text-secondary">{f.description}</p>
-                  <p className="text-[11px] text-[var(--color-primary)] font-semibold mt-1">→ {f.suggestedAction}</p>
+                  <p className="mt-1 text-[13px]">
+                    <span className={`font-medium ${REASON_TONE[f.reason] || 'text-text-primary'}`}>{f.badge}</span>
+                    <span className="text-text-secondary"> · {f.description}</span>
+                  </p>
+                  <p className="mt-0.5 text-[12px] text-text-tertiary">Suggested: {f.suggestedAction}</p>
                 </div>
-                <div className="flex flex-col items-end gap-1 flex-shrink-0">
-                  <span className="text-sm font-bold">{formatCurrency(f.case.loan.currentBalance, f.case.loan.currency)}</span>
-                  <span className="text-[9px] text-text-tertiary">priority {f.priority}</span>
-                </div>
+                <span className="shrink-0 font-mono text-[14px] text-text-primary">
+                  {formatCurrency(f.case.loan.currentBalance, f.case.loan.currency)}
+                </span>
               </div>
             </button>
           ))}
-          {filtered.length > 50 && <p className="text-center text-xs text-text-tertiary">Showing top 50 of {filtered.length} focus items</p>}
+          {filtered.length > 50 && (
+            <p className="border-t border-[var(--color-border)] px-4 py-2.5 text-center text-[12px] text-text-tertiary">
+              Showing the first 50 of {filtered.length}.
+            </p>
+          )}
         </div>
       )}
     </div>

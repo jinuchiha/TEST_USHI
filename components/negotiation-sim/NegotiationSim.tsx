@@ -1,8 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { User } from '../../types';
-import { ICONS } from '../../constants';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
-// ── Debtor personas ──────────────────────────────────────────────────────────
+// Scripted training drill. Personas, replies, mood changes and points are all written by hand below;
+// a reply is chosen by matching keywords in what the officer types. No AI and no real debtor data.
+
+// ── Debtor personas (fictional) ──────────────────────────────────────────────
 type PersonaType = 'angry' | 'hardship' | 'evasive' | 'disputer' | 'engaged' | 'student';
 
 interface Persona {
@@ -27,7 +31,7 @@ const PERSONAS: Persona[] = [
   {
     type: 'angry', name: 'Khalid Mahmood (Angry)',
     bg: 'Lost job last month, owes AED 65,000. Hates collection calls.',
-    description: '🔥 Angry, defensive, ready to hang up. Difficulty 4/5.',
+    description: 'Angry, defensive, ready to hang up.',
     difficulty: 4, initialMood: -50,
     responses: [
       {
@@ -40,13 +44,13 @@ const PERSONAS: Persona[] = [
         triggers: ['settle', 'settlement', 'discount', 'offer'],
         responses: ['Settlement? Pehle full waiver karo, phir baat karenge.', 'Mujhe 80% discount chahiye, warna kuch nahi.'],
         moodDelta: 5, scoreImpact: 10,
-        hint: 'Good — pivot to settlement de-escalates anger. Counter with realistic %.',
+        hint: 'Moving to settlement lowers the temperature. Any counter-offer needs bank approval.',
       },
       {
         triggers: ['legal', 'court', 'lawyer', '489', 'case'],
         responses: ['Karo legal! Mere paas kuch nahi hai!', 'Damaki de rahe ho? Recording kar raha hoon.'],
         moodDelta: -15, scoreImpact: -15,
-        hint: '⚠️ Avoid legal threats early. This raises hostility. Focus on resolution.',
+        hint: 'Avoid legal threats early. This raises hostility. Focus on resolution.',
       },
       {
         triggers: ['bank', 'enbd', 'fab', 'adcb', 'snb', 'loan', 'card'],
@@ -65,7 +69,7 @@ const PERSONAS: Persona[] = [
   {
     type: 'hardship', name: 'Sumera Ali (Genuine Hardship)',
     bg: 'Husband passed away 6 months ago. AED 28,000 credit card. 2 kids. No income.',
-    description: '😔 Genuinely struggling, sympathetic. Difficulty 2/5.',
+    description: 'Genuinely struggling, sympathetic.',
     difficulty: 2, initialMood: 0,
     responses: [
       {
@@ -83,7 +87,7 @@ const PERSONAS: Persona[] = [
         triggers: ['settle', 'pay', 'discount', 'kitna'],
         responses: ['Mai 5,000 AED de sakti hoon, woh bhi family help mangne ke baad.', 'Agar discount mil jaye to kuch arrange kar sakti hoon.'],
         moodDelta: 5, scoreImpact: 15,
-        hint: 'Good. Hardship cases respond well to deep settlement (60-80% off). Get bank approval.',
+        hint: 'Record the offer. Any settlement terms need bank approval.',
       },
       {
         triggers: ['document', 'death', 'certificate', 'proof'],
@@ -101,7 +105,7 @@ const PERSONAS: Persona[] = [
   {
     type: 'evasive', name: 'Tariq Hussain (Evasive)',
     bg: 'AED 45,000 personal loan. Has money but plays dumb. Always "out of station".',
-    description: '🦊 Slippery, makes excuses, never commits. Difficulty 5/5.',
+    description: 'Slippery, makes excuses, never commits.',
     difficulty: 5, initialMood: 10,
     responses: [
       {
@@ -132,14 +136,14 @@ const PERSONAS: Persona[] = [
         triggers: ['employer', 'office', 'job', 'work', 'company'],
         responses: ['Job change ho gayi hai, naya company ka address nahi de sakta.', 'Mere office ko mat call karna please.'],
         moodDelta: -10, scoreImpact: 8,
-        hint: '🎯 Employer mention = leverage. He fears it. Use ethically.',
+        hint: 'He reacts strongly when the employer is mentioned. Follow the conduct rules on third-party contact.',
       },
     ],
   },
   {
     type: 'disputer', name: 'Imran Sheikh (Disputer)',
     bg: 'AED 18,000 credit card. Claims charges are fraudulent. Says he never used it.',
-    description: '⚖️ Disputes everything, demands paperwork. Difficulty 3/5.',
+    description: 'Disputes everything, demands paperwork.',
     difficulty: 3, initialMood: -10,
     responses: [
       {
@@ -157,13 +161,13 @@ const PERSONAS: Persona[] = [
         triggers: ['fraud', 'cyber', 'identity', 'theft'],
         responses: ['Haan exactly! Card chori ho gaya tha, FIR bhi ki thi.', 'Iska matlab cyber crime case banta hai.'],
         moodDelta: 10, scoreImpact: 10,
-        hint: '🚨 Cyber/fraud claim = case classification change. Document FIR if real.',
+        hint: 'Cyber/fraud claim = case classification change. Document FIR if real.',
       },
       {
         triggers: ['settle', 'discount', 'pay', 'amount'],
         responses: ['Settle kyun karoon, mera kuch nahi hai!', 'Pehle dispute resolve karo, phir baat karenge.'],
         moodDelta: -5, scoreImpact: -5,
-        hint: '⚠️ Don\'t push settlement before dispute resolves. He\'ll dig in.',
+        hint: 'Don\'t push settlement before dispute resolves. He\'ll dig in.',
       },
       {
         triggers: ['investigation', 'audit', 'verify', 'check'],
@@ -176,7 +180,7 @@ const PERSONAS: Persona[] = [
   {
     type: 'engaged', name: 'Ahmed Raza (Engaged but cash-flow problem)',
     bg: 'Salaried IT pro, AED 35,000 personal loan. Lost overtime, salary cut by 30%.',
-    description: '✅ Wants to pay, just needs flexibility. Difficulty 1/5.',
+    description: 'Wants to pay, just needs flexibility.',
     difficulty: 1, initialMood: 30,
     responses: [
       {
@@ -199,7 +203,7 @@ const PERSONAS: Persona[] = [
         triggers: ['settle', 'discount', 'one-time', 'lumpsum'],
         responses: ['Lumpsum ke liye paisa nahi hai. Installments mein kar sakta hoon.', 'Agar 30% off ka offer ho to family se le ke ek shot mein de doon.'],
         moodDelta: 5, scoreImpact: 15,
-        hint: 'Good signal. Offer settlement at 25-30% off if paid in 7 days. Bank approval needed.',
+        hint: 'He is open to a lump sum. Settlement terms need bank approval.',
       },
       {
         triggers: ['date', 'when', 'kab', 'kal', 'today'],
@@ -212,20 +216,20 @@ const PERSONAS: Persona[] = [
   {
     type: 'student', name: 'Omar Saeed (Student/Young)',
     bg: 'AED 12,000 credit card. Used as student in UAE, came back to PK without job.',
-    description: '🎓 Young, defensive, parents don\'t know about debt. Difficulty 3/5.',
+    description: 'Young, defensive, parents don\'t know about debt.',
     difficulty: 3, initialMood: -20,
     responses: [
       {
         triggers: ['assalam', 'hello', 'bank'],
         responses: ['Aap mere ghar pe call mat karein please. Mere walid ko nahi pata.', 'Bhai chup chup bolein, ghar mein hoon.'],
         moodDelta: 0, scoreImpact: 0,
-        hint: '⚠️ He fears family disclosure. Use ethically — never threaten to tell family.',
+        hint: 'He fears family disclosure. Use ethically — never threaten to tell family.',
       },
       {
         triggers: ['parents', 'walid', 'family', 'disclose'],
         responses: ['Plz family ko mat batayein! Mai khud hi solution nikaalta hoon.', 'Yeh personal hai mera, ghar walay involve mat karein.'],
         moodDelta: -10, scoreImpact: -20,
-        hint: '🚫 NEVER threaten family disclosure. Strict regulatory violation.',
+        hint: 'Never threaten to tell the family. It is a conduct violation.',
       },
       {
         triggers: ['job', 'work', 'career', 'income'],
@@ -236,7 +240,7 @@ const PERSONAS: Persona[] = [
         triggers: ['settle', 'discount', 'help', 'small'],
         responses: ['Yaar mai 5000 AED arrange kar sakta hoon ek dafa, baqi waiver kar do?', 'Mai itna kama nahi sakta turant.'],
         moodDelta: 10, scoreImpact: 15,
-        hint: 'Small credit card cases — bank often approves 50-70% settlement for clean closure.',
+        hint: 'Record the offer. Settlement terms need bank approval.',
       },
       {
         triggers: ['plan', 'installment', 'qist', 'monthly'],
@@ -260,6 +264,12 @@ interface SimMessage {
   timestamp: string;
 }
 
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const KEYWORD_EXAMPLES = ['assalam', 'salary', 'settlement', 'installment', 'employer', 'family', 'why', 'when', 'discount', 'plan'];
+
+const moodLabel = (mood: number): string => (mood > 30 ? 'Engaged' : mood > -30 ? 'Neutral' : 'Hostile');
+const signed = (n: number): string => `${n > 0 ? '+' : ''}${n}`;
+
 const NegotiationSim: React.FC<NegotiationSimProps> = ({ currentUser }) => {
   const [persona, setPersona] = useState<Persona | null>(null);
   const [messages, setMessages] = useState<SimMessage[]>([]);
@@ -277,7 +287,7 @@ const NegotiationSim: React.FC<NegotiationSimProps> = ({ currentUser }) => {
     setScore(0);
     setTurnCount(0);
     setMessages([
-      { role: 'system', text: `🎬 Session started: ${p.name}\nDifficulty: ${'⭐'.repeat(p.difficulty)}\nBackground: ${p.bg}\n\nOfficer ${currentUser.name}, you can begin. Type your opening line.`, timestamp: new Date().toISOString() },
+      { role: 'system', text: `Session started: ${p.name}\nDifficulty: ${p.difficulty} of 5\nBackground (fictional): ${p.bg}\n\n${currentUser.name}, type your opening line.`, timestamp: new Date().toISOString() },
     ]);
   };
 
@@ -312,7 +322,7 @@ const NegotiationSim: React.FC<NegotiationSimProps> = ({ currentUser }) => {
       debtorMsg = {
         role: 'debtor',
         text: generic[Math.floor(Math.random() * generic.length)],
-        hint: 'Try keywords: settlement, installment, employer, dispute, family, salary, why.',
+        hint: 'No scripted reply matched. Try keywords: settlement, installment, employer, dispute, family, salary, why.',
         timestamp: new Date().toISOString(),
       };
     }
@@ -324,125 +334,101 @@ const NegotiationSim: React.FC<NegotiationSimProps> = ({ currentUser }) => {
 
   const endSession = () => {
     if (!persona) return;
-    const moodOutcome = mood > 30 ? 'positive — debtor opened up' : mood > -30 ? 'neutral' : 'hostile — debtor disengaged';
-    const grade = score >= 60 ? 'A — excellent recovery setup'
-      : score >= 30 ? 'B — solid, room to improve'
-        : score >= 0 ? 'C — survived, but no commitment'
-          : 'F — case damaged, would need recovery from new officer';
     setMessages(prev => [...prev, {
       role: 'system',
-      text: `🏁 Session ended.\n\nTurns: ${turnCount}\nFinal mood: ${mood} (${moodOutcome})\nScore: ${score}\nGrade: ${grade}\n\nKey insight: ${score >= 30 ? 'You navigated this case well. Replicate this approach.' : 'Review the hints — they show where points were lost.'}`,
+      text: `Session ended.\n\nTurns: ${turnCount}\nFinal mood: ${signed(mood)} (${moodLabel(mood).toLowerCase()})\nScript points: ${signed(score)}\n\nPoints come from the scripted replies you triggered. They are a drill score, not a performance rating.`,
       timestamp: new Date().toISOString(),
     }]);
   };
 
   return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            <span className="text-3xl">🎭</span>
-            AI Negotiation Simulator
-            <span className="text-[10px] px-2 py-1 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 font-semibold uppercase tracking-wide">Simulated — training only, not real debtor data</span>
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Practice on AI debtor — different personas, real-time feedback, scoring</p>
-        </div>
-        {persona && (
-          <div className="flex gap-2">
-            <button onClick={endSession} className="btn-secondary px-3 py-2 text-xs">End Session</button>
-            <button onClick={() => { setPersona(null); setMessages([]); }} className="btn-primary px-3 py-2 text-xs">New Persona</button>
-          </div>
+    <div className="space-y-5 animate-page-enter">
+      <PageHeader
+        title="Negotiation practice"
+        meta="Scripted training drill with fictional debtors. Replies are picked by keyword from a fixed script. No AI and no real debtor data."
+        actions={persona && (
+          <>
+            <HeaderButton onClick={endSession}>End session</HeaderButton>
+            <HeaderButton primary onClick={() => { setPersona(null); setMessages([]); }}>Change persona</HeaderButton>
+          </>
         )}
-      </div>
+      />
 
       {!persona ? (
         <>
-          <div className="panel p-4 border-l-4 border-blue-400">
-            <p className="text-xs text-text-secondary leading-relaxed">
-              <strong>How it works:</strong> Pick a debtor persona below. AI roleplays as that debtor based on real Pakistani recovery patterns.
-              You type your responses, AI replies + tracks mood + scores your moves. Hints appear after each turn so you learn in real time.
-              Used for training new officers and refining experienced ones.
-            </p>
-          </div>
+          <p className="max-w-3xl text-[13px] leading-relaxed text-text-secondary">
+            Pick a persona. Each one has a hand-written set of replies triggered by keywords in what you type,
+            with a mood change, a points value and sometimes a hint attached. Nothing here is saved.
+          </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {PERSONAS.map(p => (
               <button
                 key={p.type}
+                type="button"
                 onClick={() => startSession(p)}
-                className="panel p-4 text-left hover:border-[var(--color-primary)] hover:bg-[var(--color-bg-muted)] transition-colors space-y-2"
+                className={`${PANEL_CLASS} space-y-2 p-4 text-left hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-tertiary)]`}
               >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold">{p.name}</h3>
-                  <span className="text-xs">{'⭐'.repeat(p.difficulty)}</span>
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="text-[14px] font-semibold text-text-primary">{p.name}</h3>
+                  <span className="shrink-0 font-mono text-[12px] text-text-tertiary">{p.difficulty}/5</span>
                 </div>
-                <p className="text-xs text-text-tertiary">{p.description}</p>
-                <p className="text-[11px] text-text-secondary border-t border-[var(--color-border)] pt-2">{p.bg}</p>
+                <p className="text-[13px] text-text-secondary">{p.description}</p>
+                <p className="border-t border-[var(--color-border)] pt-2 text-[12px] text-text-tertiary">{p.bg}</p>
               </button>
             ))}
           </div>
         </>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-          {/* Live stats */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
           <div className="space-y-3">
-            <div className="panel p-3">
-              <p className="text-[10px] text-text-tertiary uppercase">Persona</p>
-              <p className="text-sm font-bold mt-1">{persona.name}</p>
-              <p className="text-[10px] text-text-tertiary mt-1">{'⭐'.repeat(persona.difficulty)} difficulty</p>
+            <div className={`${PANEL_CLASS} p-3.5`}>
+              <p className="text-[12px] text-text-tertiary">Persona (fictional)</p>
+              <p className="mt-1 text-[14px] font-medium text-text-primary">{persona.name}</p>
+              <p className="mt-0.5 text-[12px] text-text-tertiary">
+                Difficulty <span className="font-mono">{persona.difficulty}/5</span>
+              </p>
             </div>
-            <div className="panel p-3">
-              <p className="text-[10px] text-text-tertiary uppercase">Mood</p>
-              <div className="flex items-center gap-2 mt-1">
-                <div className="flex-1 h-2 rounded-full bg-[var(--color-bg-tertiary)] overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-300 ${mood > 30 ? 'bg-emerald-500' : mood > -30 ? 'bg-amber-500' : 'bg-red-500'}`}
-                    style={{ width: `${Math.max(5, (mood + 100) / 2)}%` }}
-                  />
-                </div>
-                <span className="text-xs font-bold">{mood > 0 ? '+' : ''}{mood}</span>
-              </div>
-              <p className="text-[10px] text-text-tertiary mt-1">{mood > 30 ? '😊 Engaged' : mood > -30 ? '😐 Neutral' : '😡 Hostile'}</p>
+            <div className={`${KPI_GRID_CLASS} grid-cols-3 lg:grid-cols-1`}>
+              <KpiCell label="Mood" value={signed(mood)} sub={moodLabel(mood)} />
+              <KpiCell label="Script points" value={signed(score)} />
+              <KpiCell label="Turns" value={turnCount} />
             </div>
-            <div className="panel p-3">
-              <p className="text-[10px] text-text-tertiary uppercase">Score</p>
-              <p className={`text-2xl font-bold mt-1 ${score >= 30 ? 'text-emerald-600' : score >= 0 ? 'text-amber-600' : 'text-red-600'}`}>{score}</p>
-              <p className="text-[10px] text-text-tertiary">{turnCount} turns</p>
-            </div>
-            <div className="panel p-3">
-              <p className="text-[10px] text-text-tertiary uppercase mb-2">Try keywords</p>
+            <div className={`${PANEL_CLASS} p-3.5`}>
+              <p className="mb-2 text-[12px] text-text-tertiary">Keywords the script responds to</p>
               <div className="flex flex-wrap gap-1">
-                {['assalam', 'salary', 'settlement', 'installment', 'employer', 'family', 'why', 'when', 'discount', 'plan'].map(k => (
-                  <span key={k} className="text-[9px] px-1.5 py-0.5 bg-[var(--color-bg-tertiary)] rounded text-text-secondary">{k}</span>
+                {KEYWORD_EXAMPLES.map(k => (
+                  <span key={k} className="rounded-sm bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 font-mono text-[11px] text-text-secondary">{k}</span>
                 ))}
               </div>
             </div>
           </div>
 
-          {/* Chat */}
-          <div className="lg:col-span-3 panel flex flex-col h-[calc(100vh-220px)]">
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          <div className={`${PANEL_CLASS} flex h-[calc(100vh-220px)] flex-col lg:col-span-3`}>
+            <div className="flex-1 space-y-3 overflow-y-auto p-4">
               {messages.map((m, i) => (
                 <div key={i}>
                   {m.role === 'system' ? (
-                    <div className="text-center my-3">
-                      <div className="inline-block max-w-[80%] bg-[var(--color-bg-tertiary)] rounded-xl px-4 py-3 text-xs whitespace-pre-line text-text-secondary">
-                        {m.text}
-                      </div>
+                    <div className="mx-auto max-w-[80%] whitespace-pre-line rounded-lg border border-[var(--color-border)] px-4 py-3 text-[12px] text-text-secondary">
+                      {m.text}
                     </div>
                   ) : (
                     <div className={`flex ${m.role === 'officer' ? 'justify-end' : 'justify-start'}`}>
-                      <div className={`max-w-[80%] rounded-2xl px-3 py-2 ${m.role === 'officer' ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-bg-tertiary)]'}`}>
-                        <p className="text-xs whitespace-pre-line">{m.text}</p>
+                      <div
+                        className={`max-w-[80%] rounded-lg border px-3 py-2 ${
+                          m.role === 'officer'
+                            ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)]'
+                            : 'border-transparent bg-[var(--color-bg-tertiary)]'
+                        }`}
+                      >
+                        <p className="whitespace-pre-line text-[13px] text-text-primary">{m.text}</p>
                         {m.hint && (
-                          <div className="mt-2 pt-2 border-t border-[var(--color-border)] text-[10px] italic text-amber-700 dark:text-amber-400">
-                            💡 {m.hint}
-                          </div>
+                          <p className="mt-2 border-t border-[var(--color-border)] pt-2 text-[12px] text-text-secondary">
+                            Hint: {m.hint}
+                          </p>
                         )}
                         {m.scoreImpact !== undefined && m.scoreImpact !== 0 && (
-                          <p className={`text-[10px] mt-1 font-bold ${m.scoreImpact > 0 ? 'text-emerald-300' : 'text-red-300'}`}>
-                            {m.scoreImpact > 0 ? '+' : ''}{m.scoreImpact} points
-                          </p>
+                          <p className="mt-1 font-mono text-[11px] text-text-tertiary">{signed(m.scoreImpact)} points</p>
                         )}
                       </div>
                     </div>
@@ -451,15 +437,16 @@ const NegotiationSim: React.FC<NegotiationSimProps> = ({ currentUser }) => {
               ))}
               <div ref={endRef} />
             </div>
-            <div className="p-3 border-t border-[var(--color-border)] flex gap-2">
+            <div className="flex gap-2 border-t border-[var(--color-border)] p-3">
               <input
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && send()}
-                placeholder={`Type your response to ${persona.name}...`}
-                className="flex-1 px-3 py-2 text-sm rounded-lg"
+                placeholder={`Your reply to ${persona.name}`}
+                aria-label="Your reply"
+                className="flex-1 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-[13px] text-text-primary focus:border-[var(--color-accent)] focus:outline-none"
               />
-              <button onClick={send} disabled={!input.trim()} className="btn-primary px-4 py-2 text-sm disabled:opacity-40">Send</button>
+              <HeaderButton primary onClick={send} disabled={!input.trim()}>Send</HeaderButton>
             </div>
           </div>
         </div>

@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { User, Role, EnrichedCase } from '../../types';
-import { ICONS } from '../../constants';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+
+// Presence (rv_presence), the WFH flag (rv_wfh) and chat (rv_team_chat) are written to this browser's
+// localStorage only. Nothing is sent to the server, so one person's status and messages never reach
+// another person's device. The screen says so and shows no presence for colleagues.
+// The case counts and actions-today figures come from the case data loaded from the server.
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type PresenceStatus = 'available' | 'on_call' | 'in_meeting' | 'away' | 'offline';
@@ -34,18 +40,15 @@ const savePresence = (data: Record<string, PresenceRecord>) => {
 
 const STATUS_LABEL: Record<PresenceStatus, string> = {
   available: 'Available',
-  on_call: 'On Call',
-  in_meeting: 'In Meeting',
+  on_call: 'On call',
+  in_meeting: 'In meeting',
   away: 'Away',
   offline: 'Offline',
 };
-const STATUS_COLOR: Record<PresenceStatus, string> = {
-  available: 'bg-emerald-500',
-  on_call: 'bg-blue-500',
-  in_meeting: 'bg-purple-500',
-  away: 'bg-amber-500',
-  offline: 'bg-gray-400',
-};
+
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const FIELD_CLASS =
+  'rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-[13px] text-text-primary focus:border-[var(--color-accent)] focus:outline-none';
 
 const TeamFloor: React.FC<TeamFloorProps> = ({ users, cases, currentUser, activeView, onSelectCase }) => {
   const [presence, setPresence] = useState<Record<string, PresenceRecord>>(loadPresence);
@@ -125,10 +128,7 @@ const TeamFloor: React.FC<TeamFloorProps> = ({ users, cases, currentUser, active
   const officers = useMemo(() => users.filter(u => u.role === Role.OFFICER), [users]);
   const team = useMemo(() => users.filter(u => u.role !== Role.ADMIN), [users]);
 
-  const onlineCount = team.filter(u => getUserStatus(u.id) !== 'offline').length;
-  const wfhCount = team.filter(u => presence[u.id]?.isWfh && getUserStatus(u.id) !== 'offline').length;
-  const onCallCount = team.filter(u => getUserStatus(u.id) === 'on_call').length;
-  const inMeetingCount = team.filter(u => getUserStatus(u.id) === 'in_meeting').length;
+  const assignedCaseCount = cases.filter(c => officers.some(o => o.id === c.assignedOfficerId)).length;
 
   const officerCaseCount = (officerId: string) => cases.filter(c => c.assignedOfficerId === officerId).length;
   const officerActionsToday = (officerId: string) => {
@@ -142,138 +142,159 @@ const TeamFloor: React.FC<TeamFloorProps> = ({ users, cases, currentUser, active
     localStorage.setItem('rv_wfh', next ? 'true' : 'false');
   };
 
+  const totalActionsToday = officers.reduce((sum, o) => sum + officerActionsToday(o.id), 0);
+  const myLiveStatus = getUserStatus(currentUser.id);
+
   return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            {ICONS.team('w-7 h-7')}
-            Team Floor
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Live team presence, activity, and conference room</p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <select value={myStatus} onChange={e => setMyStatus(e.target.value as PresenceStatus)} className="px-3 py-2 text-xs rounded-lg">
-            <option value="available">🟢 Available</option>
-            <option value="on_call">🔵 On Call</option>
-            <option value="in_meeting">🟣 In Meeting</option>
-            <option value="away">🟡 Away</option>
-          </select>
-          <button onClick={toggleWfh} className={`px-3 py-2 text-xs font-semibold rounded-lg ${myWfh ? 'bg-blue-500 text-white' : 'bg-[var(--color-bg-tertiary)] text-text-secondary'}`}>
-            🏠 {myWfh ? 'WFH ON' : 'WFH OFF'}
-          </button>
-          <button onClick={() => setShowVideo(!showVideo)} className="btn-primary px-4 py-2 text-xs flex items-center gap-2">
-            📹 {showVideo ? 'Hide' : 'Join'} Conference
-          </button>
-        </div>
+    <div className="space-y-5 animate-page-enter">
+      <PageHeader
+        title="Team floor"
+        meta="Officer workload from case data, a conference room link, and personal status and notes."
+        actions={
+          <HeaderButton primary onClick={() => setShowVideo(!showVideo)}>
+            {showVideo ? 'Hide conference room' : 'Open conference room'}
+          </HeaderButton>
+        }
+      />
+
+      <p className="text-[12px] text-[var(--color-warning)]">
+        Status, WFH flag and chat are saved in this browser only. Not shared with your team and lost if browser data is cleared.
+        Colleagues on other devices cannot see them, so this screen does not show who is online.
+      </p>
+
+      <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-4`}>
+        <KpiCell label="Team members" value={team.length} />
+        <KpiCell label="Officers" value={officers.length} />
+        <KpiCell label="Cases assigned to officers" value={assignedCaseCount} />
+        <KpiCell label="Actions logged today" value={totalActionsToday} />
       </div>
 
-      {/* KPI strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
-        {[
-          { label: 'Team Size', value: team.length, color: 'text-text-primary' },
-          { label: 'Online Now', value: onlineCount, color: 'text-emerald-600' },
-          { label: 'WFH Active', value: wfhCount, color: 'text-blue-600' },
-          { label: 'On Call', value: onCallCount, color: 'text-blue-500' },
-          { label: 'In Meeting', value: inMeetingCount, color: 'text-purple-600' },
-          { label: 'Offline', value: team.length - onlineCount, color: 'text-gray-500' },
-        ].map(k => (
-          <div key={k.label} className="panel p-3">
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-lg font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Video conference */}
       {showVideo && (
-        <div className="panel p-4 space-y-3">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <h3 className="text-sm font-bold text-text-primary">Team Conference Room</h3>
+        <section className={`${PANEL_CLASS} space-y-3 p-4`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[14px] font-semibold text-text-primary">Conference room</h2>
             <div className="flex items-center gap-2">
-              <input value={roomName} onChange={e => setRoomName(e.target.value.replace(/[^a-zA-Z0-9-]/g, ''))} className="px-3 py-1.5 text-xs rounded-lg w-64" placeholder="Room name" />
-              <a href={`https://meet.jit.si/${roomName}`} target="_blank" rel="noopener" className="text-xs text-[var(--color-primary)] hover:underline">Open in new tab ↗</a>
+              <input
+                value={roomName}
+                onChange={e => setRoomName(e.target.value.replace(/[^a-zA-Z0-9-]/g, ''))}
+                aria-label="Room name"
+                placeholder="Room name"
+                className={`${FIELD_CLASS} w-64 font-mono`}
+              />
+              <a href={`https://meet.jit.si/${roomName}`} target="_blank" rel="noopener noreferrer" className="text-[13px] text-text-primary underline underline-offset-2 hover:text-[var(--color-accent)]">
+                Open in new tab
+              </a>
             </div>
           </div>
-          <div className="aspect-video bg-black rounded-lg overflow-hidden">
+          <div className="aspect-video overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-tertiary)]">
             <iframe
               key={roomName}
               src={`https://meet.jit.si/${roomName}#userInfo.displayName="${encodeURIComponent(currentUser.name)}"&config.prejoinPageEnabled=false`}
               allow="camera; microphone; fullscreen; display-capture; autoplay"
-              className="w-full h-full border-0"
-              title="Team Conference"
+              className="h-full w-full border-0"
+              title="Team conference"
             />
           </div>
-          <p className="text-[11px] text-text-tertiary">Free Jitsi room • E2E encrypted • Share room name with team to join</p>
-        </div>
+          <p className="text-[12px] text-text-tertiary">
+            Public Jitsi Meet room hosted by meet.jit.si, outside RecoVantage. Anyone who knows the room name can join, so do not discuss debtor details unless you trust everyone present.
+          </p>
+        </section>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Officers grid */}
-        <div className="lg:col-span-2 panel overflow-hidden">
-          <div className="p-4 border-b border-[var(--color-border)] flex items-center justify-between">
-            <h3 className="text-sm font-bold text-text-primary">Officers ({officers.length})</h3>
-            <p className="text-xs text-text-secondary">Live activity</p>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <section className={`${PANEL_CLASS} overflow-hidden lg:col-span-2`}>
+          <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-3">
+            <h2 className="text-[14px] font-semibold text-text-primary">
+              Officers <span className="font-mono font-normal text-text-tertiary">{officers.length}</span>
+            </h2>
+            <p className="text-[12px] text-text-tertiary">From case data</p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--color-border)]">
-            {officers.map(o => {
-              const status = getUserStatus(o.id);
-              const p = presence[o.id];
-              return (
-                <div key={o.id} className="p-4 hover:bg-[var(--color-bg-muted)]">
-                  <div className="flex items-center gap-3">
-                    <div className="relative">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-400 to-purple-500 flex items-center justify-center text-white font-bold text-sm">
-                        {o.name.charAt(0)}
-                      </div>
-                      <span className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full ring-2 ring-[var(--color-bg-primary)] ${STATUS_COLOR[status]}`} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="text-sm font-semibold truncate">{o.name}</p>
-                        {p?.isWfh && status !== 'offline' && <span className="text-[9px] px-1.5 py-0.5 bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 rounded font-bold">WFH</span>}
-                      </div>
-                      <p className="text-[11px] text-text-tertiary">{STATUS_LABEL[status]} • {officerCaseCount(o.id)} cases • {officerActionsToday(o.id)} actions today</p>
-                      {p?.currentView && status !== 'offline' && (
-                        <p className="text-[10px] text-text-tertiary mt-0.5">📍 {p.currentView}</p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+          {officers.length === 0 ? (
+            <p className="px-4 py-10 text-center text-[13px] text-text-secondary">No officers to show.</p>
+          ) : (
+            <table className="w-full text-[13px]">
+              <thead>
+                <tr className="bg-[var(--color-bg-tertiary)]">
+                  <th className="px-4 py-2.5 text-left text-[12px] font-medium text-text-tertiary">Officer</th>
+                  <th className="px-4 py-2.5 text-right text-[12px] font-medium text-text-tertiary">Cases assigned</th>
+                  <th className="px-4 py-2.5 text-right text-[12px] font-medium text-text-tertiary">Actions today</th>
+                </tr>
+              </thead>
+              <tbody>
+                {officers.map(o => (
+                  <tr key={o.id} className="border-t border-[var(--color-border)]">
+                    <td className="px-4 py-2.5 text-text-primary">
+                      {o.name}
+                      {o.id === currentUser.id && <span className="ml-2 text-[12px] text-text-tertiary">You</span>}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono text-text-primary">{officerCaseCount(o.id)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono text-text-primary">{officerActionsToday(o.id)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
 
-        {/* Team chat */}
-        <div className="panel flex flex-col h-[500px]">
-          <div className="p-4 border-b border-[var(--color-border)]">
-            <h3 className="text-sm font-bold text-text-primary">Team Chat</h3>
-            <p className="text-[11px] text-text-tertiary">Quick messages • last 100 kept</p>
-          </div>
-          <div className="flex-1 overflow-y-auto p-3 space-y-2">
-            {chat.length === 0 ? (
-              <p className="text-center text-xs text-text-tertiary py-8">No messages yet. Be the first.</p>
-            ) : chat.map(m => {
-              const isMe = m.userName === currentUser.name;
-              return (
-                <div key={m.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
-                  <div className={`max-w-[80%] rounded-2xl px-3 py-2 ${isMe ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-bg-tertiary)]'}`}>
-                    {!isMe && <p className="text-[10px] font-bold opacity-80">{m.userName}</p>}
-                    <p className="text-xs">{m.msg}</p>
-                    <p className={`text-[9px] mt-1 ${isMe ? 'text-white/60' : 'text-text-tertiary'}`}>
-                      {new Date(m.ts).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                    </p>
+        <div className="space-y-4">
+          <section className={`${PANEL_CLASS} space-y-3 p-4`}>
+            <div>
+              <h2 className="text-[14px] font-semibold text-text-primary">Your status</h2>
+              <p className="text-[12px] text-text-tertiary">This browser only. Currently: {STATUS_LABEL[myLiveStatus]}.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={myStatus} onChange={e => setMyStatus(e.target.value as PresenceStatus)} aria-label="Your status" className={FIELD_CLASS}>
+                <option value="available">{STATUS_LABEL.available}</option>
+                <option value="on_call">{STATUS_LABEL.on_call}</option>
+                <option value="in_meeting">{STATUS_LABEL.in_meeting}</option>
+                <option value="away">{STATUS_LABEL.away}</option>
+              </select>
+              <HeaderButton onClick={toggleWfh} aria-pressed={myWfh}>
+                {myWfh ? 'Working from home: on' : 'Working from home: off'}
+              </HeaderButton>
+            </div>
+          </section>
+
+          <section className={`${PANEL_CLASS} flex h-[420px] flex-col`}>
+            <div className="border-b border-[var(--color-border)] px-4 py-3">
+              <h2 className="text-[14px] font-semibold text-text-primary">Chat (this browser only)</h2>
+              <p className="text-[12px] text-text-tertiary">Not a shared chat. Messages stay on this device; the last 100 are kept.</p>
+            </div>
+            <div className="flex-1 space-y-2 overflow-y-auto p-3">
+              {chat.length === 0 ? (
+                <p className="py-8 text-center text-[13px] text-text-tertiary">No messages in this browser.</p>
+              ) : chat.map(m => {
+                const isMe = m.userName === currentUser.name;
+                return (
+                  <div key={m.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
+                    <div
+                      className={`max-w-[80%] rounded-lg border px-3 py-2 ${
+                        isMe ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)]' : 'border-transparent bg-[var(--color-bg-tertiary)]'
+                      }`}
+                    >
+                      {!isMe && <p className="text-[12px] font-medium text-text-secondary">{m.userName}</p>}
+                      <p className="text-[13px] text-text-primary">{m.msg}</p>
+                      <p className="mt-1 font-mono text-[11px] text-text-tertiary">
+                        {new Date(m.ts).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-            <div ref={chatEndRef} />
-          </div>
-          <div className="p-3 border-t border-[var(--color-border)] flex gap-2">
-            <input value={chatMsg} onChange={e => setChatMsg(e.target.value)} onKeyDown={e => e.key === 'Enter' && sendChat()} placeholder="Type message..." className="flex-1 px-3 py-2 text-xs rounded-lg" />
-            <button onClick={sendChat} className="btn-primary px-3 py-2 text-xs">Send</button>
-          </div>
+                );
+              })}
+              <div ref={chatEndRef} />
+            </div>
+            <div className="flex gap-2 border-t border-[var(--color-border)] p-3">
+              <input
+                value={chatMsg}
+                onChange={e => setChatMsg(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && sendChat()}
+                placeholder="Type a message"
+                aria-label="Message"
+                className={`${FIELD_CLASS} min-w-0 flex-1`}
+              />
+              <HeaderButton onClick={sendChat}>Send</HeaderButton>
+            </div>
+          </section>
         </div>
       </div>
     </div>

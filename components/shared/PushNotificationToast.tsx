@@ -17,28 +17,21 @@ interface PushNotificationToastProps {
 
 const AUTO_DISMISS_MS = 8000;
 
-const TYPE_BORDER_COLORS: Record<Notification['type'], string> = {
-  ptp_breach: 'var(--color-danger)',
-  new_assignment: 'var(--color-primary)',
-  payment_received: 'var(--color-success)',
-  workflow_triggered: 'var(--color-warning)',
-  manager_message: 'var(--color-accent)',
-};
-
-const TYPE_ICONS: Record<Notification['type'], string> = {
-  ptp_breach: '\u26A0\uFE0F',
-  new_assignment: '\uD83D\uDCCB',
-  payment_received: '\u2705',
-  workflow_triggered: '\u2699\uFE0F',
-  manager_message: '\uD83D\uDCAC',
+/** Edge mark. State colours only where the event is a state (breach, payment); the rest are ink. */
+const TYPE_MARK_CLASS: Record<Notification['type'], string> = {
+  ptp_breach: 'bg-[var(--color-danger)]',
+  payment_received: 'bg-[var(--color-success)]',
+  new_assignment: 'bg-[var(--color-text-tertiary)]',
+  workflow_triggered: 'bg-[var(--color-text-tertiary)]',
+  manager_message: 'bg-[var(--color-accent)]',
 };
 
 const TYPE_LABELS: Record<Notification['type'], string> = {
-  ptp_breach: 'PTP Breach',
-  new_assignment: 'New Assignment',
-  payment_received: 'Payment Received',
-  workflow_triggered: 'Workflow Triggered',
-  manager_message: 'Manager Message',
+  ptp_breach: 'PTP breach',
+  new_assignment: 'New assignment',
+  payment_received: 'Payment received',
+  workflow_triggered: 'Workflow triggered',
+  manager_message: 'Manager message',
 };
 
 const PushNotificationToast: React.FC<PushNotificationToastProps> = ({
@@ -80,63 +73,34 @@ const PushNotificationToast: React.FC<PushNotificationToastProps> = ({
   };
 
   return (
-    <div style={{ position: 'fixed', bottom: 20, right: 20, zIndex: 9999, display: 'flex', flexDirection: 'column-reverse', gap: 10, maxWidth: 380, width: '100%' }}>
-      {unread.map(n => {
-        const isDismissing = dismissing.has(n.id);
-        return (
-          <div
-            key={n.id}
-            onClick={() => onClickNotification(n.id)}
-            style={{
-              background: 'var(--color-bg-secondary)',
-              borderRadius: 12,
-              borderLeft: `4px solid ${TYPE_BORDER_COLORS[n.type]}`,
-              boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
-              padding: '12px 14px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 10,
-              animation: isDismissing ? 'rv-toast-out 0.3s ease forwards' : 'rv-toast-in 0.35s ease',
-              border: '1px solid var(--color-border)',
-              borderLeftWidth: 4,
-              borderLeftColor: TYPE_BORDER_COLORS[n.type],
-              transition: 'opacity 0.3s, transform 0.3s',
-            }}
+    <div className="no-print pointer-events-none fixed right-4 top-[4.25rem] z-[var(--z-toast)] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2">
+      {unread.map(n => (
+        <div
+          key={n.id}
+          role="status"
+          className={`pointer-events-auto flex items-stretch overflow-hidden rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] shadow-floating ${dismissing.has(n.id) ? 'opacity-0' : 'animate-fade-in-up'}`}
+        >
+          <span className={`w-[3px] shrink-0 ${TYPE_MARK_CLASS[n.type]}`} aria-hidden="true" />
+          <button type="button" onClick={() => onClickNotification(n.id)} className="min-w-0 flex-1 px-3 py-2.5 text-left">
+            <span className="flex items-center justify-between gap-2">
+              <span className="text-[12px] text-text-tertiary">{TYPE_LABELS[n.type]}</span>
+              <span className="font-mono text-[11px] text-text-tertiary">{formatTime(n.timestamp)}</span>
+            </span>
+            <span className="mt-0.5 block truncate text-[13.5px] font-medium text-text-primary">{n.title}</span>
+            <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-snug text-text-secondary">{n.message}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDismiss(n.id)}
+            aria-label="Dismiss"
+            className="m-1.5 grid h-6 w-6 shrink-0 place-items-center rounded text-text-tertiary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary"
           >
-            <span style={{ fontSize: 20, lineHeight: 1, flexShrink: 0, marginTop: 2 }}>{TYPE_ICONS[n.type]}</span>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                <span style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: TYPE_BORDER_COLORS[n.type] }}>
-                  {TYPE_LABELS[n.type]}
-                </span>
-                <span style={{ fontSize: 10, color: 'var(--color-text-tertiary)' }}>{formatTime(n.timestamp)}</span>
-              </div>
-              <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--color-text-primary)', marginBottom: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.title}</div>
-              <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{n.message}</div>
-            </div>
-            <button
-              onClick={e => { e.stopPropagation(); handleDismiss(n.id); }}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-tertiary)', fontSize: 16, lineHeight: 1, padding: 2, flexShrink: 0, borderRadius: 4 }}
-              onMouseEnter={e => (e.currentTarget.style.color = 'var(--color-text-primary)')}
-              onMouseLeave={e => (e.currentTarget.style.color = 'var(--color-text-tertiary)')}
-              title="Dismiss"
-            >
-              \u2715
-            </button>
-          </div>
-        );
-      })}
-      <style>{`
-        @keyframes rv-toast-in {
-          from { opacity: 0; transform: translateX(100%); }
-          to   { opacity: 1; transform: translateX(0); }
-        }
-        @keyframes rv-toast-out {
-          from { opacity: 1; transform: translateX(0); }
-          to   { opacity: 0; transform: translateX(100%); }
-        }
-      `}</style>
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+      ))}
     </div>
   );
 };

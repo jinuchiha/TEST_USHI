@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { EnrichedCase, User, Role } from '../../types';
-import { formatCurrency, formatDate } from '../../utils';
-import { ICONS } from '../../constants';
+import { EnrichedCase, User } from '../../types';
+import { formatCurrency } from '../../utils';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type ChequeStatus = 'Received' | 'Deposited' | 'Cleared' | 'Bounced' | 'Replaced' | 'Cancelled' | 'Post-Dated';
@@ -39,6 +40,50 @@ const STORAGE_KEY = 'rv_cheques';
 const load = (): Cheque[] => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; } };
 const save = (d: Cheque[]) => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(d)); } catch {} };
 const genId = () => `chq-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+const sumByCurrency = (list: Cheque[]): Record<string, number> =>
+  list.reduce<Record<string, number>>((acc, c) => {
+    const currency = c.currency || 'AED';
+    return { ...acc, [currency]: (acc[currency] || 0) + c.amount };
+  }, {});
+
+const formatByCurrency = (byCurrency: Record<string, number>): string => {
+  const entries = Object.entries(byCurrency);
+  return entries.length > 0 ? entries.map(([currency, amount]) => formatCurrency(amount, currency)).join(' · ') : '—';
+};
+
+const CHEQUE_TYPES: ChequeType[] = ['Personal Cheque', 'Manager Cheque', 'Cashier Cheque', 'Post-Dated Cheque', 'Bank Draft'];
+const CHEQUE_TYPE_LABEL: Record<ChequeType, string> = {
+  'Personal Cheque': 'Personal cheque',
+  'Manager Cheque': 'Manager cheque',
+  'Cashier Cheque': 'Cashier cheque',
+  'Post-Dated Cheque': 'Post-dated cheque',
+  'Bank Draft': 'Bank draft',
+};
+const STATUS_FILTERS: ('all' | ChequeStatus)[] = ['all', 'Received', 'Deposited', 'Cleared', 'Bounced', 'Post-Dated', 'Replaced', 'Cancelled'];
+const STATUS_LABEL: Record<ChequeStatus, string> = {
+  Received: 'Received',
+  Deposited: 'Deposited',
+  Cleared: 'Cleared',
+  Bounced: 'Bounced',
+  Replaced: 'Replaced',
+  Cancelled: 'Cancelled',
+  'Post-Dated': 'Post-dated',
+};
+/** Cleared and bounced are real money states; the rest draw in ink. */
+const STATUS_TONE: Partial<Record<ChequeStatus, string>> = {
+  Cleared: 'text-[var(--color-success)]',
+  Bounced: 'text-[var(--color-danger)]',
+  Cancelled: 'text-text-tertiary',
+};
+
+const BROWSER_ONLY_NOTE = 'Saved in this browser only. Not shared with your team and lost if browser data is cleared.';
+const PANEL_CLASS = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const FIELD_CLASS =
+  'w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-[13px] text-text-primary focus:border-[var(--color-accent)] focus:outline-none';
+const LABEL_CLASS = 'mb-1 block text-[12px] font-medium text-text-secondary';
+const TH_CLASS = 'px-4 py-2.5 text-left text-[12px] font-medium text-text-tertiary';
+const ROW_ACTION_CLASS = 'text-[13px] text-text-primary hover:underline';
 
 // ── Component ────────────────────────────────────────────────────────────────
 const ChequeTracker: React.FC<ChequeTrackerProps> = ({ cases, currentUser, onSelectCase }) => {
@@ -104,172 +149,169 @@ const ChequeTracker: React.FC<ChequeTrackerProps> = ({ cases, currentUser, onSel
     cleared: cheques.filter(c => c.status === 'Cleared').length,
     bounced: cheques.filter(c => c.status === 'Bounced').length,
     postDated: cheques.filter(c => c.status === 'Post-Dated').length,
-    totalAmount: cheques.filter(c => c.status !== 'Cancelled' && c.status !== 'Bounced').reduce((s, c) => s + c.amount, 0),
-    clearedAmount: cheques.filter(c => c.status === 'Cleared').reduce((s, c) => s + c.amount, 0),
+    // Same sums as before, kept per cheque currency: amounts in different currencies are never added together.
+    openByCurrency: sumByCurrency(cheques.filter(c => c.status !== 'Cancelled' && c.status !== 'Bounced')),
+    clearedByCurrency: sumByCurrency(cheques.filter(c => c.status === 'Cleared')),
   }), [cheques]);
-
-  const statusColors: Record<string, string> = {
-    'Received': 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-    'Deposited': 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-    'Cleared': 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-    'Bounced': 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-    'Replaced': 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
-    'Cancelled': 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
-    'Post-Dated': 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-  };
 
   const getCaseInfo = (caseId: string) => cases.find(c => c.id === caseId);
 
   return (
-    <div className="space-y-6 animate-page-enter">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            {ICONS.payment('w-7 h-7')}
-            Cheque / PDC Tracker
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Track cheques from receipt to clearance or bounce</p>
-        </div>
-        <button onClick={() => setShowForm(!showForm)} className="btn-primary px-4 py-2.5 text-sm flex items-center gap-2">
-          {ICONS.plus('w-4 h-4')} Log Cheque
-        </button>
-      </div>
+    <div className="space-y-5 animate-page-enter">
+      <PageHeader
+        title="Cheque and PDC tracker"
+        meta="Track cheques from receipt to clearance or bounce."
+        actions={<HeaderButton primary onClick={() => setShowForm(!showForm)}>Log cheque</HeaderButton>}
+      />
 
-      {/* KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-        {[
-          { label: 'Total', value: stats.total, color: '' },
-          { label: 'Received', value: stats.received, color: 'text-blue-600' },
-          { label: 'Deposited', value: stats.deposited, color: 'text-amber-600' },
-          { label: 'Cleared', value: stats.cleared, color: 'text-emerald-600' },
-          { label: 'Bounced', value: stats.bounced, color: 'text-red-600' },
-          { label: 'Post-Dated', value: stats.postDated, color: 'text-orange-600' },
-          { label: 'Pipeline', value: formatCurrency(stats.totalAmount, 'AED'), color: 'text-text-primary' },
-          { label: 'Cleared Amt', value: formatCurrency(stats.clearedAmount, 'AED'), color: 'text-emerald-600' },
-        ].map(k => (
-          <div key={k.label} className="panel p-3">
-            <p className="text-[10px] text-text-secondary">{k.label}</p>
-            <p className={`text-base font-bold mt-0.5 ${k.color}`}>{k.value}</p>
-          </div>
-        ))}
-      </div>
+      <p className="text-[12px] text-[var(--color-warning)]">{BROWSER_ONLY_NOTE}</p>
 
-      {/* Add Cheque Form */}
+      <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-3 lg:grid-cols-6`}>
+        <KpiCell label="Cheques logged" value={stats.total} />
+        <KpiCell label="Received" value={stats.received} />
+        <KpiCell label="Deposited" value={stats.deposited} />
+        <KpiCell label="Post-dated" value={stats.postDated} />
+        <KpiCell label="Cleared" value={stats.cleared} sub={formatByCurrency(stats.clearedByCurrency)} />
+        <KpiCell label="Bounced" value={stats.bounced} tone={stats.bounced > 0 ? 'bad' : undefined} />
+      </div>
+      <p className="text-[13px] text-text-secondary">
+        Not cancelled or bounced:{' '}
+        <span className="font-mono text-text-primary">{formatByCurrency(stats.openByCurrency)}</span>
+        {' · '}Cleared:{' '}
+        <span className="font-mono text-text-primary">{formatByCurrency(stats.clearedByCurrency)}</span>
+      </p>
+
       {showForm && (
-        <div className="panel p-5 space-y-4 animate-fade-in-up">
-          <h3 className="text-sm font-bold text-text-primary">Log New Cheque</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <section className={`${PANEL_CLASS} space-y-4 p-5`}>
+          <h2 className="text-[15px] font-semibold text-text-primary">Log cheque</h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Case</label>
-              <select value={formCaseId} onChange={e => setFormCaseId(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg">
+              <label htmlFor="chq-case" className={LABEL_CLASS}>Case</label>
+              <select id="chq-case" value={formCaseId} onChange={e => setFormCaseId(e.target.value)} className={FIELD_CLASS}>
                 <option value="">Select case</option>
                 {cases.slice(0, 100).map(c => <option key={c.id} value={c.id}>{c.debtor.name} — {c.loan.accountNumber}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Cheque #</label>
-              <input value={formChequeNo} onChange={e => setFormChequeNo(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" placeholder="CHQ-00123" />
+              <label htmlFor="chq-number" className={LABEL_CLASS}>Cheque number</label>
+              <input id="chq-number" value={formChequeNo} onChange={e => setFormChequeNo(e.target.value)} className={`${FIELD_CLASS} font-mono`} />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Type</label>
-              <select value={formType} onChange={e => setFormType(e.target.value as ChequeType)} className="w-full px-3 py-2 text-sm rounded-lg">
-                {['Personal Cheque', 'Manager Cheque', 'Cashier Cheque', 'Post-Dated Cheque', 'Bank Draft'].map(t => <option key={t} value={t}>{t}</option>)}
+              <label htmlFor="chq-type" className={LABEL_CLASS}>Type</label>
+              <select id="chq-type" value={formType} onChange={e => setFormType(e.target.value as ChequeType)} className={FIELD_CLASS}>
+                {CHEQUE_TYPES.map(t => <option key={t} value={t}>{CHEQUE_TYPE_LABEL[t]}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Bank</label>
-              <input value={formBank} onChange={e => setFormBank(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" placeholder="e.g. Emirates NBD" />
+              <label htmlFor="chq-bank" className={LABEL_CLASS}>Bank</label>
+              <input id="chq-bank" value={formBank} onChange={e => setFormBank(e.target.value)} className={FIELD_CLASS} placeholder="Bank the cheque is drawn on" />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Amount</label>
-              <input type="number" value={formAmount} onChange={e => setFormAmount(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" placeholder="0.00" />
+              <label htmlFor="chq-amount" className={LABEL_CLASS}>Amount</label>
+              <input id="chq-amount" type="number" value={formAmount} onChange={e => setFormAmount(e.target.value)} className={`${FIELD_CLASS} font-mono`} placeholder="0.00" />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Currency</label>
-              <select value={formCurrency} onChange={e => setFormCurrency(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg">
+              <label htmlFor="chq-currency" className={LABEL_CLASS}>Currency</label>
+              <select id="chq-currency" value={formCurrency} onChange={e => setFormCurrency(e.target.value)} className={`${FIELD_CLASS} font-mono`}>
                 {['AED', 'SAR', 'BHD', 'KWD', 'QAR', 'OMR'].map(c => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Issue Date</label>
-              <input type="date" value={formIssueDate} onChange={e => setFormIssueDate(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" />
+              <label htmlFor="chq-issue" className={LABEL_CLASS}>Issue date</label>
+              <input id="chq-issue" type="date" value={formIssueDate} onChange={e => setFormIssueDate(e.target.value)} className={`${FIELD_CLASS} font-mono`} />
             </div>
             {formType === 'Post-Dated Cheque' && (
               <div>
-                <label className="block text-xs font-semibold text-text-secondary mb-1">Post-Dated To</label>
-                <input type="date" value={formPostDated} onChange={e => setFormPostDated(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" />
+                <label htmlFor="chq-pdc" className={LABEL_CLASS}>Post-dated to</label>
+                <input id="chq-pdc" type="date" value={formPostDated} onChange={e => setFormPostDated(e.target.value)} className={`${FIELD_CLASS} font-mono`} />
               </div>
             )}
           </div>
           <div>
-            <label className="block text-xs font-semibold text-text-secondary mb-1">Notes</label>
-            <input value={formNotes} onChange={e => setFormNotes(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg" placeholder="Optional notes..." />
+            <label htmlFor="chq-notes" className={LABEL_CLASS}>Notes (optional)</label>
+            <input id="chq-notes" value={formNotes} onChange={e => setFormNotes(e.target.value)} className={FIELD_CLASS} />
           </div>
           <div className="flex gap-2">
-            <button onClick={handleAdd} disabled={!formCaseId || !formChequeNo || !formAmount || !formIssueDate || !formBank} className="btn-primary px-5 py-2 text-sm disabled:opacity-40">Save Cheque</button>
-            <button onClick={() => setShowForm(false)} className="btn-secondary px-5 py-2 text-sm">Cancel</button>
+            <HeaderButton primary onClick={handleAdd} disabled={!formCaseId || !formChequeNo || !formAmount || !formIssueDate || !formBank}>Save cheque</HeaderButton>
+            <HeaderButton onClick={() => setShowForm(false)}>Cancel</HeaderButton>
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Filter pills */}
-      <div className="flex items-center gap-2 flex-wrap">
-        {['all', 'Received', 'Deposited', 'Cleared', 'Bounced', 'Post-Dated', 'Replaced', 'Cancelled'].map(s => (
-          <button key={s} onClick={() => setFilterStatus(s)} className={`px-3 py-1.5 text-xs font-semibold rounded-full transition-colors ${filterStatus === s ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-bg-tertiary)] text-text-secondary'}`}>
-            {s === 'all' ? 'All' : s}
+      <div role="group" aria-label="Status" className="flex flex-wrap items-center gap-1.5">
+        {STATUS_FILTERS.map(s => (
+          <button
+            key={s}
+            type="button"
+            aria-pressed={filterStatus === s}
+            onClick={() => setFilterStatus(s)}
+            className={`rounded-md border px-2.5 py-1 text-[13px] ${
+              filterStatus === s
+                ? 'border-[var(--color-border-strong)] bg-[var(--color-bg-tertiary)] font-medium text-text-primary'
+                : 'border-[var(--color-border)] bg-[var(--color-bg-secondary)] text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            {s === 'all' ? 'All' : STATUS_LABEL[s]}
           </button>
         ))}
       </div>
 
-      {/* Table */}
       {filtered.length === 0 ? (
-        <div className="panel p-12 text-center">
-          <p className="text-text-secondary">No cheques found.</p>
+        <div className={`${PANEL_CLASS} px-4 py-12 text-center`}>
+          <p className="text-[13px] text-text-secondary">
+            {cheques.length === 0 ? 'No cheques logged in this browser.' : 'No cheques with this status.'}
+          </p>
         </div>
       ) : (
-        <div className="panel overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className={`${PANEL_CLASS} overflow-x-auto`}>
+          <table className="w-full text-[13px]">
             <thead>
               <tr className="bg-[var(--color-bg-tertiary)]">
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Cheque #</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Debtor</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Type</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Bank</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Amount</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Status</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Issue Date</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-text-secondary">Actions</th>
+                <th className={TH_CLASS}>Cheque number</th>
+                <th className={TH_CLASS}>Debtor</th>
+                <th className={TH_CLASS}>Type</th>
+                <th className={TH_CLASS}>Bank</th>
+                <th className={`${TH_CLASS} text-right`}>Amount</th>
+                <th className={TH_CLASS}>Status</th>
+                <th className={TH_CLASS}>Issue date</th>
+                <th className={TH_CLASS}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map(chq => {
                 const caseInfo = getCaseInfo(chq.caseId);
+                const canDeposit = chq.status === 'Received' || chq.status === 'Post-Dated';
                 return (
-                  <tr key={chq.id} className="border-t border-[var(--color-border)] hover:bg-[var(--color-bg-muted)]">
-                    <td className="py-3 px-4 font-mono text-xs font-semibold">{chq.chequeNumber}</td>
-                    <td className="py-3 px-4">
-                      {caseInfo ? <button onClick={() => onSelectCase(chq.caseId)} className="text-sm font-medium hover:text-[var(--color-primary)]">{caseInfo.debtor.name}</button> : '--'}
+                  <tr key={chq.id} className="border-t border-[var(--color-border)]">
+                    <td className="px-4 py-2.5 font-mono text-[12px] text-text-primary">{chq.chequeNumber}</td>
+                    <td className="px-4 py-2.5">
+                      {caseInfo ? (
+                        <button type="button" onClick={() => onSelectCase(chq.caseId)} className="text-left font-medium text-text-primary hover:underline">{caseInfo.debtor.name}</button>
+                      ) : '—'}
                     </td>
-                    <td className="py-3 px-4 text-xs text-text-secondary">{chq.type}</td>
-                    <td className="py-3 px-4 text-xs text-text-secondary">{chq.bank}</td>
-                    <td className="py-3 px-4 text-xs font-semibold">{formatCurrency(chq.amount, chq.currency)}</td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2.5 py-1 text-[11px] font-bold rounded-full ${statusColors[chq.status] || ''}`}>{chq.status}</span>
+                    <td className="px-4 py-2.5 text-text-secondary">{CHEQUE_TYPE_LABEL[chq.type] || chq.type}</td>
+                    <td className="px-4 py-2.5 text-text-secondary">{chq.bank}</td>
+                    <td className="px-4 py-2.5 text-right font-mono text-text-primary">{formatCurrency(chq.amount, chq.currency)}</td>
+                    <td className="px-4 py-2.5">
+                      <span className={STATUS_TONE[chq.status] || 'text-text-primary'}>{STATUS_LABEL[chq.status] || chq.status}</span>
                     </td>
-                    <td className="py-3 px-4 text-xs text-text-secondary">{chq.issueDate}{chq.postDatedDate && <span className="text-orange-500 ml-1">(PDC: {chq.postDatedDate})</span>}</td>
-                    <td className="py-3 px-4">
-                      <div className="flex gap-1">
-                        {chq.status === 'Received' && <button onClick={() => updateStatus(chq.id, 'Deposited')} className="px-2 py-1 text-[10px] font-semibold rounded bg-amber-50 text-amber-600 hover:bg-amber-100 dark:bg-amber-900/20 dark:text-amber-400">Deposit</button>}
-                        {chq.status === 'Post-Dated' && <button onClick={() => updateStatus(chq.id, 'Deposited')} className="px-2 py-1 text-[10px] font-semibold rounded bg-amber-50 text-amber-600 hover:bg-amber-100 dark:bg-amber-900/20 dark:text-amber-400">Deposit</button>}
+                    <td className="px-4 py-2.5 font-mono text-[12px] text-text-secondary">
+                      {chq.issueDate}
+                      {chq.postDatedDate && <span className="ml-1 text-text-tertiary">(dated {chq.postDatedDate})</span>}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <div className="flex gap-3">
+                        {canDeposit && <button type="button" onClick={() => updateStatus(chq.id, 'Deposited')} className={ROW_ACTION_CLASS}>Mark deposited</button>}
                         {chq.status === 'Deposited' && (
                           <>
-                            <button onClick={() => updateStatus(chq.id, 'Cleared')} className="px-2 py-1 text-[10px] font-semibold rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-400">Cleared</button>
-                            <button onClick={() => updateStatus(chq.id, 'Bounced', { bounceReason: 'Insufficient funds' })} className="px-2 py-1 text-[10px] font-semibold rounded bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400">Bounced</button>
+                            <button type="button" onClick={() => updateStatus(chq.id, 'Cleared')} className={ROW_ACTION_CLASS}>Mark cleared</button>
+                            <button type="button" onClick={() => updateStatus(chq.id, 'Bounced')} className={ROW_ACTION_CLASS}>Mark bounced</button>
                           </>
                         )}
-                        {chq.status === 'Bounced' && <button onClick={() => updateStatus(chq.id, 'Replaced')} className="px-2 py-1 text-[10px] font-semibold rounded bg-purple-50 text-purple-600 hover:bg-purple-100 dark:bg-purple-900/20 dark:text-purple-400">Replaced</button>}
-                        {!['Cleared', 'Cancelled'].includes(chq.status) && <button onClick={() => updateStatus(chq.id, 'Cancelled')} className="px-2 py-1 text-[10px] font-semibold rounded bg-gray-50 text-gray-500 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-400">Cancel</button>}
+                        {chq.status === 'Bounced' && <button type="button" onClick={() => updateStatus(chq.id, 'Replaced')} className={ROW_ACTION_CLASS}>Mark replaced</button>}
+                        {!['Cleared', 'Cancelled'].includes(chq.status) && (
+                          <button type="button" onClick={() => updateStatus(chq.id, 'Cancelled')} className="text-[13px] text-text-secondary hover:underline">Cancel</button>
+                        )}
                       </div>
                     </td>
                   </tr>

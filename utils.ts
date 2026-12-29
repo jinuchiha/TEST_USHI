@@ -63,6 +63,24 @@ export const convertToAED = (amount: number, currency: Loan['currency']): number
   return amount * (EXCHANGE_RATES[currency] || 1);
 };
 
+/** True when EXCHANGE_RATES holds a rate for the currency. convertToAED counts any other currency at face value. */
+export const hasExchangeRate = (currency: string | null | undefined): boolean =>
+  !!currency && Object.prototype.hasOwnProperty.call(EXCHANGE_RATES, currency);
+
+/**
+ * Adds up amounts held in different currencies as one AED figure, converting each
+ * amount with its own currency first. A missing amount counts as 0.
+ */
+export const sumInAED = <T,>(
+  items: readonly T[],
+  amountOf: (item: T) => number | null | undefined,
+  currencyOf: (item: T) => string | null | undefined,
+): number =>
+  items.reduce(
+    (sum, item) => sum + convertToAED(amountOf(item) || 0, (currencyOf(item) || 'AED') as Loan['currency']),
+    0,
+  );
+
 const EXCHANGE_RATE_DATE = new Date(2026, 3, 1); // April 1 2026 — update when rates refresh
 
 export const getExchangeRateDate = (): string =>

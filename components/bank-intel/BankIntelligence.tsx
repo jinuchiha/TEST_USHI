@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { EnrichedCase, User, ActionType, CRMStatus } from '../../types';
-import { ICONS } from '../../constants';
-import { formatCurrency } from '../../utils';
+import { formatCurrency, convertToAED } from '../../utils';
 import { findMerger } from '../pakistan-tracing/bankMergers';
+import { PageHeader } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+
+const PANEL_CLASS = 'overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
 
 // ── Per-bank analytics ──────────────────────────────────────────────────────
 interface BankStats {
@@ -50,10 +53,13 @@ const BankIntelligence: React.FC<BankIntelligenceProps> = ({ cases }) => {
 
     const result: BankStats[] = [];
     byBank.forEach((bankCases, bank) => {
-      const totalOutstanding = bankCases.reduce((s, c) => s + c.loan.currentBalance, 0);
+      const totalOutstanding = bankCases.reduce((s, c) => s + convertToAED(c.loan.currentBalance, c.loan.currency), 0);
       const allPayments = bankCases.flatMap(c => (c.history || []).filter(a => a.type === ActionType.PAYMENT_RECEIVED && a.amountPaid));
-      const totalRecovered = allPayments.reduce((s, a) => s + (a.amountPaid || 0), 0);
-      const totalOriginal = bankCases.reduce((s, c) => s + c.loan.originalAmount, 0);
+      // Money totals are AED equivalent: a payment takes the currency of its case's loan.
+      const totalRecovered = bankCases.reduce((sum, c) => sum + (c.history || [])
+        .filter(a => a.type === ActionType.PAYMENT_RECEIVED && a.amountPaid)
+        .reduce((s, a) => s + convertToAED(a.amountPaid || 0, c.loan.currency), 0), 0);
+      const totalOriginal = bankCases.reduce((s, c) => s + convertToAED(c.loan.originalAmount, c.loan.currency), 0);
       const recoveryRate = totalOriginal > 0 ? (totalRecovered / totalOriginal) * 100 : 0;
 
       const closedCases = bankCases.filter(c => c.crmStatus === CRMStatus.CLOSED).length;
@@ -71,10 +77,10 @@ const BankIntelligence: React.FC<BankIntelligenceProps> = ({ cases }) => {
         if (!productMap.has(p)) productMap.set(p, { count: 0, paid: 0, total: 0 });
         const entry = productMap.get(p)!;
         entry.count++;
-        entry.total += c.loan.originalAmount;
+        entry.total += convertToAED(c.loan.originalAmount, c.loan.currency);
         entry.paid += (c.history || [])
           .filter(a => a.type === ActionType.PAYMENT_RECEIVED && a.amountPaid)
-          .reduce((s, a) => s + (a.amountPaid || 0), 0);
+          .reduce((s, a) => s + convertToAED(a.amountPaid || 0, c.loan.currency), 0);
       });
       const topProducts = Array.from(productMap.entries())
         .map(([product, v]) => ({ product, count: v.count, recoveryRate: v.total > 0 ? (v.paid / v.total) * 100 : 0 }))
@@ -158,155 +164,158 @@ const BankIntelligence: React.FC<BankIntelligenceProps> = ({ cases }) => {
     if (!selectedBank && bankStats.length > 0) setSelectedBank(bankStats[0].bank);
   }, [selectedBank, bankStats]);
 
-  return (
-    <div className="space-y-6 animate-page-enter">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-3">
-            <span className="text-3xl">🏦</span>
-            Bank Intelligence
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">Per-bank patterns — what works, what doesn't, where to focus</p>
-        </div>
-      </div>
+  const merger = selected ? findMerger(selected.bank) : null;
+  const hasPayments = selected ? selected.totalRecovered > 0 : false;
+  const cyberShare = selected && selected.caseCount > 0 ? (selected.cyberCases / selected.caseCount) * 100 : 0;
 
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+  return (
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Analysis"
+        title="Bank breakdown"
+        meta="Per-bank figures counted in this browser from the loaded cases and their recorded payments. The notes are fixed rules, not a model."
+      />
+
+      <div className="grid flex-1 grid-cols-1 gap-4 pt-5 lg:grid-cols-4">
         {/* Bank list */}
-        <div className="panel overflow-hidden flex flex-col" style={{ maxHeight: 'calc(100vh - 200px)' }}>
-          <div className="p-3 border-b border-[var(--color-border)]">
-            <h3 className="text-sm font-bold">Banks ({bankStats.length})</h3>
-          </div>
-          <div className="overflow-y-auto flex-1 divide-y divide-[var(--color-border)]">
-            {bankStats.map(b => (
-              <button
-                key={b.bank}
-                onClick={() => setSelectedBank(b.bank)}
-                className={`w-full text-left p-3 hover:bg-[var(--color-bg-muted)] ${selectedBank === b.bank ? 'bg-[var(--color-primary-glow)] border-l-4 border-[var(--color-primary)]' : ''}`}
-              >
-                <p className="text-sm font-bold">{b.bank}</p>
-                <p className="text-[10px] text-text-tertiary">{b.caseCount} cases • {formatCurrency(b.totalOutstanding, 'AED')}</p>
-                <div className="mt-1 h-1 rounded-full bg-[var(--color-bg-tertiary)] overflow-hidden">
-                  <div
-                    className={`h-full ${b.recoveryRate >= 30 ? 'bg-emerald-500' : b.recoveryRate >= 15 ? 'bg-amber-500' : 'bg-red-500'}`}
-                    style={{ width: `${Math.min(100, b.recoveryRate)}%` }}
-                  />
-                </div>
-                <p className="text-[10px] mt-0.5">{b.recoveryRate.toFixed(1)}% recovered</p>
-              </button>
-            ))}
-          </div>
-        </div>
+        <section className={`${PANEL_CLASS} flex max-h-[calc(100vh-200px)] flex-col`} aria-labelledby="bank-list-title">
+          <h2 id="bank-list-title" className="border-b border-[var(--color-border)] px-3 py-2.5 text-[13px] font-medium text-text-primary">
+            Banks <span className="font-mono text-text-tertiary">{bankStats.length}</span>
+          </h2>
+          {bankStats.length === 0 ? (
+            <p className="px-3 py-6 text-[13px] text-text-secondary">No cases loaded.</p>
+          ) : (
+            <div className="flex-1 divide-y divide-[var(--color-border)] overflow-y-auto">
+              {bankStats.map(b => {
+                const isSelected = selected?.bank === b.bank;
+                return (
+                  <button
+                    key={b.bank}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedBank(b.bank)}
+                    className={`w-full border-l-2 px-3 py-2.5 text-left hover:bg-[var(--color-bg-tertiary)] ${
+                      isSelected ? 'border-[var(--color-accent)] bg-[var(--color-bg-tertiary)]' : 'border-transparent'
+                    }`}
+                  >
+                    <p className="text-[13px] font-medium text-text-primary">{b.bank}</p>
+                    <p className="mt-0.5 text-[11px] text-text-tertiary">
+                      <span className="font-mono text-text-primary">{b.caseCount}</span> cases · <span className="font-mono text-text-primary">{formatCurrency(b.totalOutstanding, 'AED')}</span>
+                    </p>
+                    <div className="mt-1.5 h-1 overflow-hidden rounded-sm bg-[var(--color-bg-tertiary)]">
+                      <div className="h-full bg-[var(--color-primary)]" style={{ width: `${Math.min(100, b.recoveryRate)}%` }} />
+                    </div>
+                    <p className="mt-1 text-[11px] text-text-tertiary">
+                      <span className="font-mono text-text-primary">{b.recoveryRate.toFixed(1)}%</span> recovered
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {/* Detail */}
-        <div className="lg:col-span-3 space-y-4">
+        <div className="space-y-4 lg:col-span-3">
           {!selected ? (
-            <div className="panel p-12 text-center">
-              <p className="text-text-secondary">No bank data yet.</p>
-            </div>
+            <p className={`${PANEL_CLASS} px-4 py-8 text-center text-[13px] text-text-secondary`}>No bank data yet.</p>
           ) : (
             <>
-              {/* Header card */}
-              <div className="panel p-5">
-                <div className="flex items-start justify-between flex-wrap gap-3">
-                  <div>
-                    <h2 className="text-xl font-bold">{selected.bank}</h2>
-                    {selected.mergedFrom && (
-                      <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
-                        ⚠️ This bank merged from <strong>{selected.mergedFrom}</strong>
-                      </p>
-                    )}
-                  </div>
-                  <div className="text-right">
-                    <p className="text-[10px] text-text-tertiary uppercase">Recovery Rate</p>
-                    <p className={`text-3xl font-bold ${selected.recoveryRate >= 30 ? 'text-emerald-600' : selected.recoveryRate >= 15 ? 'text-amber-600' : 'text-red-600'}`}>
-                      {selected.recoveryRate.toFixed(1)}%
-                    </p>
-                  </div>
-                </div>
+              <div>
+                <h2 className="text-[17px] font-semibold text-text-primary">{selected.bank}</h2>
+                {merger && (
+                  <p className="mt-1 text-[12px] text-text-secondary">
+                    Name matches <span className="text-text-primary">{merger.original}</span> in the bank merger list, now operating
+                    as <span className="text-text-primary">{merger.successor}</span>. Matched by name only.
+                  </p>
+                )}
               </div>
 
-              {/* KPI grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[
-                  { label: 'Total Cases', value: selected.caseCount },
-                  { label: 'Active', value: selected.activeCases, color: 'text-blue-600' },
-                  { label: 'Closed', value: selected.closedCases, color: 'text-emerald-600' },
-                  { label: 'Withdrawn', value: selected.withdrawnCases, color: 'text-text-tertiary' },
-                  { label: 'Outstanding', value: formatCurrency(selected.totalOutstanding, 'AED') },
-                  { label: 'Recovered', value: formatCurrency(selected.totalRecovered, 'AED'), color: 'text-emerald-600' },
-                  { label: 'Avg DPD', value: `${selected.avgDpd}d`, color: selected.avgDpd > 365 ? 'text-red-600' : 'text-text-secondary' },
-                  { label: 'Avg Balance', value: formatCurrency(selected.avgBalance, 'AED') },
-                  { label: 'Cyber Flags', value: selected.cyberCases, color: 'text-red-600' },
-                  { label: 'PTP Fulfilment', value: `${selected.ptpFulfillment}%`, color: selected.ptpFulfillment >= 30 ? 'text-emerald-600' : 'text-amber-600' },
-                  { label: 'Avg Days to 1st Pay', value: `${selected.avgDaysToFirstPayment}d` },
-                  { label: 'Avg Settlement %', value: `${selected.bestSettlementPercent}%` },
-                ].map(k => (
-                  <div key={k.label} className="panel p-3">
-                    <p className="text-[10px] text-text-secondary">{k.label}</p>
-                    <p className={`text-base font-bold mt-0.5 ${k.color || 'text-text-primary'}`}>{k.value}</p>
-                  </div>
-                ))}
+              <div className={`${KPI_GRID_CLASS} grid-cols-2 sm:grid-cols-4`}>
+                <KpiCell label="Recovery rate" value={`${selected.recoveryRate.toFixed(1)}%`} sub="Payments / original amounts" />
+                <KpiCell label="Total cases" value={selected.caseCount.toLocaleString()} />
+                <KpiCell label="Active" value={selected.activeCases.toLocaleString()} />
+                <KpiCell label="Closed" value={selected.closedCases.toLocaleString()} />
+                <KpiCell label="Withdrawn" value={selected.withdrawnCases.toLocaleString()} />
+                <KpiCell label="Outstanding (AED equivalent)" value={formatCurrency(selected.totalOutstanding, 'AED')} />
+                <KpiCell label="Recovered" value={formatCurrency(selected.totalRecovered, 'AED')} />
+                <KpiCell label="Average balance" value={formatCurrency(selected.avgBalance, 'AED')} />
+                <KpiCell label="Average case age" value={`${selected.avgDpd} days`} sub="Since case creation" />
+                <KpiCell label="Cyber flags" value={selected.cyberCases.toLocaleString()} tone={selected.cyberCases > 0 ? 'bad' : undefined} />
+                <KpiCell
+                  label="Payments per 100 promises"
+                  value={selected.ptpFulfillment > 0 ? selected.ptpFulfillment : '\u2014'}
+                  sub="Payment count / promise count"
+                />
+                <KpiCell label="Average days to first payment" value={hasPayments ? selected.avgDaysToFirstPayment : '\u2014'} />
+                <KpiCell
+                  label="Average settlement"
+                  value={selected.bestSettlementPercent > 0 ? `${selected.bestSettlementPercent}%` : '\u2014'}
+                  sub="Of original amount"
+                />
               </div>
 
               {/* Top products */}
-              <div className="panel">
-                <div className="p-3 border-b border-[var(--color-border)]">
-                  <h3 className="text-sm font-bold">Product Mix & Recovery</h3>
-                </div>
-                <div className="p-3 space-y-2">
-                  {selected.topProducts.map(p => (
-                    <div key={p.product} className="flex items-center gap-3">
-                      <p className="text-xs font-semibold w-32 flex-shrink-0">{p.product}</p>
-                      <div className="flex-1 h-6 rounded bg-[var(--color-bg-tertiary)] overflow-hidden flex items-center">
-                        <div
-                          className={`h-full ${p.recoveryRate >= 30 ? 'bg-emerald-500/30' : p.recoveryRate >= 15 ? 'bg-amber-500/30' : 'bg-red-500/30'}`}
-                          style={{ width: `${Math.min(100, p.recoveryRate)}%` }}
-                        />
-                        <p className="text-[10px] font-bold ml-2 absolute" style={{ marginLeft: '8px' }}>
-                          {p.count} cases • {p.recoveryRate.toFixed(1)}% recovery
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* AI insights */}
-              <div className="panel p-4 space-y-3">
-                <h3 className="text-sm font-bold flex items-center gap-2">
-                  <span>🧠</span>
-                  AI Insights for {selected.bank}
+              <section className={PANEL_CLASS} aria-labelledby="bank-products-title">
+                <h3 id="bank-products-title" className="border-b border-[var(--color-border)] px-3 py-2.5 text-[13px] font-medium text-text-primary">
+                  Product mix and recovery
                 </h3>
-                <ul className="space-y-2 text-xs">
-                  {selected.recoveryRate < 15 && (
-                    <li className="text-red-600 dark:text-red-400">⚠️ Recovery rate below 15% — review portfolio quality, consider deeper settlements (60-70% off).</li>
+                <table className="w-full text-[13px]">
+                  <thead className="bg-[var(--color-bg-tertiary)] text-[12px] text-text-tertiary">
+                    <tr>
+                      <th scope="col" className="px-3 py-2 text-left font-medium">Product</th>
+                      <th scope="col" className="px-3 py-2 text-right font-medium">Cases</th>
+                      <th scope="col" className="px-3 py-2 text-right font-medium">Recovered</th>
+                      <th scope="col" className="w-2/5 px-3 py-2 text-left font-medium">Share of original amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--color-border)]">
+                    {selected.topProducts.map(p => (
+                      <tr key={p.product}>
+                        <td className="px-3 py-2 text-text-primary">{p.product}</td>
+                        <td className="px-3 py-2 text-right font-mono text-text-primary">{p.count}</td>
+                        <td className="px-3 py-2 text-right font-mono text-text-primary">{p.recoveryRate.toFixed(1)}%</td>
+                        <td className="px-3 py-2">
+                          <div className="h-1.5 overflow-hidden rounded-sm bg-[var(--color-bg-tertiary)]">
+                            <div className="h-full bg-[var(--color-primary)]" style={{ width: `${Math.min(100, p.recoveryRate)}%` }} />
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+
+              {/* Rule-based notes: each line is a fixed threshold on the figures above */}
+              <section className={`${PANEL_CLASS} p-4`} aria-labelledby="bank-notes-title">
+                <h3 id="bank-notes-title" className="text-[13px] font-medium text-text-primary">Rule-based notes</h3>
+                <p className="mb-2 mt-0.5 text-[12px] text-text-tertiary">Fixed thresholds applied to the figures above. Not generated by a model.</p>
+                <ul className="space-y-1.5 text-[13px] leading-relaxed text-text-secondary">
+                  {!hasPayments && <li>No payments are recorded for this bank yet, so recovery cannot be assessed.</li>}
+                  {hasPayments && selected.recoveryRate < 15 && (
+                    <li>Recovery rate is below 15%. Review portfolio quality and settlement terms.</li>
                   )}
-                  {selected.recoveryRate >= 30 && (
-                    <li className="text-emerald-600 dark:text-emerald-400">✓ Strong recovery rate. Replicate playbook on other banks.</li>
-                  )}
-                  {selected.ptpFulfillment < 25 && (
-                    <li className="text-amber-600 dark:text-amber-400">⚠️ PTP fulfilment under 25% — debtors agree but don't pay. Demand cash-on-action instead of verbal commitments.</li>
+                  {selected.recoveryRate >= 30 && <li>Recovery rate is 30% or higher.</li>}
+                  {selected.ptpFulfillment > 0 && selected.ptpFulfillment < 25 && (
+                    <li>Fewer than 25 payments per 100 promises. Promises are often not followed by a payment.</li>
                   )}
                   {selected.cyberCases > selected.caseCount * 0.05 && (
-                    <li className="text-red-600 dark:text-red-400">🚨 Cyber flag rate {((selected.cyberCases / selected.caseCount) * 100).toFixed(1)}% — alert bank for fraud review.</li>
+                    <li className="text-[var(--color-danger)]">
+                      Cyber flags on <span className="font-mono">{cyberShare.toFixed(1)}%</span> of cases. Raise with the bank for fraud review.
+                    </li>
                   )}
-                  {selected.avgDpd > 730 && (
-                    <li className="text-amber-600 dark:text-amber-400">📅 Avg case 2+ years old — focus on settlement closures, not full recovery.</li>
-                  )}
+                  {selected.avgDpd > 730 && <li>Cases are more than 2 years old on average.</li>}
                   {selected.avgDaysToFirstPayment > 0 && selected.avgDaysToFirstPayment < 30 && (
-                    <li className="text-emerald-600 dark:text-emerald-400">✓ Fast first-payment ({selected.avgDaysToFirstPayment}d avg) — bank's debtors respond quickly. Keep call cadence weekly.</li>
+                    <li>First payment arrives <span className="font-mono text-text-primary">{selected.avgDaysToFirstPayment}</span> days after case creation on average.</li>
                   )}
                   {selected.bestSettlementPercent > 0 && (
-                    <li className="text-text-secondary">💼 Successful settlements average <strong>{selected.bestSettlementPercent}%</strong> of original balance. Open negotiations near this number.</li>
+                    <li>Recorded settlement payments average <span className="font-mono text-text-primary">{selected.bestSettlementPercent}%</span> of the original amount.</li>
                   )}
                   {selected.worstStatusFor !== '—' && (
-                    <li className="text-text-secondary">📊 Most cases stuck in <strong>{selected.worstStatusFor}</strong>. Review playbook to break this status.</li>
-                  )}
-                  {selected.mergedFrom && (
-                    <li className="text-blue-600 dark:text-blue-400">🏦 Originally <strong>{selected.mergedFrom}</strong> — debtors may be confused which bank owns debt. Reference both names.</li>
+                    <li>Most common open status: <span className="text-text-primary">{selected.worstStatusFor}</span>.</li>
                   )}
                 </ul>
-              </div>
+              </section>
             </>
           )}
         </div>

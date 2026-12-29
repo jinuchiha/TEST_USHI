@@ -60,6 +60,30 @@
   --color-primary-light: #24365C;
   --color-primary-glow: rgba(22, 35, 63, 0.10);
 
+  /* The filled (primary) button: ONE rule in both themes. Strongest ink as the fill,
+     paper as the label. The accent is never the default button fill. */
+  --color-action: #16233F;
+  --color-action-hover: #24365C;
+  --color-on-action: #FFFFFF;
+  /* Label colour on an accent or state fill (danger button, skip link). */
+  --color-on-accent: #FFFFFF;
+  /* Scrim behind dialogs and drawers. */
+  --color-scrim: rgba(19, 24, 32, 0.45);
+
+  /* Chart series: categorical data only (bank mix and similar). Ink and accent first, then quiet tints. */
+  --color-series-1: #16233F;
+  --color-series-2: #C2540F;
+  --color-series-3: #4A6491;
+  --color-series-4: #B0905A;
+  --color-series-5: #9DAECB;
+  --color-series-6: #7A5230;
+  --color-series-7: #686D77;
+  --color-series-8: #E8873A;
+  --color-series-9: #2A3E62;
+  --color-series-10: #D6C29A;
+  --color-series-11: #6F86AE;
+  --color-series-12: #C9C4B7;
+
   /* The one accent. --color-accent is a FILL: white text on it is 4.9:1. */
   --color-accent: #C2540F;
   --color-accent-dark: #A0440A;
@@ -126,6 +150,25 @@
   --color-primary-dark: #E8873A;
   --color-primary-light: #F4B783;
   --color-primary-glow: rgba(232, 135, 58, 0.16);
+
+  --color-action: #ECEAE4;
+  --color-action-hover: #FFFFFF;
+  --color-on-action: #14100B;
+  --color-on-accent: #14100B;
+  --color-scrim: rgba(0, 0, 0, 0.60);
+
+  --color-series-1: #EFA363;
+  --color-series-2: #9DAECB;
+  --color-series-3: #C2540F;
+  --color-series-4: #6F86AE;
+  --color-series-5: #C9B27C;
+  --color-series-6: #4A6491;
+  --color-series-7: #A9744A;
+  --color-series-8: #838894;
+  --color-series-9: #F4B783;
+  --color-series-10: #C5D0E3;
+  --color-series-11: #8A7650;
+  --color-series-12: #343C4C;
 
   --color-accent: #E8873A;
   --color-accent-dark: #C2540F;

@@ -33,32 +33,85 @@ const TOAST_MARK_CLASS: Record<ToastType, string> = {
   info: 'bg-[var(--color-info)]',
 };
 
-function ConfirmDialog({ pending, onSettle }: { pending: PendingConfirm; onSettle: (isConfirmed: boolean) => void }) {
-  const confirmRef = useRef<HTMLButtonElement>(null);
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+type DialogFocusOptions = {
+  isOpen: boolean;
+  onClose: () => void;
+  /** Focused when the dialog opens. Falls back to the first focusable element inside it. */
+  initialFocusRef?: React.RefObject<HTMLElement | null>;
+};
+
+/**
+ * Modal-dialog keyboard behaviour for the element the returned ref is attached to:
+ * focus moves in on open, Tab and Shift+Tab stay inside, Escape closes from anywhere on the page,
+ * and focus goes back to whatever opened the dialog when it closes.
+ */
+export function useDialogFocus<T extends HTMLElement>({ isOpen, onClose, initialFocusRef }: DialogFocusOptions) {
+  const dialogRef = useRef<T>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
   useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    confirmRef.current?.focus();
+    if (!isOpen) return undefined;
+    const opener = document.activeElement as HTMLElement | null;
+    const listFocusable = () =>
+      Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? []);
+
+    (initialFocusRef?.current ?? listFocusable()[0])?.focus();
+
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onSettle(false);
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = listFocusable();
+      if (focusable.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const current = document.activeElement;
+      const isOutside = !dialogRef.current?.contains(current);
+      if (event.shiftKey && (current === first || isOutside)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (current === last || isOutside)) {
+        event.preventDefault();
+        first.focus();
+      }
     };
-    window.addEventListener('keydown', handleKey);
+    // Capture phase on the document: runs even when focus has left the dialog.
+    document.addEventListener('keydown', handleKey, true);
     return () => {
-      window.removeEventListener('keydown', handleKey);
-      previouslyFocused?.focus?.();
+      document.removeEventListener('keydown', handleKey, true);
+      if (opener?.isConnected) opener.focus();
     };
-  }, [onSettle]);
+  }, [isOpen, initialFocusRef]);
+
+  return dialogRef;
+}
+
+function ConfirmDialog({ pending, onSettle }: { pending: PendingConfirm; onSettle: (isConfirmed: boolean) => void }) {
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancel = useCallback(() => onSettle(false), [onSettle]);
+  const dialogRef = useDialogFocus<HTMLDivElement>({ isOpen: true, onClose: cancel, initialFocusRef: confirmRef });
 
   const confirmTone = pending.isDestructive
-    ? 'bg-[var(--color-danger)] text-white hover:opacity-90'
-    : 'bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-light)] dark:text-[#14100B]';
+    ? 'bg-[var(--color-danger)] text-[var(--color-on-accent)] hover:opacity-90'
+    : 'bg-[var(--color-action)] text-[var(--color-on-action)] hover:bg-[var(--color-action-hover)]';
 
   return (
     <div
-      className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-[var(--color-scrim)] p-4"
       onClick={() => onSettle(false)}
     >
       <div
+        ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-title"

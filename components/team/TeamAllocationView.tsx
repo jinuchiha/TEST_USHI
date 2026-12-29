@@ -1,10 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { User, EnrichedCase } from '../../types';
-import Card from '../shared/Card';
 import { formatCurrency, formatDate, exportToCsv } from '../../utils';
-import KpiCard from '../shared/KpiCard';
-import { ICONS, UNASSIGNED_USER } from '../../constants';
-import EmptyState from '../shared/EmptyState';
+import { UNASSIGNED_USER } from '../../constants';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 interface TeamAllocationViewProps {
@@ -13,6 +12,13 @@ interface TeamAllocationViewProps {
   onSelectCase: (caseId: string) => void;
   onReassign: (caseIds: string[], newOfficerId: string) => void;
 }
+
+const FIELD = 'block w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-2.5 py-1.5 text-[13px] text-text-primary';
+const LABEL = 'mb-1 block text-[12px] text-text-tertiary';
+const PANEL = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const TH_CLASS = 'sticky top-0 bg-[var(--color-bg-tertiary)] px-4 py-2 text-left text-[12px] font-medium text-text-tertiary';
+const TD_CLASS = 'whitespace-nowrap px-4 py-2.5 text-[13px] text-text-primary';
+const CHECKBOX = 'h-4 w-4 rounded border-[var(--color-border-strong)]';
 
 type SortableKey = 'debtor.name' | 'loan.bank' | 'loan.currentBalance' | 'creationDate';
 
@@ -130,156 +136,117 @@ const TeamAllocationView: React.FC<TeamAllocationViewProps> = ({ cases, coordina
     exportToCsv(`unassigned_cases_${new Date().toISOString().split('T')[0]}`, assignableCases, headers);
   };
 
-  const TH_CLASS = "px-4 py-3 text-left text-xs font-semibold text-text-secondary uppercase tracking-wider bg-surface-muted sticky top-0";
-  const SORTABLE_TH_CLASS = `${TH_CLASS} cursor-pointer hover:bg-gray-100 transition-colors`;
-  const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
-
-  const getSortIndicator = (key: SortableKey) => {
-    if (sortConfig?.key !== key) return null;
-    return <span className="ml-1 opacity-70">{sortConfig.direction === 'ascending' ? '▲' : '▼'}</span>;
-  };
+  const sortableHeader = (key: SortableKey, label: string, extraClass = '') => (
+    <th
+      scope="col"
+      aria-sort={sortConfig.key === key ? sortConfig.direction : 'none'}
+      className={`${TH_CLASS} ${extraClass}`}
+    >
+      <button type="button" onClick={() => requestSort(key)} className="font-medium hover:text-text-primary">
+        {label}
+        {sortConfig.key === key && <span className="ml-1">{sortConfig.direction === 'ascending' ? '▲' : '▼'}</span>}
+      </button>
+    </th>
+  );
 
   return (
-    <div className="p-6 bg-background min-h-full">
-        <div className="flex justify-between items-center mb-1">
-            <h1 className="text-3xl font-bold text-text-primary">Case Allocation Tool</h1>
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Cases"
+        title="Case allocation"
+        meta="Assign new and unassigned cases to coordinators."
+        actions={<HeaderButton onClick={handleExport}>Export list</HeaderButton>}
+      >
+        <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-1 sm:max-w-xs`}>
+          <KpiCell label="Unassigned cases" value={assignableCases.length.toLocaleString()} />
         </div>
-      <p className="text-text-secondary mb-6">Assign new and unassigned cases to your coordinators.</p>
-      
-      <div className="mb-6">
-        <KpiCard
-          title="Unassigned Cases"
-          value={assignableCases.length.toLocaleString()}
-          icon={ICONS.case('w-7 h-7 text-warning')}
-          valueColor="text-warning"
-          iconBg="bg-warning/10"
-        />
-      </div>
+      </PageHeader>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2">
-            <Card className="!p-0 flex flex-col h-[70vh]">
-                <div className="p-4 border-b border-border flex justify-between items-center">
-                    <h2 className="text-lg font-semibold text-text-primary">New Cases Queue ({assignableCases.length})</h2>
-                    <button onClick={handleExport} className="px-3 py-1.5 text-xs font-medium text-text-primary bg-surface border border-border rounded-md shadow-sm hover:bg-surface-muted flex items-center gap-1.5">
-                        Export List
-                    </button>
-                </div>
-                <div className="overflow-y-auto">
-                    <table className="min-w-full divide-y divide-border">
-                        <thead>
-                            <tr>
-                                <th scope="col" className={`${TH_CLASS} w-10`}>
-                                    <input type="checkbox" onChange={handleSelectAll} checked={selectedCaseIds.length === assignableCases.length && assignableCases.length > 0} className="rounded border-border text-accent shadow-sm focus:border-accent focus:ring focus:ring-offset-0 focus:ring-accent/50" />
-                                </th>
-                                <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('debtor.name')}>
-                                    Debtor Name {getSortIndicator('debtor.name')}
-                                </th>
-                                <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('loan.bank')}>
-                                    Bank {getSortIndicator('loan.bank')}
-                                </th>
-                                <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('loan.currentBalance')}>
-                                    O/S Balance {getSortIndicator('loan.currentBalance')}
-                                </th>
-                                <th scope="col" className={SORTABLE_TH_CLASS} onClick={() => requestSort('creationDate')}>
-                                    Date Added {getSortIndicator('creationDate')}
-                                </th>
-                                <th scope="col" className={TH_CLASS}>
-                                    Reason
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody className="bg-surface divide-y divide-border">
-                            {assignableCases.length > 0 ? assignableCases.map(c => (
-                                <tr key={c.id} className={`${selectedCaseIds.includes(c.id) ? 'bg-accent/10' : ''} hover:bg-surface-muted`}>
-                                    <td className={TD_CLASS}>
-                                        <input type="checkbox" checked={selectedCaseIds.includes(c.id)} onChange={() => handleSelectCase(c.id)} className="rounded border-border text-accent shadow-sm focus:border-accent focus:ring focus:ring-offset-0 focus:ring-accent/50" />
-                                    </td>
-                                    <td className={`${TD_CLASS} font-medium text-text-primary cursor-pointer hover:text-accent`} onClick={() => onSelectCase(c.id)}>
-                                        {c.debtor?.name || 'N/A'}
-                                    </td>
-                                    <td className={TD_CLASS}>{c.loan?.bank}</td>
-                                    <td className={`${TD_CLASS} font-semibold text-red-600`}>{formatCurrency(c.loan?.currentBalance, c.loan?.currency)}</td>
-                                    <td className={TD_CLASS}>{formatDate(c.creationDate)}</td>
-                                    <td className={TD_CLASS}>
-                                        <span className={`px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full ${
-                                            c.statusCode === 'NEW' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'
-                                        }`}>
-                                            {c.statusCode}
-                                        </span>
-                                    </td>
-                                </tr>
-                            )) : (
-                                <tr>
-                                    <td colSpan={6} className="p-4">
-                                        <EmptyState
-                                            icon={ICONS.success('w-16 h-16')}
-                                            title="Queue is Clear!"
-                                            description="There are currently no unassigned cases waiting for allocation."
-                                        />
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </Card>
-        </div>
-        <div className="lg:col-span-1">
-            <Card className="sticky top-6 p-6">
-                <div className="space-y-4">
-                    <h3 className="text-xl font-bold text-text-primary">Manual Assignment</h3>
-                    <p className="text-sm text-text-secondary">
-                        Selected Cases: <span className="font-bold text-primary text-lg">{selectedCaseIds.length}</span>
-                    </p>
-                    <div>
-                        <label htmlFor="coordinator-select" className="block text-sm font-medium text-text-secondary mb-1">Assign To</label>
-                        <select
-                            id="coordinator-select"
-                            value={targetOfficerId}
-                            onChange={e => setTargetOfficerId(e.target.value)}
-                            className="mt-1 block w-full pl-3 pr-10 py-2.5 text-text-primary bg-surface border-border focus:outline-none focus:ring-accent focus:border-accent sm:text-sm rounded-md shadow-sm"
-                        >
-                            <option value="" disabled>Select a coordinator...</option>
-                            {coordinators.map(coord => (
-                                <option key={coord.id} value={coord.id}>{coord.name}</option>
-                            ))}
-                        </select>
-                    </div>
-                    <button
-                        onClick={handleAssign}
-                        disabled={selectedCaseIds.length === 0 || !targetOfficerId}
-                        className="w-full inline-flex justify-center py-2.5 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-primary hover:bg-primary-dark focus:outline-none focus:ring-2 focus:ring-offset-2-dark disabled:bg-gray-400 disabled:cursor-not-allowed"
-                    >
-                        Assign Case(s)
-                    </button>
-                </div>
+      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <section className={`${PANEL} flex max-h-[70vh] flex-col overflow-hidden lg:col-span-2`}>
+          <h2 className="border-b border-[var(--color-border)] px-4 py-2.5 text-[13px] font-semibold text-text-primary">
+            Unassigned queue <span className="font-mono font-normal text-text-secondary">{assignableCases.length}</span>
+          </h2>
+          <div className="overflow-y-auto">
+            <table className="min-w-full">
+              <thead>
+                <tr>
+                  <th scope="col" className={`${TH_CLASS} w-10`}>
+                    <input type="checkbox" aria-label="Select all cases" onChange={handleSelectAll} checked={selectedCaseIds.length === assignableCases.length && assignableCases.length > 0} className={CHECKBOX} />
+                  </th>
+                  {sortableHeader('debtor.name', 'Debtor')}
+                  {sortableHeader('loan.bank', 'Bank')}
+                  {sortableHeader('loan.currentBalance', 'Outstanding', 'text-right')}
+                  {sortableHeader('creationDate', 'Date added')}
+                  <th scope="col" className={TH_CLASS}>Reason</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--color-border)]">
+                {assignableCases.length > 0 ? assignableCases.map(c => (
+                  <tr key={c.id} className={selectedCaseIds.includes(c.id) ? 'bg-[var(--color-bg-tertiary)]' : 'hover:bg-[var(--color-bg-tertiary)]'}>
+                    <td className={TD_CLASS}>
+                      <input type="checkbox" aria-label={`Select ${c.debtor?.name || 'case'}`} checked={selectedCaseIds.includes(c.id)} onChange={() => handleSelectCase(c.id)} className={CHECKBOX} />
+                    </td>
+                    <td className={TD_CLASS}>
+                      <button type="button" onClick={() => onSelectCase(c.id)} className="font-medium hover:underline">{c.debtor?.name || '—'}</button>
+                    </td>
+                    <td className={TD_CLASS}>{c.loan?.bank}</td>
+                    <td className={`${TD_CLASS} text-right font-mono`}>{formatCurrency(c.loan?.currentBalance, c.loan?.currency)}</td>
+                    <td className={TD_CLASS}>{formatDate(c.creationDate)}</td>
+                    <td className={TD_CLASS}>
+                      <span className="rounded-sm border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] px-1.5 py-0.5 text-[11px] font-medium text-text-secondary">
+                        {c.statusCode}
+                      </span>
+                    </td>
+                  </tr>
+                )) : (
+                  <tr>
+                    <td colSpan={6} className="p-8 text-center text-[13px] text-text-tertiary">No unassigned cases.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
-                <hr className="my-6 border-border" />
+        <aside className={`${PANEL} sticky top-6 h-fit p-4`}>
+          <div className="space-y-3">
+            <h3 className="text-[13px] font-semibold text-text-primary">Manual assignment</h3>
+            <p className="text-[13px] text-text-secondary">
+              Selected cases <span className="font-mono text-text-primary">{selectedCaseIds.length}</span>
+            </p>
+            <div>
+              <label htmlFor="coordinator-select" className={LABEL}>Assign to</label>
+              <select id="coordinator-select" value={targetOfficerId} onChange={e => setTargetOfficerId(e.target.value)} className={FIELD}>
+                <option value="" disabled>Select coordinator</option>
+                {coordinators.map(coord => (
+                  <option key={coord.id} value={coord.id}>{coord.name}</option>
+                ))}
+              </select>
+            </div>
+            <HeaderButton primary onClick={handleAssign} disabled={selectedCaseIds.length === 0 || !targetOfficerId} className="w-full justify-center">
+              Assign selected
+            </HeaderButton>
+          </div>
 
-                <div className="space-y-4">
-                    <h3 className="text-xl font-bold text-text-primary">Auto-Assign</h3>
-                    <div>
-                        <label htmlFor="num-cases" className="block text-sm font-medium text-text-secondary mb-1">No. of cases per officer</label>
-                        <input
-                            type="number"
-                            id="num-cases"
-                            value={numCasesToAssign}
-                            onChange={e => setNumCasesToAssign(parseInt(e.target.value, 10))}
-                            className="mt-1 block w-full shadow-sm sm:text-sm border-border bg-surface rounded-md p-2.5"
-                            placeholder="10"
-                        />
-                    </div>
-                     <button
-                        onClick={handleAutoAssign}
-                        disabled={assignableCases.length === 0}
-                        className="w-full inline-flex justify-center py-2.5 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-success hover:bg-emerald-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 disabled:bg-gray-400 disabled:cursor-not-allowed"
-                    >
-                        Assign Randomly & Equally
-                    </button>
-                </div>
-            </Card>
-        </div>
+          <div className="mt-4 space-y-3 border-t border-[var(--color-border)] pt-4">
+            <h3 className="text-[13px] font-semibold text-text-primary">Random equal split</h3>
+            <p className="text-[12px] text-text-tertiary">Shuffles the queue and gives each coordinator the same number of cases.</p>
+            <div>
+              <label htmlFor="num-cases" className={LABEL}>Cases per coordinator</label>
+              <input
+                type="number"
+                id="num-cases"
+                value={numCasesToAssign}
+                onChange={e => setNumCasesToAssign(parseInt(e.target.value, 10))}
+                className={`${FIELD} font-mono`}
+              />
+            </div>
+            <HeaderButton onClick={handleAutoAssign} disabled={assignableCases.length === 0} className="w-full justify-center">
+              Assign randomly
+            </HeaderButton>
+          </div>
+        </aside>
       </div>
     </div>
   );

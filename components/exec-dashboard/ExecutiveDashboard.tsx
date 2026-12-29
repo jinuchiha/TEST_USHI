@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { EnrichedCase, User, Role, ActionType, CRMStatus } from '../../types';
 import { ICONS } from '../../constants';
-import { formatCurrency } from '../../utils';
+import { formatCurrency, convertToAED, sumInAED, getExchangeRateDate } from '../../utils';
 import { PageHeader } from '../shared/PageHeader';
 import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
 
@@ -41,7 +41,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
     ).sort((a, b) => b.time.localeCompare(a.time));
   }, [cases]);
 
-  const todayRecoveredAed = todayPayments.reduce((s, p) => s + p.amount, 0); // simplification: assume all AED-equiv
+  const todayRecoveredAed = sumInAED(todayPayments, p => p.amount, p => p.currency);
 
   // ── Officer race (today's leaderboard) ──────────────────────────────────
   const officerRace = useMemo(() => {
@@ -49,8 +49,11 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
     const officers = users.filter(u => u.role === Role.OFFICER);
     const stats = officers.map(o => {
       const myCases = cases.filter(c => c.assignedOfficerId === o.id);
-      const todayActions = myCases.flatMap(c => (c.history || []).filter(a => a.officerId === o.id && a.timestamp.startsWith(today)));
-      const todayRecovery = todayActions.filter(a => a.type === ActionType.PAYMENT_RECEIVED && a.amountPaid).reduce((s, a) => s + (a.amountPaid || 0), 0);
+      // An action has no currency of its own, so it carries the currency of its case's loan.
+      const todayActions = myCases.flatMap(c => (c.history || [])
+        .filter(a => a.officerId === o.id && a.timestamp.startsWith(today))
+        .map(a => ({ ...a, currency: c.loan.currency })));
+      const todayRecovery = sumInAED(todayActions.filter(a => a.type === ActionType.PAYMENT_RECEIVED && a.amountPaid), a => a.amountPaid, a => a.currency);
       const todayPtp = todayActions.filter(a => a.promisedAmount && a.promisedAmount > 0).length;
       return {
         officer: o,
@@ -66,13 +69,15 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
 
   // ── KPI tiles ───────────────────────────────────────────────────────────
   const kpi = useMemo(() => {
-    const totalOutstanding = cases.reduce((s, c) => s + c.loan.currentBalance, 0);
+    const totalOutstanding = sumInAED(cases, c => c.loan.currentBalance, c => c.loan.currency);
     const activeCases = cases.filter(c => ![CRMStatus.CLOSED, CRMStatus.WITHDRAWN, CRMStatus.WDS, CRMStatus.EXPIRE].includes(c.crmStatus)).length;
 
     const today = new Date().toISOString().split('T')[0];
     const monthStart = `${today.slice(0, 7)}-01`;
-    const monthPayments = cases.flatMap(c => (c.history || []).filter(a => a.type === ActionType.PAYMENT_RECEIVED && a.amountPaid && a.timestamp >= monthStart));
-    const monthRecovery = monthPayments.reduce((s, a) => s + (a.amountPaid || 0), 0);
+    const monthPayments = cases.flatMap(c => (c.history || [])
+      .filter(a => a.type === ActionType.PAYMENT_RECEIVED && a.amountPaid && a.timestamp >= monthStart)
+      .map(a => ({ amountPaid: a.amountPaid, currency: c.loan.currency })));
+    const monthRecovery = sumInAED(monthPayments, a => a.amountPaid, a => a.currency);
 
     const ptpsLive = cases.filter(c => (c.history || []).some(a => a.promisedAmount && a.promisedDate && new Date(a.promisedDate) >= new Date())).length;
     const overduePtps = cases.filter(c => (c.history || []).some(a => {
@@ -94,8 +99,10 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
   // ── Today's mission for current user ────────────────────────────────────
   const myMission = useMemo(() => {
     const today = new Date().toISOString().split('T')[0];
-    const myActions = cases.flatMap(c => (c.history || []).filter(a => a.officerId === currentUser.id && a.timestamp.startsWith(today)));
-    const myRecovery = myActions.filter(a => a.type === ActionType.PAYMENT_RECEIVED && a.amountPaid).reduce((s, a) => s + (a.amountPaid || 0), 0);
+    const myActions = cases.flatMap(c => (c.history || [])
+      .filter(a => a.officerId === currentUser.id && a.timestamp.startsWith(today))
+      .map(a => ({ ...a, currency: c.loan.currency })));
+    const myRecovery = sumInAED(myActions.filter(a => a.type === ActionType.PAYMENT_RECEIVED && a.amountPaid), a => a.amountPaid, a => a.currency);
     const myPtp = myActions.filter(a => a.promisedAmount).length;
     const myCalls = myActions.filter(a => a.type === ActionType.SOFT_CALL).length;
     return {
@@ -119,18 +126,19 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
     return alerts;
   }, [todayPayments, kpi]);
 
-  // ── Bank distribution (top 5) ──────────────────────────────────────────
-  const bankDist = useMemo(() => {
+  // ── Bank distribution (top six by AED-equivalent balance, plus the real bank count) ──
+  const { bankDist, bankCount } = useMemo(() => {
     const byBank = new Map<string, { count: number; balance: number }>();
     cases.forEach(c => {
       if (!byBank.has(c.loan.bank)) byBank.set(c.loan.bank, { count: 0, balance: 0 });
       const e = byBank.get(c.loan.bank)!;
-      e.count++; e.balance += c.loan.currentBalance;
+      e.count++; e.balance += convertToAED(c.loan.currentBalance, c.loan.currency);
     });
-    return Array.from(byBank.entries())
+    const top = Array.from(byBank.entries())
       .map(([bank, v]) => ({ bank, ...v }))
       .sort((a, b) => b.balance - a.balance)
       .slice(0, 6);
+    return { bankDist: top, bankCount: byBank.size };
   }, [cases]);
 
   // ── Pakistan city distribution ──────────────────────────────────────────
@@ -159,14 +167,14 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
         meta={
           <span className="flex items-center gap-2">
             <span className={liveDotClass} aria-hidden="true" />
-            Live, as of <span className="font-mono text-text-primary">{now.toLocaleTimeString()}</span>
+            Live, as of <span className="font-mono text-text-primary">{now.toLocaleTimeString()}</span>. Totals are AED equivalent at {getExchangeRateDate()} rates.
           </span>
         }
       >
         <div className={`${KPI_GRID_CLASS} mb-4 grid-cols-1 sm:grid-cols-3`}>
-          <KpiCell label="Recovered today" value={formatCurrency(todayRecoveredAed, 'AED')} sub={`${todayPayments.length} payments`} />
-          <KpiCell label="Recovered this month" value={formatCurrency(kpi.monthRecovery, 'AED')} sub={`${kpi.monthPayments} transactions`} />
-          <KpiCell label="Portfolio outstanding" value={formatCurrency(kpi.totalOutstanding, 'AED')} sub={`${kpi.activeCases} active cases`} />
+          <KpiCell label="Recovered today (AED equivalent)" value={formatCurrency(todayRecoveredAed, 'AED')} sub={`${todayPayments.length} payments`} />
+          <KpiCell label="Recovered this month (AED equivalent)" value={formatCurrency(kpi.monthRecovery, 'AED')} sub={`${kpi.monthPayments} transactions`} />
+          <KpiCell label="Portfolio outstanding (AED equivalent)" value={formatCurrency(kpi.totalOutstanding, 'AED')} sub={`${kpi.activeCases} active cases`} />
         </div>
       </PageHeader>
 
@@ -178,7 +186,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
           <KpiCell label="Non contact" value={kpi.nonContact} />
           <KpiCell label="Cyber flags" value={kpi.cyberCases} tone={kpi.cyberCases > 0 ? 'bad' : undefined} />
           <KpiCell label="Payments today" value={todayPayments.length} />
-          <KpiCell label="Banks" value={bankDist.length} />
+          <KpiCell label="Banks" value={bankCount} />
           <KpiCell label="Cities" value={cityDist.length} />
         </div>
 
@@ -191,7 +199,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
               <div className="h-full bg-[var(--color-accent)] transition-all duration-500" style={{ width: `${myMission.percent}%` }} />
             </div>
             <p className="mt-2 text-[12px] text-text-secondary">
-              <span className="font-mono text-text-primary">{formatCurrency(myMission.recovery, 'AED')}</span>{myMission.target > 0 && <> of <span className="font-mono text-text-primary">{formatCurrency(myMission.target, 'AED')}</span></>} recovered today
+              <span className="font-mono text-text-primary">{formatCurrency(myMission.recovery, 'AED')}</span>{myMission.target > 0 && <> of <span className="font-mono text-text-primary">{formatCurrency(myMission.target, 'AED')}</span></>} recovered today (AED equivalent)
             </p>
             <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--color-border)] pt-3">
               {[
@@ -211,7 +219,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
           <div className={`${PANEL_CLASS} lg:col-span-2`}>
             <div className={PANEL_HEAD_CLASS}>
               <h3 className={PANEL_TITLE_CLASS}>Officer recovery today</h3>
-              <p className="text-[12px] text-text-tertiary">Ranked by amount recovered</p>
+              <p className="text-[12px] text-text-tertiary">Ranked by amount recovered, AED equivalent</p>
             </div>
             <div className="max-h-[280px] space-y-3 overflow-y-auto p-4">
               {officerRace.length === 0 ? (
@@ -265,11 +273,12 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ cases, users, c
           <div className={PANEL_CLASS}>
             <div className={PANEL_HEAD_CLASS}>
               <h3 className={PANEL_TITLE_CLASS}>Top banks by outstanding</h3>
+              <p className="text-[12px] text-text-tertiary">AED equivalent</p>
             </div>
             <div className="max-h-[280px] space-y-3 overflow-y-auto p-4">
               {bankDist.length === 0 && <p className="py-4 text-center text-[12px] text-text-tertiary">No bank data yet.</p>}
               {bankDist.map(b => {
-                const pct = (b.balance / kpi.totalOutstanding) * 100;
+                const pct = kpi.totalOutstanding > 0 ? (b.balance / kpi.totalOutstanding) * 100 : 0;
                 return (
                   <div key={b.bank}>
                     <div className="mb-1 flex items-center justify-between text-[12px]">

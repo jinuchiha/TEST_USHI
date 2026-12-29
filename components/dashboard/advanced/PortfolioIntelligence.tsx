@@ -1,6 +1,12 @@
 import React, { useMemo } from 'react';
 import { EnrichedCase, User } from '../../../types';
-import { formatCurrency } from '../../../utils';
+import { formatCurrency, convertToAED } from '../../../utils';
+import { PageHeader } from '../../shared/PageHeader';
+
+const PANEL_CLASS = 'overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)]';
+const TH_CLASS = 'px-3 py-2 font-medium';
+const NUM_CLASS = 'px-3 py-2 text-right font-mono text-text-primary';
+const MAX_BANK_ROWS = 15;
 
 interface Props {
   allCases: EnrichedCase[];
@@ -8,7 +14,7 @@ interface Props {
   onSelectCase?: (caseId: string) => void;
 }
 
-const PortfolioIntelligence: React.FC<Props> = ({ allCases, coordinators, onSelectCase }) => {
+const PortfolioIntelligence: React.FC<Props> = ({ allCases, coordinators }) => {
   const activeCases = useMemo(() => allCases.filter(c => !['Closed', 'Withdrawn'].includes(c.crmStatus)), [allCases]);
 
   // Bank-wise efficiency
@@ -18,7 +24,7 @@ const PortfolioIntelligence: React.FC<Props> = ({ allCases, coordinators, onSele
       const bank = c.loan?.bank || 'Unknown';
       const d = map.get(bank) || { cases: 0, balance: 0, closed: 0, contacted: 0 };
       d.cases++;
-      d.balance += c.loan?.currentBalance || 0;
+      d.balance += convertToAED(c.loan?.currentBalance || 0, c.loan?.currency || 'AED');
       if (c.crmStatus === 'Closed') d.closed++;
       if (c.contactStatus === 'Contact') d.contacted++;
       map.set(bank, d);
@@ -38,7 +44,7 @@ const PortfolioIntelligence: React.FC<Props> = ({ allCases, coordinators, onSele
     const statuses = ['CB', 'PTP', 'FIP', 'UNDER NEGO', 'WIP', 'NCC', 'UTR', 'DXB', 'NITP', 'Dispute'];
     return statuses.map(status => {
       const cases = activeCases.filter(c => c.crmStatus === status);
-      const balance = cases.reduce((s, c) => s + (c.loan?.currentBalance || 0), 0);
+      const balance = cases.reduce((s, c) => s + convertToAED(c.loan?.currentBalance || 0, c.loan?.currency || 'AED'), 0);
       return { status, count: cases.length, balance };
     }).filter(s => s.count > 0);
   }, [activeCases]);
@@ -51,7 +57,9 @@ const PortfolioIntelligence: React.FC<Props> = ({ allCases, coordinators, onSele
       const closed = cases.filter(c => c.crmStatus === 'Closed');
       const contacted = cases.filter(c => c.contactStatus === 'Contact');
       const payments = cases.flatMap(c => c.history.filter(h => h.type === 'Payment Received'));
-      const totalCollected = payments.reduce((s, p) => s + (p.amountPaid || 0), 0);
+      const totalCollected = cases.reduce((sum, c) => sum + c.history
+        .filter(h => h.type === 'Payment Received')
+        .reduce((s, p) => s + convertToAED(p.amountPaid || 0, c.loan?.currency || 'AED'), 0), 0);
 
       return {
         id: officer.id,
@@ -72,111 +80,142 @@ const PortfolioIntelligence: React.FC<Props> = ({ allCases, coordinators, onSele
   const maxBalance = Math.max(...statusHeatmap.map(s => s.balance), 1);
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 animate-fade-in-up">
-      <h2 className="text-xl font-bold text-text-primary">Portfolio Intelligence</h2>
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        eyebrow="Dashboard"
+        title="Portfolio breakdown"
+        meta="Counts and sums worked out in this browser from the loaded cases. No scoring or prediction is involved."
+      />
 
-      {/* Status Heatmap */}
-      <div className="panel p-5">
-        <h3 className="text-sm font-bold text-text-primary mb-4">Recovery Probability Heatmap (by Status)</h3>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          {statusHeatmap.map(s => {
-            const intensity = s.balance / maxBalance;
-            const hue = Math.round((1 - intensity) * 120); // 0=red, 120=green inverted
-            return (
-              <div
-                key={s.status}
-                className="p-3 rounded-lg text-center border border-[var(--color-border)]"
-                style={{ backgroundColor: `hsla(${hue}, 70%, 50%, ${0.1 + intensity * 0.2})` }}
-              >
-                <p className="text-xs font-bold text-text-primary">{s.status}</p>
-                <p className="text-lg font-bold text-text-primary">{s.count}</p>
-                <p className="text-[10px] text-text-tertiary">{formatCurrency(s.balance, 'AED')}</p>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Bank Efficiency Table */}
-      <div className="panel p-5">
-        <h3 className="text-sm font-bold text-text-primary mb-4">Bank-wise Recovery Efficiency</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="text-text-tertiary border-b border-[var(--color-border)]">
-                <th className="text-left py-2 px-3">Bank</th>
-                <th className="text-right py-2 px-3">Cases</th>
-                <th className="text-right py-2 px-3">Outstanding</th>
-                <th className="text-right py-2 px-3">Contact %</th>
-                <th className="text-right py-2 px-3">Recovery %</th>
-                <th className="text-left py-2 px-3 w-32">Efficiency</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bankData.slice(0, 15).map(b => (
-                <tr key={b.bank} className="border-b border-[var(--color-border)]/50 hover:bg-[var(--color-bg-tertiary)]">
-                  <td className="py-2 px-3 font-medium text-text-primary">{b.bank}</td>
-                  <td className="py-2 px-3 text-right text-text-secondary">{b.cases}</td>
-                  <td className="py-2 px-3 text-right font-medium text-text-primary">{formatCurrency(b.balance, 'AED')}</td>
-                  <td className="py-2 px-3 text-right text-text-secondary">{b.contactRate}%</td>
-                  <td className="py-2 px-3 text-right text-text-secondary">{b.recoveryRate}%</td>
-                  <td className="py-2 px-3">
-                    <div className="w-full h-2 bg-[var(--color-border)] rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${b.recoveryRate >= 20 ? 'bg-emerald-500' : b.recoveryRate >= 10 ? 'bg-amber-500' : 'bg-red-500'}`}
-                        style={{ width: `${Math.min(100, b.recoveryRate * 3)}%` }}
-                      />
-                    </div>
-                  </td>
+      <div className="flex-1 space-y-5 pt-5">
+        {/* Outstanding by status */}
+        <section className={PANEL_CLASS} aria-labelledby="pi-status-title">
+          <h2 id="pi-status-title" className="border-b border-[var(--color-border)] px-3 py-2.5 text-[13px] font-medium text-text-primary">
+            Active cases and outstanding balance by status
+          </h2>
+          {statusHeatmap.length === 0 ? (
+            <p className="px-3 py-6 text-[13px] text-text-secondary">No active cases in the tracked statuses.</p>
+          ) : (
+            <table className="w-full text-[13px]">
+              <thead className="bg-[var(--color-bg-tertiary)] text-[12px] text-text-tertiary">
+                <tr>
+                  <th scope="col" className={`${TH_CLASS} text-left`}>Status</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Cases</th>
+                  <th scope="col" className={`${TH_CLASS} text-right`}>Outstanding</th>
+                  <th scope="col" className={`${TH_CLASS} w-2/5 text-left`}>Relative to the largest</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Officer Comparison */}
-      <div className="panel p-5">
-        <h3 className="text-sm font-bold text-text-primary mb-4">Officer Performance Comparison</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="text-text-tertiary border-b border-[var(--color-border)]">
-                <th className="text-left py-2 px-3">Officer</th>
-                <th className="text-right py-2 px-3">Active</th>
-                <th className="text-right py-2 px-3">Closed</th>
-                <th className="text-right py-2 px-3">Contact %</th>
-                <th className="text-right py-2 px-3">Collected</th>
-                <th className="text-left py-2 px-3 w-28">Target %</th>
-              </tr>
-            </thead>
-            <tbody>
-              {officerComparison.map((o, i) => (
-                <tr key={o.id} className={`border-b border-[var(--color-border)]/50 ${i === 0 ? 'bg-emerald-50 dark:bg-emerald-900/10' : ''}`}>
-                  <td className="py-2 px-3">
-                    <span className="font-medium text-text-primary">{o.name}</span>
-                    {o.agentCode && <span className="text-text-tertiary ml-1">({o.agentCode})</span>}
-                  </td>
-                  <td className="py-2 px-3 text-right text-text-secondary">{o.activeCases}</td>
-                  <td className="py-2 px-3 text-right text-emerald-600 font-medium">{o.closedCases}</td>
-                  <td className="py-2 px-3 text-right text-text-secondary">{o.contactRate}%</td>
-                  <td className="py-2 px-3 text-right font-bold text-text-primary">{formatCurrency(o.totalCollected, 'AED')}</td>
-                  <td className="py-2 px-3">
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-2 bg-[var(--color-border)] rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all ${o.targetPct >= 80 ? 'bg-emerald-500' : o.targetPct >= 50 ? 'bg-amber-500' : 'bg-red-500'}`}
-                          style={{ width: `${Math.min(100, o.targetPct)}%` }}
-                        />
+              </thead>
+              <tbody className="divide-y divide-[var(--color-border)]">
+                {statusHeatmap.map(s => (
+                  <tr key={s.status}>
+                    <td className="px-3 py-2 text-text-primary">{s.status}</td>
+                    <td className={NUM_CLASS}>{s.count.toLocaleString()}</td>
+                    <td className={`${NUM_CLASS} whitespace-nowrap`}>{formatCurrency(s.balance, 'AED')}</td>
+                    <td className="px-3 py-2">
+                      <div className="h-1.5 overflow-hidden rounded-sm bg-[var(--color-bg-tertiary)]">
+                        <div className="h-full bg-[var(--color-primary)]" style={{ width: `${(s.balance / maxBalance) * 100}%` }} />
                       </div>
-                      <span className="text-[10px] text-text-tertiary w-8">{o.targetPct}%</span>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+
+        {/* Banks */}
+        <section className={PANEL_CLASS} aria-labelledby="pi-bank-title">
+          <h2 id="pi-bank-title" className="border-b border-[var(--color-border)] px-3 py-2.5 text-[13px] font-medium text-text-primary">
+            Banks by outstanding balance
+          </h2>
+          {bankData.length === 0 ? (
+            <p className="px-3 py-6 text-[13px] text-text-secondary">No cases loaded.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px]">
+                <thead className="bg-[var(--color-bg-tertiary)] text-[12px] text-text-tertiary">
+                  <tr>
+                    <th scope="col" className={`${TH_CLASS} text-left`}>Bank</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Cases</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Outstanding</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Contacted</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Closed</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {bankData.slice(0, MAX_BANK_ROWS).map(b => (
+                    <tr key={b.bank} className="hover:bg-[var(--color-bg-tertiary)]">
+                      <td className="px-3 py-2 text-text-primary">{b.bank}</td>
+                      <td className={NUM_CLASS}>{b.cases.toLocaleString()}</td>
+                      <td className={`${NUM_CLASS} whitespace-nowrap`}>{formatCurrency(b.balance, 'AED')}</td>
+                      <td className={NUM_CLASS}>{b.contactRate}%</td>
+                      <td className={NUM_CLASS}>{b.recoveryRate}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {bankData.length > MAX_BANK_ROWS && (
+            <p className="border-t border-[var(--color-border)] px-3 py-2 text-[12px] text-text-tertiary">
+              Showing the {MAX_BANK_ROWS} largest of {bankData.length} banks.
+            </p>
+          )}
+        </section>
+
+        {/* Officers */}
+        <section className={PANEL_CLASS} aria-labelledby="pi-officer-title">
+          <h2 id="pi-officer-title" className="border-b border-[var(--color-border)] px-3 py-2.5 text-[13px] font-medium text-text-primary">
+            Officers by amount collected
+          </h2>
+          {officerComparison.length === 0 ? (
+            <p className="px-3 py-6 text-[13px] text-text-secondary">No officers to compare.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px]">
+                <thead className="bg-[var(--color-bg-tertiary)] text-[12px] text-text-tertiary">
+                  <tr>
+                    <th scope="col" className={`${TH_CLASS} text-left`}>Officer</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Active</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Closed</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Contacted</th>
+                    <th scope="col" className={`${TH_CLASS} text-right`}>Collected, all time</th>
+                    <th scope="col" className={`${TH_CLASS} w-56 text-left`}>All-time collected against target</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {officerComparison.map(o => (
+                    <tr key={o.id}>
+                      <td className="px-3 py-2">
+                        <span className="text-text-primary">{o.name}</span>
+                        {o.agentCode && <span className="ml-1 font-mono text-[12px] text-text-tertiary">{o.agentCode}</span>}
+                      </td>
+                      <td className={NUM_CLASS}>{o.activeCases.toLocaleString()}</td>
+                      <td className={NUM_CLASS}>{o.closedCases.toLocaleString()}</td>
+                      <td className={NUM_CLASS}>{o.totalCases > 0 ? `${o.contactRate}%` : '\u2014'}</td>
+                      <td className={`${NUM_CLASS} whitespace-nowrap`}>{formatCurrency(o.totalCollected, 'AED')}</td>
+                      <td className="px-3 py-2">
+                        {o.target > 0 ? (
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-[var(--color-bg-tertiary)]">
+                              <div
+                                className={`h-full ${o.targetPct >= 100 ? 'bg-[var(--color-success)]' : 'bg-[var(--color-primary)]'}`}
+                                style={{ width: `${Math.min(100, o.targetPct)}%` }}
+                              />
+                            </div>
+                            <span className="w-10 text-right font-mono text-[12px] text-text-primary">{o.targetPct}%</span>
+                          </div>
+                        ) : (
+                          <span className="text-[12px] text-text-tertiary">No target set</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

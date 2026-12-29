@@ -1,5 +1,5 @@
 import { IsString, IsBoolean, IsOptional, IsArray, IsObject, MinLength } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, PartialType } from '@nestjs/swagger';
 
 export class CreateWorkflowRuleDto {
   @ApiProperty()
@@ -35,3 +35,6 @@ export class CreateWorkflowRuleDto {
   @IsBoolean()
   enabled?: boolean;
 }
+
+/** A real class (not Partial<>) so the ValidationPipe checks and whitelists update bodies. */
+export class UpdateWorkflowRuleDto extends PartialType(CreateWorkflowRuleDto) {}

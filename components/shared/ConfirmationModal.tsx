@@ -1,6 +1,5 @@
 import React from 'react';
-import { ICONS } from '../../constants';
-import { useEscKey } from '../../hooks/useEscKey';
+import { useDialogFocus } from '../../src/contexts/FeedbackContext';
 
 interface ConfirmationModalProps {
   isOpen: boolean;
@@ -12,6 +11,7 @@ interface ConfirmationModalProps {
   confirmButtonClass?: string;
 }
 
+/** Legacy prop-driven confirm dialog. New code should call `useFeedback().confirm()` instead. */
 const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   isOpen,
   onClose,
@@ -21,39 +21,38 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   confirmText = 'Confirm',
   confirmButtonClass = 'btn-primary'
 }) => {
-  useEscKey(onClose, isOpen);
+  const dialogRef = useDialogFocus<HTMLDivElement>({ isOpen, onClose });
   if (!isOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[60] flex justify-center items-center p-4 animate-fade-in-up"
-      style={{ animationDuration: '0.2s' }}
+      className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-[var(--color-scrim)] p-4"
       onClick={onClose}
     >
-      <div className="panel w-full max-w-md" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-between items-center p-4 border-b border-border">
-          <h2 className="text-xl font-bold text-text-primary flex items-center gap-2">
-            {ICONS.danger('w-6 h-6 text-danger')}
-            {title}
-          </h2>
-          <button onClick={onClose} className="text-text-secondary hover:text-text-primary">
-            {ICONS.close('h-6 w-6')}
-          </button>
+      <div
+        ref={dialogRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirmation-modal-title"
+        className="w-full max-w-[420px] rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-floating"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="px-5 pb-4 pt-5">
+          <h2 id="confirmation-modal-title" className="text-[17px] font-semibold text-text-primary">{title}</h2>
+          <div className="mt-2 text-sm leading-relaxed text-text-secondary">{message}</div>
         </div>
-        <div className="p-6 text-sm text-text-secondary">
-          {message}
-        </div>
-        <div className="flex justify-end p-4 bg-surface-muted border-t border-border rounded-b-lg">
+        <div className="flex justify-end gap-2 border-t border-[var(--color-border)] px-5 py-3">
           <button
             type="button"
             onClick={onClose}
-            className="btn-secondary px-4 py-2 text-sm font-medium mr-3"
+            className="h-9 rounded-md border border-[var(--color-border-strong)] px-3 text-[13px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)]"
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={onConfirm}
-            className={`px-4 py-2 text-sm ${confirmButtonClass}`}
+            className={`h-9 rounded-md px-3 text-[13px] font-medium ${confirmButtonClass}`}
           >
             {confirmText}
           </button>

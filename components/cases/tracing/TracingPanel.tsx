@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useFeedback } from '../../../src/contexts/FeedbackContext';
 import { apiClient } from '../../../src/api/client';
 import { EnrichedCase, User } from '../../../types';
+import { HeaderButton } from '../../shared/PageHeader';
+import { TabBar, TabItem } from '../../shared/TabBar';
 
 interface ContactSlot {
   id: string;
@@ -28,18 +30,6 @@ interface SkipTrace {
   addedAt: string;
 }
 
-interface Remark {
-  id: string;
-  date: string;
-  nextFollowUp: string;
-  status: string;
-  remark: string;
-  bucketOrRecovery: string;
-  centerName: string;
-  createdBy: string;
-  createdAt: string;
-}
-
 interface ReferenceContact {
   id: string;
   name: string;
@@ -55,34 +45,50 @@ interface Props {
   allCases?: EnrichedCase[];
 }
 
+type TracingTab = 'contacts' | 'skip' | 'ai';
+
+const TONE_OK = 'bg-[var(--color-success-light)] text-[var(--color-success)]';
+const TONE_BAD = 'bg-[var(--color-danger-light)] text-[var(--color-danger)]';
+const TONE_WARN = 'bg-[var(--color-warning-light)] text-[var(--color-warning)]';
+const TONE_NEUTRAL = 'bg-[var(--color-bg-tertiary)] text-text-secondary';
 const STATUS_COLORS: Record<string, string> = {
-  valid: 'bg-emerald-100 text-emerald-800',
-  invalid: 'bg-red-100 text-red-800',
-  switched_off: 'bg-amber-100 text-amber-800',
-  rnr: 'bg-orange-100 text-orange-800',
-  new_found: 'bg-blue-100 text-blue-800',
-  unverified: 'bg-gray-100 text-gray-700',
-  disconnected: 'bg-red-100 text-red-800',
+  valid: TONE_OK,
+  invalid: TONE_BAD,
+  switched_off: TONE_WARN,
+  rnr: TONE_WARN,
+  new_found: TONE_NEUTRAL,
+  unverified: TONE_NEUTRAL,
+  disconnected: TONE_BAD,
 };
+
+const PHONE_CATEGORIES = ['ctd', 'home', 'mobile', 'reference'];
+const FIELD = 'rounded-md border border-[var(--color-border)] bg-[var(--color-bg-input)] px-2 py-1 text-[12px] text-text-primary';
+const QUIET_BTN = 'inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 text-[12px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)]';
+const ROW_BTN = 'rounded-md border border-[var(--color-border)] px-1.5 py-0.5 text-[11px] font-medium text-text-secondary hover:bg-[var(--color-bg-tertiary)] hover:text-text-primary';
+const CLOSE_BTN = 'text-[11px] text-text-tertiary hover:text-text-primary';
+const FORM_BOX = 'space-y-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-2.5';
+const BOX = 'rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-2.5';
+const BOX_TITLE = 'text-[12px] font-semibold text-text-primary';
+const GROUP_TITLE = 'mb-1 text-[12px] font-medium text-text-tertiary';
+const EMPTY_TEXT = 'py-4 text-center text-[12px] text-text-tertiary';
+const TH_CLASS = 'bg-[var(--color-bg-tertiary)] px-2 py-1.5 text-left text-[12px] font-medium text-text-tertiary';
+const UNSAVED_NOTE = 'rounded-sm border-l-2 border-[var(--color-warning)] bg-[var(--color-warning-light)] px-2 py-1.5 text-[11px] text-[var(--color-warning)]';
 
 const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] }) => {
   const { showToast } = useFeedback();
-  const [activeTab, setActiveTab] = useState<'contacts' | 'skip' | 'ai' | 'remarks'>('contacts');
+  const [activeTab, setActiveTab] = useState<TracingTab>('contacts');
   const [searchResult, setSearchResult] = useState<{ tool: string; result: string; matches: number } | null>(null);
   const [dedupResults, setDedupResults] = useState<EnrichedCase[] | null>(null);
   const [socialDorks, setSocialDorks] = useState<{ label: string; url: string }[] | null>(null);
   const [contacts, setContacts] = useState<ContactSlot[]>([]);
   const [references, setReferences] = useState<ReferenceContact[]>([]);
   const [skipTraces, setSkipTraces] = useState<SkipTrace[]>([]);
-  const [remarks, setRemarks] = useState<Remark[]>([]);
   const [showAddContact, setShowAddContact] = useState(false);
   const [showAddSkip, setShowAddSkip] = useState(false);
-  const [showAddRemark, setShowAddRemark] = useState(false);
   const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
-  const [newContact, setNewContact] = useState({ category: 'mobile', countryCode: '00971', number: '', label: '', source: 'Manual' });
+  const [newContact, setNewContact] = useState({ category: 'mobile', countryCode: '', number: '', label: '', source: 'Manual' });
   const [newSkip, setNewSkip] = useState({ type: 'Social Media', siteName: '', url: '', notes: '' });
-  const [newRemark, setNewRemark] = useState({ nextFollowUp: '', status: 'NCC', remark: '', bucketOrRecovery: 'Recovery' });
-  const [newRef, setNewRef] = useState({ name: '', countryCode: '00971', number: '', relation: '' });
+  const [newRef, setNewRef] = useState({ name: '', countryCode: '', number: '', relation: '' });
   const [showAddRef, setShowAddRef] = useState(false);
 
   useEffect(() => {
@@ -105,7 +111,7 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
 
   const loadContactsFromCase = () => {
     // Offline: only contact details actually on the case record. No invented numbers,
-    // attempt counts, verification statuses, references, skip traces or remarks.
+    // attempt counts, verification statuses, references or skip traces.
     const c: ContactSlot[] = [];
     // Mobile
     caseData.debtor.phones?.forEach((p, i) => c.push({ id: `mob${i}`, category: 'mobile', label: `Mobile ${i+1}`, countryCode: '', number: p, fullValue: p, status: 'unverified', source: 'Case record', attempts: 0, lastAttempt: null, notes: '' }));
@@ -117,7 +123,6 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
     setContacts(c);
     setReferences([]);
     setSkipTraces([]);
-    setRemarks([]);
   };
 
   const generateAiSuggestions = () => {
@@ -131,20 +136,22 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
   };
 
   const handleAddContact = () => {
-    const full = newContact.countryCode + newContact.number;
-    const c: ContactSlot = { id: `new-${Date.now()}`, category: newContact.category as any, label: newContact.label || `${newContact.category} ${contacts.filter(x => x.category === newContact.category).length + 1}`, countryCode: newContact.countryCode, number: newContact.number, fullValue: full, status: 'unverified', source: newContact.source, attempts: 0, lastAttempt: null, notes: '' };
+    // The country code only belongs in front of phone numbers, never emails, links or addresses.
+    const countryCode = PHONE_CATEGORIES.includes(newContact.category) ? newContact.countryCode : '';
+    const full = countryCode + newContact.number;
+    const c: ContactSlot = { id: `new-${Date.now()}`, category: newContact.category as ContactSlot['category'], label: newContact.label || `${newContact.category} ${contacts.filter(x => x.category === newContact.category).length + 1}`, countryCode, number: newContact.number, fullValue: full, status: 'unverified', source: newContact.source, attempts: 0, lastAttempt: null, notes: '' };
     setContacts(prev => [...prev, c]);
     apiClient.post('/api/tracing/contacts', { debtorId: caseData.debtorId, caseId: caseData.id, type: newContact.category, value: full, label: newContact.label, source: newContact.source }).catch(() => {
       setContacts(prev => prev.filter(x => x.id !== c.id));
       showToast('The contact was not saved. Try again.', 'error');
     });
-    setNewContact({ category: 'mobile', countryCode: '00971', number: '', label: '', source: 'Manual' });
+    setNewContact({ category: 'mobile', countryCode: '', number: '', label: '', source: 'Manual' });
     setShowAddContact(false);
   };
 
   const handleAddRef = () => {
     setReferences(prev => [...prev, { id: `ref-${Date.now()}`, ...newRef, status: 'unverified' }]);
-    setNewRef({ name: '', countryCode: '00971', number: '', relation: '' });
+    setNewRef({ name: '', countryCode: '', number: '', relation: '' });
     setShowAddRef(false);
   };
 
@@ -152,12 +159,6 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
     setSkipTraces(prev => [...prev, { id: `sk-${Date.now()}`, ...newSkip, documentFlag: false, addedBy: currentUser.name, addedAt: new Date().toISOString().split('T')[0] }]);
     setNewSkip({ type: 'Social Media', siteName: '', url: '', notes: '' });
     setShowAddSkip(false);
-  };
-
-  const handleAddRemark = () => {
-    setRemarks(prev => [{ id: `rm-${Date.now()}`, date: new Date().toISOString().split('T')[0], ...newRemark, centerName: '', createdBy: currentUser.name, createdAt: new Date().toISOString() }, ...prev]);
-    setNewRemark({ nextFollowUp: '', status: 'NCC', remark: '', bucketOrRecovery: 'Recovery' });
-    setShowAddRemark(false);
   };
 
   const updateContactStatus = (id: string, status: ContactSlot['status']) => {
@@ -175,9 +176,9 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
   };
 
   const getLink = (cat: string, val: string) => {
-    if (['ctd', 'home', 'mobile', 'reference'].includes(cat)) return { href: `tel:+${val.replace(/[^0-9]/g, '')}`, icon: '📞', label: 'Call' };
-    if (cat === 'email') return { href: `mailto:${val}`, icon: '✉️', label: 'Email' };
-    if (cat === 'social') return { href: val.startsWith('http') ? val : `https://${val}`, icon: '🔗', label: 'Open' };
+    if (PHONE_CATEGORIES.includes(cat)) return `tel:+${val.replace(/[^0-9]/g, '')}`;
+    if (cat === 'email') return `mailto:${val}`;
+    if (cat === 'social') return val.startsWith('http') ? val : `https://${val}`;
     return null;
   };
 
@@ -187,91 +188,141 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
     return g;
   }, [contacts]);
 
-  const categoryLabels: Record<string, string> = { ctd: 'CTD Numbers', home: 'Home Numbers', mobile: 'Mobile Numbers', email: 'Email Addresses', employer: 'Employer Info', social: 'Social Media', address: 'Addresses' };
+  const categoryLabels: Record<string, string> = { ctd: 'CTD numbers', home: 'Home numbers', mobile: 'Mobile numbers', email: 'Email addresses', employer: 'Employer info', social: 'Social media', address: 'Addresses' };
 
-  const tabs = [
-    { id: 'contacts' as const, label: 'Contacts', count: contacts.length },
-    { id: 'skip' as const, label: 'Skip Tracer', count: skipTraces.length },
-    { id: 'ai' as const, label: 'AI Tools', count: aiSuggestions.length },
+  const tabs: TabItem<TracingTab>[] = [
+    { id: 'contacts', label: 'Contacts', count: contacts.length },
+    { id: 'skip', label: 'Skip trace log', count: skipTraces.length },
+    { id: 'ai', label: 'Search tools' },
+  ];
+
+  const searchTools: { label: string; desc: string; action: () => void }[] = [
+    { label: 'Linked cases', desc: 'Same name, ID or phone in this CRM', action: () => {
+      const { name, eid, passport, cnic, phones } = caseData.debtor;
+      const matches = allCases.filter(c =>
+        c.id !== caseData.id && (
+          (name && c.debtor.name === name) ||
+          (eid && c.debtor.eid === eid) ||
+          (passport && c.debtor.passport === passport) ||
+          (cnic && c.debtor.cnic === cnic) ||
+          phones?.some(p => c.debtor.phones?.includes(p))
+        )
+      );
+      setDedupResults(matches);
+      setSocialDorks(null);
+      setSearchResult(null);
+    }},
+    { label: 'Passport', desc: 'Other cases with this passport', action: () => {
+      const pp = caseData.debtor.passport;
+      if (!pp) { setSearchResult({ tool: 'Passport search', result: 'No passport number on file', matches: 0 }); return; }
+      const found = allCases.filter(c => c.id !== caseData.id && c.debtor.passport === pp).length;
+      setSearchResult({ tool: 'Passport search', result: found > 0 ? `Passport ${pp} is on ${found} other case(s)` : `No other cases found for passport ${pp}`, matches: found });
+    }},
+    { label: 'Phone', desc: 'Other cases with the first phone', action: () => {
+      const phone = caseData.debtor.phones?.[0];
+      if (!phone) { setSearchResult({ tool: 'Phone search', result: 'No phone number to search', matches: 0 }); return; }
+      const found = allCases.filter(c => c.id !== caseData.id && c.debtor.phones?.some(p => p === phone)).length;
+      setSearchResult({ tool: 'Phone search', result: found > 0 ? `Phone ${phone} is on ${found} other case(s)` : `Phone ${phone} is not on any other case`, matches: found });
+    }},
+    { label: 'MOL flag', desc: 'Reads the case sub-status only', action: () => {
+      const molActive = caseData.subStatus?.includes('MOL-A') || caseData.subStatus?.includes('MOL Active');
+      setSearchResult({ tool: 'MOL flag', result: molActive ? 'Case sub-status marks MOL as active (not a live MOL registry lookup)' : 'No MOL-active flag on case sub-status (not a live MOL registry lookup)', matches: molActive ? 1 : 0 });
+    }},
+    { label: 'Web searches', desc: 'Builds Google searches to open', action: () => {
+      const { name, phones, emails, eid, passport, cnic } = caseData.debtor;
+      const dorks: { label: string; url: string }[] = [];
+      const q = (query: string) => `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+      const empContacts = contacts.filter(c => c.category === 'employer');
+      if (name) {
+        dorks.push({ label: `LinkedIn: ${name}`, url: q(`"${name}" site:linkedin.com`) });
+        dorks.push({ label: `Facebook: ${name}`, url: q(`"${name}" site:facebook.com`) });
+        dorks.push({ label: `Instagram: ${name}`, url: q(`"${name}" site:instagram.com`) });
+        dorks.push({ label: `TikTok: ${name}`, url: q(`"${name}" site:tiktok.com`) });
+        dorks.push({ label: `Web mentions: ${name}`, url: q(`"${name}" Dubai OR UAE`) });
+      }
+      phones?.forEach(p => dorks.push({ label: `Phone: ${p}`, url: q(`"${p}"`) }));
+      emails?.forEach(e => dorks.push({ label: `Email: ${e}`, url: q(`"${e}"`) }));
+      if (eid) dorks.push({ label: `Emirates ID: ${eid}`, url: q(`"${eid}"`) });
+      if (passport) dorks.push({ label: `Passport: ${passport}`, url: q(`"${passport}"`) });
+      if (cnic) dorks.push({ label: `CNIC: ${cnic}`, url: q(`"${cnic}"`) });
+      empContacts.forEach(ec => dorks.push({ label: `Employer: ${ec.fullValue}`, url: q(`"${name || ''}" "${ec.fullValue}"`) }));
+      setSocialDorks(dorks);
+      setDedupResults(null);
+      setSearchResult(null);
+    }},
+    { label: 'Other banks', desc: 'Same name or Emirates ID in this CRM', action: () => {
+      const banks = new Set(allCases.filter(c => c.debtor.name === caseData.debtor.name || (!!caseData.debtor.eid && c.debtor.eid === caseData.debtor.eid)).map(c => c.loan?.bank).filter(Boolean));
+      setSearchResult({ tool: 'Other banks', result: banks.size > 1 ? `Cases in this CRM with ${banks.size} banks: ${Array.from(banks).join(', ')}` : 'No case with another bank found in this CRM', matches: 0 });
+    }},
   ];
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-bold text-text-primary flex items-center gap-1.5">
-          <span className="text-lg">🔍</span> Tracing Tools
-        </h3>
+      <h3 className="text-[13px] font-semibold text-text-primary">Tracing tools</h3>
+
+      <div className="border-b border-[var(--color-border)]">
+        <TabBar<TracingTab> tabs={tabs} active={activeTab} onChange={setActiveTab} label="Tracing sections" />
       </div>
 
-      {/* Tabs */}
-      <div className="flex border-b border-[var(--color-border)]">
-        {tabs.map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id)} className={`flex-1 px-2 py-2 text-[11px] font-medium transition ${activeTab === t.id ? 'text-primary border-b-2 border-primary' : 'text-text-tertiary hover:text-text-primary'}`}>
-            {t.label} <span className="ml-0.5 text-[10px] opacity-60">({t.count})</span>
-          </button>
-        ))}
-      </div>
-
-      {/* ═══ CONTACTS TAB ═══ */}
       {activeTab === 'contacts' && (
         <div className="space-y-3">
-          <button onClick={() => setShowAddContact(!showAddContact)} className="w-full text-[11px] btn-primary py-1.5">+ Add Contact Number</button>
+          <button type="button" onClick={() => setShowAddContact(!showAddContact)} className={`${QUIET_BTN} w-full justify-center`}>Add contact</button>
 
           {showAddContact && (
-            <div className="p-2.5 border border-primary/20 rounded-lg bg-primary/5 space-y-2">
+            <div className={FORM_BOX}>
               <div className="grid grid-cols-3 gap-1.5">
-                <select value={newContact.category} onChange={e => setNewContact(p => ({ ...p, category: e.target.value }))} className="text-[11px] px-1.5 py-1 rounded">
+                <select aria-label="Contact type" value={newContact.category} onChange={e => setNewContact(p => ({ ...p, category: e.target.value }))} className={FIELD}>
                   <option value="ctd">CTD</option><option value="home">Home</option><option value="mobile">Mobile</option><option value="email">Email</option><option value="employer">Employer</option><option value="social">Social</option><option value="address">Address</option>
                 </select>
-                <input value={newContact.countryCode} onChange={e => setNewContact(p => ({ ...p, countryCode: e.target.value }))} placeholder="Code" className="text-[11px] px-1.5 py-1 rounded font-mono" />
-                <input value={newContact.number} onChange={e => setNewContact(p => ({ ...p, number: e.target.value }))} placeholder="Number/Value" className="text-[11px] px-1.5 py-1 rounded font-mono" />
+                <input aria-label="Country code" value={newContact.countryCode} onChange={e => setNewContact(p => ({ ...p, countryCode: e.target.value }))} placeholder="Country code" disabled={!PHONE_CATEGORIES.includes(newContact.category)} className={`${FIELD} font-mono disabled:opacity-50`} />
+                <input aria-label="Number or value" value={newContact.number} onChange={e => setNewContact(p => ({ ...p, number: e.target.value }))} placeholder="Number or value" className={`${FIELD} font-mono`} />
               </div>
               <div className="grid grid-cols-2 gap-1.5">
-                <select value={newContact.source} onChange={e => setNewContact(p => ({ ...p, source: e.target.value }))} className="text-[11px] px-1.5 py-1 rounded">
+                <select aria-label="Source" value={newContact.source} onChange={e => setNewContact(p => ({ ...p, source: e.target.value }))} className={FIELD}>
                   <option>Manual</option><option>Bank Data</option><option>Debtor</option><option>Third Party</option><option>Credit Bureau</option><option>Social Media</option><option>MOL Records</option><option>Employer</option>
                 </select>
-                <button onClick={handleAddContact} className="btn-primary text-[11px] py-1">Save</button>
+                <HeaderButton primary onClick={handleAddContact} className="!h-8 justify-center">Save</HeaderButton>
               </div>
             </div>
           )}
 
-          {/* Contact Groups */}
+          {contacts.length === 0 && <p className={EMPTY_TEXT}>No contacts on this case.</p>}
+
           {Object.entries(grouped).map(([cat, items]) => (
             <div key={cat}>
-              <h5 className="text-[10px] uppercase text-text-tertiary font-bold mb-1">{categoryLabels[cat] || cat} ({(items as any[]).length})</h5>
-              <div className="space-y-1">
-                {(items as any[]).map(c => {
+              <h5 className={GROUP_TITLE}>{categoryLabels[cat] || cat} (<span className="font-mono">{items.length}</span>)</h5>
+              <div className="divide-y divide-[var(--color-border)] rounded-md border border-[var(--color-border)]">
+                {items.map(c => {
                   const link = getLink(c.category, c.fullValue);
+                  const isDead = c.status === 'invalid' || c.status === 'disconnected';
+                  const isPhone = PHONE_CATEGORIES.includes(c.category);
                   return (
-                    <div key={c.id} className={`flex items-center gap-2 p-1.5 rounded border text-[11px] ${c.status === 'invalid' || c.status === 'disconnected' ? 'border-red-200 bg-red-50/30 opacity-60' : 'border-[var(--color-border)]'}`}>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-text-tertiary text-[10px] w-14 flex-shrink-0">{c.label}</span>
+                    <div key={c.id} className="flex flex-wrap items-center gap-2 px-2 py-1.5 text-[12px]">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="w-16 flex-shrink-0 text-text-tertiary">{c.label}</span>
                           {c.countryCode && <span className="font-mono text-text-tertiary">{c.countryCode}</span>}
                           {link ? (
-                            <a href={link.href} target={c.category === 'social' ? '_blank' : undefined} rel="noopener noreferrer" className="font-mono font-semibold text-primary hover:underline">{c.number}</a>
+                            <a href={link} target={c.category === 'social' ? '_blank' : undefined} rel="noopener noreferrer" className={`font-mono font-medium text-text-primary hover:underline ${isDead ? 'line-through' : ''}`}>{c.number}</a>
                           ) : (
-                            <span className="font-mono">{c.number}</span>
+                            <span className="font-mono text-text-primary">{c.number}</span>
                           )}
-                          <span className={`px-1 py-0 text-[9px] rounded font-semibold ${STATUS_COLORS[c.status] || STATUS_COLORS.unverified}`}>{c.status.replace('_', ' ')}</span>
+                          <span className={`rounded-sm px-1 text-[11px] font-medium ${STATUS_COLORS[c.status] || STATUS_COLORS.unverified}`}>{c.status.replace('_', ' ')}</span>
                         </div>
-                        <div className="flex items-center gap-2 mt-0.5 text-[9px] text-text-tertiary">
+                        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-text-tertiary">
                           <span>via {c.source}</span>
-                          <span>{c.attempts} attempts</span>
-                          {c.lastAttempt && <span>last: {c.lastAttempt.split('T')[0]}</span>}
+                          <span><span className="font-mono">{c.attempts}</span> attempts</span>
+                          {c.lastAttempt && <span>last <span className="font-mono">{c.lastAttempt.split('T')[0]}</span></span>}
                         </div>
                       </div>
-                      <div className="flex items-center gap-0.5 flex-shrink-0">
-                        {['ctd', 'home', 'mobile', 'reference'].includes(c.category) && (
-                          <>
-                            <a href={`tel:+${c.fullValue.replace(/[^0-9]/g, '')}`} className="p-1 rounded hover:bg-emerald-100 text-emerald-600" title="Call">📞</a>
-                            <a href={`https://wa.me/${c.fullValue.replace(/[^0-9]/g, '')}`} target="_blank" rel="noopener noreferrer" className="p-1 rounded hover:bg-green-100 text-green-600" title="WhatsApp">💬</a>
-                          </>
+                      <div className="flex flex-shrink-0 items-center gap-1">
+                        {isPhone && (
+                          <a href={`https://wa.me/${c.fullValue.replace(/[^0-9]/g, '')}`} target="_blank" rel="noopener noreferrer" className={ROW_BTN}>WhatsApp</a>
                         )}
-                        <button onClick={() => logAttempt(c.id, true)} className="p-1 rounded hover:bg-emerald-100 text-[10px]" title="Success">✓</button>
-                        <button onClick={() => logAttempt(c.id, false)} className="p-1 rounded hover:bg-red-100 text-[10px]" title="Failed">✗</button>
-                        <select value={c.status} onChange={e => updateContactStatus(c.id, e.target.value as any)} className="text-[9px] px-0.5 py-0 border-0 bg-transparent w-12">
-                          <option value="valid">Valid</option><option value="invalid">Invalid</option><option value="switched_off">Off</option><option value="rnr">RNR</option><option value="disconnected">Disc</option><option value="new_found">New</option><option value="unverified">?</option>
+                        <button type="button" onClick={() => logAttempt(c.id, true)} className={ROW_BTN} title="Log a successful attempt">Reached</button>
+                        <button type="button" onClick={() => logAttempt(c.id, false)} className={ROW_BTN} title="Log a failed attempt">Not reached</button>
+                        <select aria-label={`Status of ${c.label}`} value={c.status} onChange={e => updateContactStatus(c.id, e.target.value as ContactSlot['status'])} className={`${FIELD} !px-1 !py-0.5 !text-[11px]`}>
+                          <option value="valid">Valid</option><option value="invalid">Invalid</option><option value="switched_off">Switched off</option><option value="rnr">RNR</option><option value="disconnected">Disconnected</option><option value="new_found">New found</option><option value="unverified">Unverified</option>
                         </select>
                       </div>
                     </div>
@@ -281,219 +332,117 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
             </div>
           ))}
 
-          {/* Reference Contacts */}
           <div>
-            <p role="note" className="rounded-sm border-l-2 border-[var(--color-warning)] bg-[var(--color-warning-light)] px-2 py-1.5 text-[11px] text-[var(--color-warning)]">
+            <p role="note" className={UNSAVED_NOTE}>
               Not saved to the server yet. Entries here are lost when you leave this case.
             </p>
-            <div className="flex items-center justify-between mb-1">
-              <h5 className="text-[10px] uppercase text-text-tertiary font-bold">Reference Contacts ({references.length})</h5>
-              <button onClick={() => setShowAddRef(!showAddRef)} className="text-[10px] text-primary hover:underline">+ Add</button>
+            <div className="mb-1 mt-2 flex items-center justify-between">
+              <h5 className={GROUP_TITLE}>Reference contacts (<span className="font-mono">{references.length}</span>)</h5>
+              <button type="button" onClick={() => setShowAddRef(!showAddRef)} className="text-[12px] font-medium text-text-secondary hover:text-text-primary hover:underline">Add</button>
             </div>
             {showAddRef && (
-              <div className="p-2 border border-primary/20 rounded bg-primary/5 grid grid-cols-4 gap-1.5 mb-2">
-                <input value={newRef.name} onChange={e => setNewRef(p => ({ ...p, name: e.target.value }))} placeholder="Name" className="text-[11px] px-1.5 py-1 rounded" />
-                <input value={newRef.number} onChange={e => setNewRef(p => ({ ...p, number: e.target.value }))} placeholder="Number" className="text-[11px] px-1.5 py-1 rounded font-mono" />
-                <input value={newRef.relation} onChange={e => setNewRef(p => ({ ...p, relation: e.target.value }))} placeholder="Relation" className="text-[11px] px-1.5 py-1 rounded" />
-                <button onClick={handleAddRef} className="btn-primary text-[11px] py-1">Add</button>
+              <div className={`${FORM_BOX} mb-2 grid grid-cols-2 gap-1.5 space-y-0 sm:grid-cols-5`}>
+                <input aria-label="Reference name" value={newRef.name} onChange={e => setNewRef(p => ({ ...p, name: e.target.value }))} placeholder="Name" className={FIELD} />
+                <input aria-label="Country code" value={newRef.countryCode} onChange={e => setNewRef(p => ({ ...p, countryCode: e.target.value }))} placeholder="Country code" className={`${FIELD} font-mono`} />
+                <input aria-label="Reference number" value={newRef.number} onChange={e => setNewRef(p => ({ ...p, number: e.target.value }))} placeholder="Number" className={`${FIELD} font-mono`} />
+                <input aria-label="Relation" value={newRef.relation} onChange={e => setNewRef(p => ({ ...p, relation: e.target.value }))} placeholder="Relation" className={FIELD} />
+                <HeaderButton primary onClick={handleAddRef} className="!h-8 justify-center">Add</HeaderButton>
               </div>
             )}
             {references.map(r => (
-              <div key={r.id} className="flex items-center gap-2 p-1.5 border border-[var(--color-border)] rounded text-[11px] mb-1">
-                <span className="font-semibold w-20">{r.name}</span>
-                <a href={`tel:+${r.countryCode}${r.number}`} className="font-mono text-primary hover:underline">{r.countryCode}{r.number}</a>
+              <div key={r.id} className="flex items-center gap-2 border-b border-[var(--color-border)] py-1.5 text-[12px]">
+                <span className="w-24 font-medium text-text-primary">{r.name}</span>
+                <a href={`tel:+${r.countryCode}${r.number}`} className="font-mono text-text-primary hover:underline">{r.countryCode}{r.number}</a>
                 <span className="text-text-tertiary">({r.relation})</span>
-                <a href={`https://wa.me/${r.countryCode}${r.number}`} target="_blank" rel="noopener noreferrer" className="ml-auto text-green-600">💬</a>
+                <a href={`https://wa.me/${r.countryCode}${r.number}`} target="_blank" rel="noopener noreferrer" className={`${ROW_BTN} ml-auto`}>WhatsApp</a>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      {/* ═══ SKIP TRACER TAB ═══ */}
       {activeTab === 'skip' && (
         <div className="space-y-2">
-          <p role="note" className="rounded-sm border-l-2 border-[var(--color-warning)] bg-[var(--color-warning-light)] px-2 py-1.5 text-[11px] text-[var(--color-warning)]">
+          <p role="note" className={UNSAVED_NOTE}>
             Not saved to the server yet. Entries here are lost when you leave this case.
           </p>
-          <button onClick={() => setShowAddSkip(!showAddSkip)} className="w-full text-[11px] btn-primary py-1.5">+ Add Skiptracer Details</button>
+          <button type="button" onClick={() => setShowAddSkip(!showAddSkip)} className={`${QUIET_BTN} w-full justify-center`}>Add skip trace entry</button>
           {showAddSkip && (
-            <div className="p-2.5 border border-primary/20 rounded-lg bg-primary/5 space-y-1.5">
-              <select value={newSkip.type} onChange={e => setNewSkip(p => ({ ...p, type: e.target.value }))} className="w-full text-[11px] px-1.5 py-1 rounded">
+            <div className={FORM_BOX}>
+              <select aria-label="Source type" value={newSkip.type} onChange={e => setNewSkip(p => ({ ...p, type: e.target.value }))} className={`${FIELD} w-full`}>
                 <option>Social Media</option><option>LinkedIn</option><option>Facebook</option><option>Instagram</option><option>Twitter/X</option><option>TikTok</option><option>WhatsApp Group</option><option>Phone Directory</option><option>Credit Bureau</option><option>MOL Portal</option><option>EID Lookup</option><option>Employer Database</option><option>Untraced</option><option>Other</option>
               </select>
-              <input value={newSkip.siteName} onChange={e => setNewSkip(p => ({ ...p, siteName: e.target.value }))} placeholder="Site / Platform Name" className="w-full text-[11px] px-1.5 py-1 rounded" />
-              <input value={newSkip.url} onChange={e => setNewSkip(p => ({ ...p, url: e.target.value }))} placeholder="URL / Profile Link" className="w-full text-[11px] px-1.5 py-1 rounded" />
-              <textarea value={newSkip.notes} onChange={e => setNewSkip(p => ({ ...p, notes: e.target.value }))} placeholder="Notes..." rows={2} className="w-full text-[11px] px-1.5 py-1 rounded" />
-              <button onClick={handleAddSkipTrace} className="w-full btn-primary text-[11px] py-1">Save Skiptracer Entry</button>
+              <input aria-label="Site or platform name" value={newSkip.siteName} onChange={e => setNewSkip(p => ({ ...p, siteName: e.target.value }))} placeholder="Site or platform name" className={`${FIELD} w-full`} />
+              <input aria-label="URL or profile link" value={newSkip.url} onChange={e => setNewSkip(p => ({ ...p, url: e.target.value }))} placeholder="URL or profile link" className={`${FIELD} w-full`} />
+              <textarea aria-label="Notes" value={newSkip.notes} onChange={e => setNewSkip(p => ({ ...p, notes: e.target.value }))} placeholder="Notes" rows={2} className={`${FIELD} w-full`} />
+              <HeaderButton primary onClick={handleAddSkipTrace} className="!h-8 w-full justify-center">Add entry</HeaderButton>
             </div>
           )}
-          <table className="w-full text-[11px]">
-            <thead><tr className="text-[10px] text-text-tertiary border-b border-[var(--color-border)]">
-              <th className="text-left py-1.5 px-1">Type</th><th className="text-left py-1.5 px-1">Site</th><th className="text-left py-1.5 px-1">Doc</th><th className="text-left py-1.5 px-1">By</th><th className="text-right py-1.5 px-1">Action</th>
-            </tr></thead>
-            <tbody>
+          <table className="w-full text-[12px]">
+            <thead>
+              <tr>
+                {['Type', 'Site', 'By'].map(h => <th key={h} className={TH_CLASS}>{h}</th>)}
+                <th className={TH_CLASS}><span className="sr-only">Action</span></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--color-border)]">
               {skipTraces.map(s => (
-                <tr key={s.id} className="border-b border-[var(--color-border)]/50">
-                  <td className="py-1.5 px-1">{s.notes || s.type}</td>
-                  <td className="py-1.5 px-1">{s.url ? <a href={s.url.startsWith('http') ? s.url : `https://${s.url}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{s.siteName || s.url}</a> : s.siteName || '—'}</td>
-                  <td className="py-1.5 px-1">{s.documentFlag ? '✓' : <span className="text-red-500">✗</span>}</td>
-                  <td className="py-1.5 px-1 text-text-tertiary">{s.addedBy}</td>
-                  <td className="py-1.5 px-1 text-right"><button className="text-red-500 text-[10px] hover:underline">Delete</button></td>
+                <tr key={s.id}>
+                  <td className="px-2 py-1.5 text-text-primary">{s.notes || s.type}</td>
+                  <td className="px-2 py-1.5">{s.url ? <a href={s.url.startsWith('http') ? s.url : `https://${s.url}`} target="_blank" rel="noopener noreferrer" className="text-text-primary underline">{s.siteName || s.url}</a> : s.siteName || '—'}</td>
+                  <td className="px-2 py-1.5 text-text-tertiary">{s.addedBy}</td>
+                  <td className="px-2 py-1.5 text-right">
+                    <button type="button" onClick={() => setSkipTraces(prev => prev.filter(x => x.id !== s.id))} className="text-[12px] text-[var(--color-danger)] hover:underline">Remove</button>
+                  </td>
                 </tr>
               ))}
-              {skipTraces.length === 0 && <tr><td colSpan={5} className="py-4 text-center text-text-tertiary">No skip tracer entries</td></tr>}
+              {skipTraces.length === 0 && <tr><td colSpan={4} className={EMPTY_TEXT}>No skip trace entries.</td></tr>}
             </tbody>
           </table>
         </div>
       )}
 
-      {/* ═══ REMARKS TAB ═══ */}
-      {activeTab === 'remarks' && (
-        <div className="space-y-2">
-          <p role="note" className="rounded-sm border-l-2 border-[var(--color-warning)] bg-[var(--color-warning-light)] px-2 py-1.5 text-[11px] text-[var(--color-warning)]">
-            Not saved to the server yet. Entries here are lost when you leave this case.
-          </p>
-          <button onClick={() => setShowAddRemark(!showAddRemark)} className="w-full text-[11px] btn-primary py-1.5">+ Add New Remark</button>
-          {showAddRemark && (
-            <div className="p-2.5 border border-primary/20 rounded-lg bg-primary/5 space-y-1.5">
-              <div className="grid grid-cols-2 gap-1.5">
-                <div><label className="text-[10px] text-text-tertiary">Next Follow-Up</label><input type="date" value={newRemark.nextFollowUp} onChange={e => setNewRemark(p => ({ ...p, nextFollowUp: e.target.value }))} className="w-full text-[11px] px-1.5 py-1 rounded" /></div>
-                <div><label className="text-[10px] text-text-tertiary">Status</label><select value={newRemark.status} onChange={e => setNewRemark(p => ({ ...p, status: e.target.value }))} className="w-full text-[11px] px-1.5 py-1 rounded">
-                  <option>NCC</option><option>CB</option><option>PTP</option><option>RNR</option><option>FIP</option><option>WDS</option><option>UTR</option><option>DXB</option>
-                </select></div>
-              </div>
-              <textarea value={newRemark.remark} onChange={e => setNewRemark(p => ({ ...p, remark: e.target.value }))} placeholder="Remark..." rows={2} className="w-full text-[11px] px-1.5 py-1 rounded" />
-              <div className="grid grid-cols-2 gap-1.5">
-                <select value={newRemark.bucketOrRecovery} onChange={e => setNewRemark(p => ({ ...p, bucketOrRecovery: e.target.value }))} className="text-[11px] px-1.5 py-1 rounded"><option>Recovery</option><option>Bucket</option></select>
-                <button onClick={handleAddRemark} className="btn-primary text-[11px] py-1">Save Remark</button>
-              </div>
-            </div>
-          )}
-          <div className="space-y-1.5">
-            {remarks.map(r => (
-              <div key={r.id} className="p-2 border border-[var(--color-border)] rounded-lg text-[11px]">
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="font-semibold">{r.date}</span>
-                  <span className={`px-1.5 py-0 rounded text-[10px] font-semibold ${r.status === 'NCC' ? 'bg-red-100 text-red-700' : r.status === 'PTP' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{r.status}</span>
-                  <span className="text-text-tertiary">{r.bucketOrRecovery}</span>
-                  {r.nextFollowUp && <span className="text-blue-600">→ {r.nextFollowUp}</span>}
-                  <span className="ml-auto text-text-tertiary text-[10px]">{r.createdBy}</span>
-                </div>
-                <p className="text-text-secondary">{r.remark}</p>
-              </div>
-            ))}
-            {remarks.length === 0 && <p className="text-center py-4 text-text-tertiary text-[11px]">No remarks yet</p>}
-          </div>
-        </div>
-      )}
-
-      {/* ═══ AI TRACE TAB ═══ */}
       {activeTab === 'ai' && (
-        <div className="space-y-2">
-          <div className="p-2.5 bg-gradient-to-r from-primary/5 to-transparent rounded-lg border border-primary/10">
-            <h4 className="text-[11px] font-bold text-primary mb-2">🧠 AI Tracing Suggestions</h4>
-            <div className="space-y-1.5">
-              {aiSuggestions.map((s, i) => (
-                <div key={i} className="flex items-start gap-2 text-[11px]">
-                  <span className="text-primary flex-shrink-0 mt-0.5">▸</span>
-                  <span className="text-text-secondary">{s}</span>
-                </div>
-              ))}
-            </div>
+        <div className="space-y-3">
+          <div className={BOX}>
+            <h4 className={BOX_TITLE}>General tracing suggestions</h4>
+            <p className="mb-1.5 text-[11px] text-text-tertiary">Fixed rules based on this case&apos;s status and phone count. Not generated by a model.</p>
+            <ul className="list-disc space-y-1 pl-4 text-[12px] text-text-secondary">
+              {aiSuggestions.map((s, i) => <li key={i}>{s}</li>)}
+            </ul>
           </div>
 
-          <div className="p-2.5 bg-[var(--color-bg-tertiary)] rounded-lg">
-            <h4 className="text-[11px] font-bold text-text-primary mb-2">Quick Search Tools</h4>
+          <div className={BOX}>
+            <h4 className={BOX_TITLE}>Search tools</h4>
             {searchResult && (
-              <div className="mb-2 p-2 border border-primary/20 rounded bg-primary/5 text-[11px]">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-semibold text-primary">{searchResult.tool}</span>
-                  <button onClick={() => setSearchResult(null)} className="text-text-tertiary hover:text-text-primary text-[10px]">✕</button>
+              <div className="mb-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-tertiary)] p-2 text-[12px]">
+                <div className="mb-0.5 flex items-center justify-between">
+                  <span className="font-medium text-text-primary">{searchResult.tool}</span>
+                  <button type="button" aria-label="Dismiss result" onClick={() => setSearchResult(null)} className={CLOSE_BTN}>Close</button>
                 </div>
                 <p className="text-text-secondary">{searchResult.result}</p>
-                {searchResult.matches > 0 && <p className="text-emerald-600 font-semibold mt-0.5">{searchResult.matches} match(es) found</p>}
               </div>
             )}
             <div className="grid grid-cols-2 gap-1.5">
-              {[
-                { label: '🔎 DedUp Search', desc: 'Duplicate/linked cases', action: () => {
-                  const { name, eid, passport, cnic, phones } = caseData.debtor;
-                  const matches = allCases.filter(c =>
-                    c.id !== caseData.id && (
-                      (name && c.debtor.name === name) ||
-                      (eid && c.debtor.eid === eid) ||
-                      (passport && c.debtor.passport === passport) ||
-                      (cnic && c.debtor.cnic === cnic) ||
-                      phones?.some(p => c.debtor.phones?.includes(p))
-                    )
-                  );
-                  setDedupResults(matches);
-                  setSocialDorks(null);
-                  setSearchResult(null);
-                }},
-                { label: '📋 Linked Passport', desc: 'Search by passport', action: () => {
-                  const pp = caseData.debtor.passport;
-                  if (!pp) { setSearchResult({ tool: 'Passport Search', result: 'No passport number on file', matches: 0 }); return; }
-                  const found = allCases.filter(c => c.id !== caseData.id && c.debtor.passport === pp).length;
-                  setSearchResult({ tool: 'Passport Search', result: found > 0 ? `Passport ${pp} linked to ${found} other case(s)` : `No other cases found for passport ${pp}`, matches: found });
-                }},
-                { label: '📱 Contact Search', desc: 'Search all contacts', action: () => {
-                  const phone = caseData.debtor.phones?.[0];
-                  if (!phone) { setSearchResult({ tool: 'Contact Search', result: 'No phone number to search', matches: 0 }); return; }
-                  const found = allCases.filter(c => c.id !== caseData.id && c.debtor.phones?.some(p => p === phone)).length;
-                  setSearchResult({ tool: 'Contact Search', result: found > 0 ? `Phone ${phone} found in ${found} other case(s)` : `Phone ${phone} unique to this case`, matches: found });
-                }},
-                { label: '🏢 MOL Lookup', desc: 'Employment check', action: () => {
-                  const molActive = caseData.subStatus?.includes('MOL-A') || caseData.subStatus?.includes('MOL Active');
-                  setSearchResult({ tool: 'MOL Lookup', result: molActive ? 'Case sub-status marks MOL as ACTIVE (not a live MOL registry lookup)' : 'No MOL-active flag on case sub-status (not a live MOL registry lookup)', matches: molActive ? 1 : 0 });
-                }},
-                { label: '🌐 Social Scan', desc: 'Full OSINT dorking', action: () => {
-                  const { name, phones, emails, eid, passport, cnic } = caseData.debtor;
-                  const dorks: { label: string; url: string }[] = [];
-                  const q = (query: string) => `https://www.google.com/search?q=${encodeURIComponent(query)}`;
-                  const empContacts = contacts.filter(c => c.category === 'employer');
-                  if (name) {
-                    dorks.push({ label: `LinkedIn — ${name}`, url: q(`"${name}" site:linkedin.com`) });
-                    dorks.push({ label: `Facebook — ${name}`, url: q(`"${name}" site:facebook.com`) });
-                    dorks.push({ label: `Instagram — ${name}`, url: q(`"${name}" site:instagram.com`) });
-                    dorks.push({ label: `TikTok — ${name}`, url: q(`"${name}" site:tiktok.com`) });
-                    dorks.push({ label: `Web Mentions — ${name}`, url: q(`"${name}" Dubai OR UAE`) });
-                  }
-                  phones?.forEach(p => dorks.push({ label: `Phone: ${p}`, url: q(`"${p}"`) }));
-                  emails?.forEach(e => dorks.push({ label: `Email: ${e}`, url: q(`"${e}"`) }));
-                  if (eid) dorks.push({ label: `Emirates ID: ${eid}`, url: q(`"${eid}"`) });
-                  if (passport) dorks.push({ label: `Passport: ${passport}`, url: q(`"${passport}"`) });
-                  if (cnic) dorks.push({ label: `CNIC: ${cnic}`, url: q(`"${cnic}"`) });
-                  empContacts.forEach(ec => dorks.push({ label: `Employer: ${ec.fullValue}`, url: q(`"${name || ''}" "${ec.fullValue}"`) }));
-                  setSocialDorks(dorks);
-                  setDedupResults(null);
-                  setSearchResult(null);
-                }},
-                { label: '🏦 Multi-Bank', desc: 'Cross-bank check', action: () => {
-                  const banks = new Set(allCases.filter(c => c.debtor.name === caseData.debtor.name || (!!caseData.debtor.eid && c.debtor.eid === caseData.debtor.eid)).map(c => c.loan?.bank).filter(Boolean));
-                  setSearchResult({ tool: 'Multi-Bank Check', result: banks.size > 1 ? `Debtor has obligations with ${banks.size} banks: ${Array.from(banks).join(', ')}` : 'Single bank exposure only', matches: banks.size - 1 });
-                }},
-              ].map((tool, i) => (
-                <button key={i} onClick={tool.action} className="text-left p-2 rounded border border-[var(--color-border)] hover:border-primary hover:bg-primary/5 transition text-[11px] active:scale-95">
-                  <div className="font-semibold">{tool.label}</div>
-                  <div className="text-[9px] text-text-tertiary">{tool.desc}</div>
+              {searchTools.map(tool => (
+                <button key={tool.label} type="button" onClick={tool.action} className="rounded-md border border-[var(--color-border)] p-2 text-left hover:bg-[var(--color-bg-tertiary)]">
+                  <div className="text-[12px] font-medium text-text-primary">{tool.label}</div>
+                  <div className="text-[11px] text-text-tertiary">{tool.desc}</div>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* DedUp Results Panel */}
           {dedupResults !== null && (
-            <div className="p-2.5 bg-[var(--color-bg-tertiary)] rounded-lg border border-[var(--color-border)]">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[11px] font-bold text-text-primary">DedUp Results ({dedupResults.length})</span>
-                <button onClick={() => setDedupResults(null)} className="text-text-tertiary hover:text-text-primary text-[10px]">✕</button>
+            <div className={BOX}>
+              <div className="mb-2 flex items-center justify-between">
+                <span className={BOX_TITLE}>Linked cases (<span className="font-mono">{dedupResults.length}</span>)</span>
+                <button type="button" aria-label="Dismiss linked cases" onClick={() => setDedupResults(null)} className={CLOSE_BTN}>Close</button>
               </div>
               {dedupResults.length === 0 ? (
-                <p className="text-[11px] text-text-tertiary text-center py-2">No duplicate or linked cases found</p>
+                <p className={EMPTY_TEXT}>No linked cases found in this CRM.</p>
               ) : (
-                <div className="space-y-1">
+                <div className="divide-y divide-[var(--color-border)]">
                   {dedupResults.map(c => {
                     const matchReasons = [
                       caseData.debtor.name && c.debtor.name === caseData.debtor.name && 'Name',
@@ -505,21 +454,19 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
                     return (
                       <button
                         key={c.id}
+                        type="button"
+                        title="Opens in a new tab"
                         onClick={() => window.open(`${window.location.origin}${window.location.pathname}?caseId=${c.id}`, '_blank')}
-                        className="w-full text-left p-2 rounded border border-[var(--color-border)] hover:border-primary hover:bg-primary/5 transition active:scale-95"
+                        className="w-full px-1 py-1.5 text-left hover:bg-[var(--color-bg-tertiary)]"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0 flex items-center gap-1.5">
-                            <span className="text-[11px] font-mono font-semibold text-primary">{c.loan?.accountNumber}</span>
-                            <span className="text-[11px] text-text-primary truncate">{c.debtor.name}</span>
+                        <div className="flex items-center justify-between gap-2 text-[12px]">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="font-mono font-medium text-text-primary">{c.loan?.accountNumber}</span>
+                            <span className="truncate text-text-secondary">{c.debtor.name}</span>
                           </div>
-                          <div className="flex items-center gap-1 flex-shrink-0">
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-semibold">{c.crmStatus}</span>
-                            <span className="text-[9px] text-text-tertiary">{c.loan?.bank}</span>
-                            <span className="text-[10px] text-blue-400">↗</span>
-                          </div>
+                          <span className="flex-shrink-0 text-[11px] text-text-tertiary">{c.crmStatus} · {c.loan?.bank}</span>
                         </div>
-                        <div className="text-[9px] text-amber-500 mt-0.5">matched by: {matchReasons.join(' · ')}</div>
+                        <div className="mt-0.5 text-[11px] text-text-tertiary">Matched by {matchReasons.join(', ')}</div>
                       </button>
                     );
                   })}
@@ -528,47 +475,35 @@ const TracingPanel: React.FC<Props> = ({ caseData, currentUser, allCases = [] })
             </div>
           )}
 
-          {/* Social Scan Dorks Panel */}
           {socialDorks !== null && (
-            <div className="p-2.5 bg-[var(--color-bg-tertiary)] rounded-lg border border-[var(--color-border)]">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[11px] font-bold text-text-primary">Social Scan — {socialDorks.length} searches</span>
+            <div className={BOX}>
+              <div className="mb-2 flex items-center justify-between">
+                <span className={BOX_TITLE}>Web searches (<span className="font-mono">{socialDorks.length}</span>)</span>
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => socialDorks.forEach(d => window.open(d.url, '_blank'))}
-                    className="text-[10px] px-2 py-0.5 rounded bg-primary/20 text-primary font-semibold hover:bg-primary/30"
-                  >
-                    Open All
-                  </button>
-                  <button onClick={() => setSocialDorks(null)} className="text-text-tertiary hover:text-text-primary text-[10px]">✕</button>
+                  <button type="button" onClick={() => socialDorks.forEach(d => window.open(d.url, '_blank'))} className={ROW_BTN}>Open all</button>
+                  <button type="button" aria-label="Dismiss web searches" onClick={() => setSocialDorks(null)} className={CLOSE_BTN}>Close</button>
                 </div>
               </div>
-              <div className="space-y-0.5 max-h-56 overflow-y-auto">
+              <div className="max-h-56 divide-y divide-[var(--color-border)] overflow-y-auto">
                 {socialDorks.map((d, i) => (
-                  <div key={i} className="flex items-center justify-between gap-2 py-1 border-b border-[var(--color-border)]/40 last:border-0">
-                    <span className="text-[11px] text-text-secondary truncate">{d.label}</span>
-                    <button
-                      onClick={() => window.open(d.url, '_blank')}
-                      className="flex-shrink-0 text-[10px] px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold hover:bg-primary/20"
-                    >
-                      Open
-                    </button>
+                  <div key={i} className="flex items-center justify-between gap-2 py-1">
+                    <span className="truncate text-[12px] text-text-secondary">{d.label}</span>
+                    <button type="button" onClick={() => window.open(d.url, '_blank')} className={`${ROW_BTN} flex-shrink-0`}>Open</button>
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          <div className="p-2.5 bg-[var(--color-bg-tertiary)] rounded-lg">
-            <h4 className="text-[11px] font-bold text-text-primary mb-1.5">Case Intelligence</h4>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
-              <div className="text-text-tertiary">DLQ String:</div><div className="font-mono font-semibold">{caseData.loan?.bucket || '—'}</div>
-              <div className="text-text-tertiary">Center:</div><div>{caseData.debtor.cnic ? 'PAKISTAN' : 'UAE'}</div>
-              <div className="text-text-tertiary">Passport:</div><div className="font-mono">{caseData.debtor.passport || '—'}</div>
-              <div className="text-text-tertiary">Emirates ID:</div><div className="font-mono">{caseData.debtor.eid || '—'}</div>
-              <div className="text-text-tertiary">CNIC:</div><div className="font-mono">{caseData.debtor.cnic || '—'}</div>
-              <div className="text-text-tertiary">DOB:</div><div>{caseData.debtor.dob || '—'}</div>
-            </div>
+          <div className={BOX}>
+            <h4 className={BOX_TITLE}>Identifiers on file</h4>
+            <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-[12px]">
+              <dt className="text-text-tertiary">Bucket</dt><dd className="font-mono text-text-primary">{caseData.loan?.bucket || '—'}</dd>
+              <dt className="text-text-tertiary">Passport</dt><dd className="font-mono text-text-primary">{caseData.debtor.passport || '—'}</dd>
+              <dt className="text-text-tertiary">Emirates ID</dt><dd className="font-mono text-text-primary">{caseData.debtor.eid || '—'}</dd>
+              <dt className="text-text-tertiary">CNIC</dt><dd className="font-mono text-text-primary">{caseData.debtor.cnic || '—'}</dd>
+              <dt className="text-text-tertiary">Date of birth</dt><dd className="font-mono text-text-primary">{caseData.debtor.dob || '—'}</dd>
+            </dl>
           </div>
         </div>
       )}

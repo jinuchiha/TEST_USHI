@@ -3,8 +3,9 @@ import { EnrichedCase, CRMStatus } from '../../types';
 import Card from '../shared/Card';
 import { formatCurrency } from '../../utils';
 import { ICONS } from '../../constants';
-import { PageHeader } from '../shared/PageHeader';
-import { KpiCell, KPI_GRID_CLASS } from '../shared/KpiCell';
+import { PageHeader, HeaderButton } from '../shared/PageHeader';
+import { KpiCell, KPI_GRID_CLASS, TABLE_HEAD_CLASS } from '../shared/KpiCell';
+import EmptyState from '../shared/EmptyState';
 import { useFeedback } from '../../src/contexts/FeedbackContext';
 
 interface PendingWithdrawalsViewProps {
@@ -13,7 +14,7 @@ interface PendingWithdrawalsViewProps {
 }
 
 const PendingWithdrawalsView: React.FC<PendingWithdrawalsViewProps> = ({ cases, onConfirmWithdrawal }) => {
-  const [currentPage, setCurrentPage] = useState(1);
+  const [requestedPage, setCurrentPage] = useState(1);
   const [casesPerPage, setCasesPerPage] = useState(50);
   const [searchTerm, setSearchTerm] = useState('');
   const { confirm } = useFeedback();
@@ -39,25 +40,27 @@ const PendingWithdrawalsView: React.FC<PendingWithdrawalsViewProps> = ({ cases, 
     );
   }, [cases, searchTerm]);
 
+  const totalPages = Math.ceil(pendingCases.length / casesPerPage);
+  // A search or a confirmed withdrawal can shrink the list below the page the user was on.
+  const currentPage = Math.min(requestedPage, Math.max(1, totalPages));
+
   const paginatedCases = useMemo(() => {
     const startIndex = (currentPage - 1) * casesPerPage;
     return pendingCases.slice(startIndex, startIndex + casesPerPage);
   }, [pendingCases, currentPage, casesPerPage]);
-  
-  const totalPages = Math.ceil(pendingCases.length / casesPerPage);
 
-  const TH_CLASS = "px-4 py-2.5 text-left text-[12px] font-medium text-text-secondary bg-[var(--color-bg-tertiary)] sticky top-0";
+  const TH_CLASS = `${TABLE_HEAD_CLASS} !px-4 sticky top-0`;
   const TD_CLASS = "px-4 py-4 whitespace-nowrap text-sm text-text-primary";
   
-  const PaginationControls = () => totalPages === 0 ? null : (
-     <div className="flex items-center justify-between flex-shrink-0 pt-4 border-t border-border">
+  const PaginationControls = () => pendingCases.length === 0 ? null : (
+     <div className="mt-4 flex flex-shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-4">
             <div className="flex items-center gap-4">
-                <div className="text-sm text-text-primary">
-                    Showing <span className="font-medium">{(currentPage - 1) * casesPerPage + 1}</span> to <span className="font-medium">{Math.min(currentPage * casesPerPage, pendingCases.length)}</span> of <span className="font-medium">{pendingCases.length}</span> results
+                <div className="text-[13px] text-text-secondary">
+                    Showing <span className="font-mono text-text-primary">{(currentPage - 1) * casesPerPage + 1}</span> to <span className="font-mono text-text-primary">{Math.min(currentPage * casesPerPage, pendingCases.length)}</span> of <span className="font-mono text-text-primary">{pendingCases.length}</span>
                 </div>
                  <div className="flex items-center gap-2">
-                    <label htmlFor="cases-per-page" className="text-sm text-text-secondary">Per Page:</label>
-                    <select id="cases-per-page" value={casesPerPage} onChange={e => setCasesPerPage(Number(e.target.value))} className="text-sm bg-surface border border-border rounded-md p-1 focus:ring-1">
+                    <label htmlFor="cases-per-page" className="text-sm text-text-secondary">Per page</label>
+                    <select id="cases-per-page" value={casesPerPage} onChange={e => setCasesPerPage(Number(e.target.value))} className="h-8 rounded-md px-1.5 text-[13px]">
                         <option value={50}>50</option>
                         <option value={70}>70</option>
                         <option value={100}>100</option>
@@ -68,15 +71,15 @@ const PendingWithdrawalsView: React.FC<PendingWithdrawalsViewProps> = ({ cases, 
                 <button
                     onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                     disabled={currentPage === 1}
-                    className="px-4 py-2 text-sm font-medium text-text-primary bg-surface border border-border rounded-md hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 h-9 text-[13px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     Previous
                 </button>
-                <span className="text-sm text-text-secondary">Page {currentPage} of {totalPages}</span>
+                <span className="font-mono text-[13px] text-text-secondary">{currentPage} / {totalPages}</span>
                 <button
                     onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                     disabled={currentPage === totalPages || totalPages === 0}
-                    className="px-4 py-2 text-sm font-medium text-text-primary bg-surface border border-border rounded-md hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 h-9 text-[13px] font-medium text-text-primary hover:bg-[var(--color-bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     Next
                 </button>
@@ -100,7 +103,7 @@ const PendingWithdrawalsView: React.FC<PendingWithdrawalsViewProps> = ({ cases, 
       <Card className="!p-4 flex-grow flex flex-col">
           <div className="flex flex-col md:flex-row items-center gap-4 mb-4">
               <div className="relative w-full md:flex-grow">
-                   <div className="flex items-center bg-surface border border-border rounded-md shadow-sm focus-within:ring-2 focus-within:ring-accent focus-within:border-accent transition-shadow duration-200">
+                   <div className="flex items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] focus-within:border-[var(--color-accent)]">
                       <span className="pl-3 pr-2 text-text-secondary">
                           {ICONS.case('h-5 w-5')}
                       </span>
@@ -108,63 +111,51 @@ const PendingWithdrawalsView: React.FC<PendingWithdrawalsViewProps> = ({ cases, 
                           type="text" 
                           value={searchTerm} 
                           onChange={e => setSearchTerm(e.target.value)} 
-                          placeholder="Search by name or account..." 
+                          placeholder="Search by name or account"
+                          aria-label="Search by name or account" 
                           className="w-full pr-4 py-2 border-0 focus:outline-none bg-transparent text-text-primary"
                       />
                   </div>
               </div>
           </div>
           
-          <div className="mt-4"><PaginationControls /></div>
 
-        <div className="overflow-auto border-t border-border flex-grow mt-4">
-            <table className="min-w-full divide-y divide-border">
+        <div className="flex-grow overflow-auto rounded-lg border border-[var(--color-border)]">
+            <table className="min-w-full">
                 <thead>
                     <tr>
-                        <th scope="col" className={TH_CLASS}>Debtor Name</th>
+                        <th scope="col" className={TH_CLASS}>Debtor</th>
                         <th scope="col" className={TH_CLASS}>Bank</th>
-                        <th scope="col" className={TH_CLASS}>Account No.</th>
-                        <th scope="col" className={TH_CLASS}>O/S Balance</th>
-                        <th scope="col" className={TH_CLASS}>Requested By</th>
+                        <th scope="col" className={TH_CLASS}>Account</th>
+                        <th scope="col" className={TH_CLASS}>Outstanding</th>
+                        <th scope="col" className={TH_CLASS}>Requested by</th>
                         <th scope="col" className={TH_CLASS}>Action</th>
                     </tr>
                 </thead>
-                <tbody className="bg-surface divide-y divide-border">
+                <tbody className="divide-y divide-[var(--color-border)]">
                     {paginatedCases.map(c => (
-                        <tr key={c.id} className="hover:bg-surface-muted">
+                        <tr key={c.id} className="hover:bg-[var(--color-bg-muted)]">
                             <td className={`${TD_CLASS} font-medium text-text-primary`}>{c.debtor.name}</td>
                             <td className={TD_CLASS}>{c.loan.bank}</td>
-                            <td className={TD_CLASS}>{c.loan.accountNumber}</td>
-                            <td className={`${TD_CLASS} font-semibold text-red-600`}>{formatCurrency(c.loan.currentBalance, c.loan.currency)}</td>
+                            <td className={`${TD_CLASS} font-mono`}>{c.loan.accountNumber}</td>
+                            <td className={`${TD_CLASS} font-mono`}>{formatCurrency(c.loan.currentBalance, c.loan.currency)}</td>
                             <td className={TD_CLASS}>{c.officer.name}</td>
                             <td className={TD_CLASS}>
-                              <button 
-                                onClick={() => handleConfirmWithdrawal(c)}
-                                className="px-3 py-1 text-xs font-medium text-white bg-primary rounded-md hover:bg-primary-dark"
-                              >
-                                  Confirm withdrawal
-                              </button>
+                              <HeaderButton onClick={() => handleConfirmWithdrawal(c)} className="!h-8 !text-xs">Confirm withdrawal</HeaderButton>
                             </td>
                         </tr>
                     ))}
                 </tbody>
             </table>
              {paginatedCases.length === 0 && (
-                <div className="flex flex-col items-center justify-center text-center p-12">
-                  <div className="inline-flex items-center justify-center w-14 h-14 rounded-full mb-3 bg-[var(--color-bg-tertiary)] text-[var(--color-success)]">
-                    {ICONS.success('w-7 h-7')}
-                  </div>
-                  <h3 className="text-base font-semibold text-text-primary">Nothing pending</h3>
-                  <p className="text-sm mt-1 max-w-sm text-text-secondary">
-                    There are no withdrawal requests waiting for confirmation. New requests appear here when an officer flags a case as WDS.
-                  </p>
-                </div>
+                <EmptyState
+                  title={searchTerm ? 'No pending withdrawals match this search' : 'No withdrawals are waiting for confirmation'}
+                  description={searchTerm ? undefined : 'Requests appear here when an officer flags a case as WDS.'}
+                />
              )}
         </div>
 
-        <div className="mt-4">
-            <PaginationControls />
-        </div>
+        <PaginationControls />
       </Card>
       </div>
     </div>

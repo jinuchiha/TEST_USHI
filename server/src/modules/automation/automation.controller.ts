@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Put, Patch, Delete, Body, Param, UseGuards, Request } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AutomationService } from './automation.service';
-import { CreateWorkflowRuleDto } from './dto/create-workflow-rule.dto';
+import { CreateWorkflowRuleDto, UpdateWorkflowRuleDto } from './dto/create-workflow-rule.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -53,7 +53,7 @@ export class AutomationController {
   @Put('rules/:id')
   @Roles(Role.MANAGER, Role.ADMIN)
   @ApiOperation({ summary: 'Update a custom workflow rule' })
-  async updateRule(@Param('id') id: string, @Body() dto: Partial<CreateWorkflowRuleDto>) {
+  async updateRule(@Param('id') id: string, @Body() dto: UpdateWorkflowRuleDto) {
     const data = await this.automationService.updateRule(id, dto);
     return { data };
   }

@@ -159,8 +159,8 @@ describe('ImportResultView', () => {
     render(<ImportResultView result={result()} />);
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     expect(rows()).toEqual(['A1 · ENBD', 'A2']);
-    expect(screen.getByText('-200')).toHaveClass('pill-success'); // lower O/S = likely payment
-    expect(screen.getByText('+1,000')).toHaveClass('pill-danger');
+    expect(screen.getByText('-200')).toHaveClass('text-[var(--color-success)]'); // lower O/S = likely payment
+    expect(screen.getByText('+1,000')).toHaveClass('text-[var(--color-danger)]');
   });
 
   it('filters to dropped or increased balances', async () => {
@@ -202,12 +202,12 @@ describe('ImportResultView', () => {
     })} />);
     expect(screen.getByText('12 new cases are live in the CRM.')).toBeInTheDocument();
     expect(screen.getByText('Aleena')).toBeInTheDocument();
-    expect(screen.getByText('Skipped rows (1)')).toBeInTheDocument();
+    expect(screen.getByText(/^Skipped rows/)).toBeInTheDocument();
     expect(screen.getByText('Row 2: Ali — Account A1 already in DB')).toBeInTheDocument();
   });
 
   it('explains an import with no new accounts', () => {
     render(<ImportResultView result={result({ imported: 0 })} />);
-    expect(screen.getByText('No new accounts — everything here is already in the CRM.')).toBeInTheDocument();
+    expect(screen.getByText('No new accounts. Everything here is already in the CRM.')).toBeInTheDocument();
   });
 });

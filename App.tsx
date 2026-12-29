@@ -20,7 +20,7 @@ import AttendancePopup from './components/hr/AttendancePopup';
 import { getStatusPillClasses, getSubStatusPillClasses, formatCurrency } from './utils';
 import { useAuth } from './src/contexts/AuthContext';
 import { useFeedback } from './src/contexts/FeedbackContext';
-import { apiClient, casesApi, usersApi, notificationsApi, helpRequestsApi, allocationsApi, actionsApi, debtorsApi, loansApi, importApi } from './src/api';
+import { apiClient, casesApi, usersApi, notificationsApi, helpRequestsApi, allocationsApi, actionsApi, debtorsApi, loansApi, importApi, hrApi } from './src/api';
 import { useRealtimeSync } from './hooks/useRealtimeSync';
 // Lazy-loaded view components — only loaded when navigated to
 const OfficerDashboard = lazy(() => import('./components/dashboard/OfficerDashboard').then(m => ({ default: m.OfficerDashboard })));
@@ -144,9 +144,30 @@ async function fetchAllCases(): Promise<{ data: any[]; meta: { total: number } }
 const IDLE_TIMEOUT_MS = 600000; // 10 minutes — officers are on calls for 5-10 min
 const IDLE_WARNING_MS = 480000; // 8 minutes — warn 2 minutes before logout
 
+type Theme = 'light' | 'dark';
+const THEME_STORAGE_KEY = 'rv_theme';
+
+/** Stored choice first, then the OS preference. Theme is not personal data, so it survives logout. */
+function readInitialTheme(): Theme {
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === 'light' || stored === 'dark') return stored;
+  } catch {
+    // Storage blocked (private mode, policy): fall through to the OS preference.
+  }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function applyThemeClass(theme: Theme): void {
+  document.documentElement.classList.toggle('dark', theme === 'dark');
+}
+
+// Runs when the module loads, before React renders anything: no light flash for dark-theme users.
+applyThemeClass(readInitialTheme());
+
 const App: React.FC = () => {
     const { currentUser, isLoading: authLoading, isAuthenticated, login: apiLogin, logout: authLogout } = useAuth();
-    const [theme, setTheme] = useState<'light' | 'dark'>('light');
+    const [theme, setTheme] = useState<Theme>(readInitialTheme);
     const [hasCheckedIn, setHasCheckedIn] = useState(false);
     const [checkingIn, setCheckingIn] = useState(false);
     const [showIdleWarning, setShowIdleWarning] = useState(false);
@@ -281,11 +302,11 @@ const App: React.FC = () => {
   
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
+    applyThemeClass(theme);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Storage blocked: the theme still applies for this page load, it just is not remembered.
     }
   }, [theme]);
 
@@ -381,13 +402,10 @@ const App: React.FC = () => {
   useEffect(() => {
     if (!isAuthenticated || !currentUser) return;
 
-    apiClient.get<any>('/api/hr/attendance/check-in-status')
-      .then(res => {
-        if (res.data?.checkedIn) {
-          setHasCheckedIn(true);
-        }
-      })
-      .catch(() => setHasCheckedIn(true));
+    // On failure the gate stays closed: check-in is idempotent on the server, so asking again is safe.
+    hrApi.myCheckInStatus()
+      .then(res => { if (res.data.checkedIn) setHasCheckedIn(true); })
+      .catch(reportFailure('Checking attendance status'));
     apiClient.post('/api/hr/sessions/start', {}).catch(() => {});
   }, [isAuthenticated, currentUser?.id]);
 
@@ -501,36 +519,18 @@ const App: React.FC = () => {
     return false;
   };
 
-  const handleCheckOut = useCallback(() => {
+  const handleCheckOut = useCallback(async () => {
     if (!currentUser) return;
     try {
-      const records = JSON.parse(localStorage.getItem('rv_attendance_v2') || '[]');
-      const todayStr = new Date().toISOString().split('T')[0];
-      const idx = records.findIndex((r: any) => r.officerId === currentUser.id && r.date === todayStr);
-      if (idx >= 0 && records[idx].sessions?.length > 0) {
-        const lastSession = records[idx].sessions[records[idx].sessions.length - 1];
-        if (!lastSession.checkOut) {
-          lastSession.checkOut = new Date().toISOString();
-          // Calculate total hours
-          const totalMs = records[idx].sessions.reduce((sum: number, s: any) => {
-            if (s.checkIn && s.checkOut) {
-              return sum + (new Date(s.checkOut).getTime() - new Date(s.checkIn).getTime());
-            }
-            return sum;
-          }, 0);
-          records[idx].totalHours = Math.round((totalMs / 3600000) * 100) / 100;
-          localStorage.setItem('rv_attendance_v2', JSON.stringify(records));
-        }
-      }
+      await hrApi.checkOut();
     } catch (err) {
-      console.error('handleCheckOut: localStorage error', err);
+      reportFailure('Recording check-out')(err);
     }
-  }, [currentUser]);
+  }, [currentUser, reportFailure]);
 
-  const handleLogout = useCallback(() => {
-    if (currentUser?.role === Role.OFFICER) {
-      handleCheckOut();
-    }
+  const handleLogout = useCallback(async () => {
+    // Check out before the session ends: afterwards there is no token to send it with.
+    if (currentUser?.role === Role.OFFICER) await handleCheckOut();
     setHasCheckedIn(false);
     authLogout();
     setActiveView('dashboard');
