@@ -12,7 +12,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import * as Sentry from '@sentry/react';
 import App from './App';
-import { AuthProvider } from './src/contexts/AuthContext';
+import { AuthProvider, useAuth } from './src/contexts/AuthContext';
 import { FeedbackProvider } from './src/contexts/FeedbackContext';
 import { SentryUserSync } from './src/observability/SentryUserSync';
 
@@ -38,6 +38,16 @@ function CrashFallback({ error }: { error: unknown }) {
   );
 }
 
+/**
+ * Remounts the whole app when the signed-in user changes. Everything App holds in memory
+ * (cases, debtors, notifications, open case, modals) belongs to one session and is dropped with it,
+ * so the next person on the same tab never sees the previous user's data, even for a moment.
+ */
+function SessionScopedApp() {
+  const { currentUser } = useAuth();
+  return <App key={currentUser?.id ?? 'signed-out'} />;
+}
+
 window.addEventListener('vite:preloadError', () => {
   window.location.reload();
 });
@@ -54,7 +64,7 @@ root.render(
       <AuthProvider>
         <SentryUserSync />
         <FeedbackProvider>
-          <App />
+          <SessionScopedApp />
         </FeedbackProvider>
       </AuthProvider>
     </Sentry.ErrorBoundary>
